@@ -37,7 +37,8 @@ struct ReaderContainerView: View {
                     tts: container.tts,
                     onPrevChapter: { goChapter(currentIndex - 1) },
                     onNextChapter: { goChapter(currentIndex + 1) },
-                    onOpenTOC: { showTOC = true }
+                    onOpenTOC: { showTOC = true },
+                    onDownload: book.origin.hasPrefix("loc_") ? nil : { downloadCurrentChapter() }
                 )
             }
         }
@@ -136,6 +137,24 @@ struct ReaderContainerView: View {
         goChapter(currentIndex + 1)
         Task { @MainActor in
             container.tts.speak(chapterContent)
+        }
+    }
+
+    /// 下载当前章（网络书缓存到本地）
+    private func downloadCurrentChapter() {
+        guard let chapter = currentChapter,
+              let source = try? container.sources.getSource(book.origin) else { return }
+        Task {
+            do {
+                let content = try await WebBook.getContentAwait(
+                    bookSource: source, book: book, chapter: chapter,
+                    context: container.webBookContext()
+                )
+                try container.contentStore.save(bookUrl: book.bookUrl, chapterUrl: chapter.url, content: content)
+                chapterContent = content
+            } catch {
+                loadError = "下载失败: \(error.localizedDescription)"
+            }
         }
     }
 

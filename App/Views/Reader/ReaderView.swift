@@ -30,6 +30,7 @@ struct ReaderView: View {
     var onPrevChapter: (() -> Void)?
     var onNextChapter: (() -> Void)?
     var onOpenTOC: (() -> Void)?
+    var onDownload: (() -> Void)?
 
     @State private var fontSize: CGFloat = 18
     @State private var lineHeight: CGFloat = 1.6
@@ -100,6 +101,14 @@ struct ReaderView: View {
                         Image(systemName: tts?.state == .playing ? "pause.circle" : "speaker.wave.2")
                     }
                     .accessibilityLabel("朗读")
+                }
+                if onDownload != nil {
+                    Button {
+                        onDownload?()
+                    } label: {
+                        Image(systemName: "arrow.down.circle")
+                    }
+                    .accessibilityLabel("下载本章")
                 }
                 Button {
                     showSettings = true

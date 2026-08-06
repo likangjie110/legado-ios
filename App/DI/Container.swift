@@ -66,12 +66,13 @@ final class AppContainer: ObservableObject {
 final class TtsViewModel: ObservableObject {
     @Published private(set) var state: TtsController.State = .idle
     @Published private(set) var currentIndex = 0
+    @Published var rate: Float = UserDefaults.standard.object(forKey: "tts_rate") as? Float ?? 0.5
+    @Published var pitch: Float = UserDefaults.standard.object(forKey: "tts_pitch") as? Float ?? 1.0
     /// 朗读队列自然结束回调（用于阅读器自动切章）
     var onFinished: (() -> Void)?
 
-    private let controller: TtsController
+    private var controller: TtsController
     private var texts: [String] = []
-    private var wasPlaying = false
 
     init(engine: (any TtsEngine)? = nil) {
         if let engine {
@@ -79,6 +80,8 @@ final class TtsViewModel: ObservableObject {
         } else {
             controller = TtsController(engine: AVSpeechTtsEngine())
         }
+        controller.rate = UserDefaults.standard.object(forKey: "tts_rate") as? Float ?? 0.5
+        controller.pitch = UserDefaults.standard.object(forKey: "tts_pitch") as? Float ?? 1.0
         controller.onStateChange = { [weak self] state, index in
             guard let self else { return }
             let prev = self.state
@@ -90,6 +93,27 @@ final class TtsViewModel: ObservableObject {
         }
     }
 
+    /// 切换 TTS 引擎（如 HTTP TTS 配置）
+    func setEngine(_ engine: any TtsEngine) {
+        let wasActive = controller.isActive
+        controller.stop()
+        controller = TtsController(engine: engine)
+        controller.rate = rate
+        controller.pitch = pitch
+        controller.onStateChange = { [weak self] state, index in
+            guard let self else { return }
+            let prev = self.state
+            self.state = state
+            self.currentIndex = index
+            if prev == .playing && state == .idle {
+                self.onFinished?()
+            }
+        }
+        if wasActive, !texts.isEmpty {
+            controller.start(texts)
+        }
+    }
+
     /// 朗读文本（按段落分段）
     func speak(_ text: String) {
         let paragraphs = text.components(separatedBy: "\n").map {
@@ -97,6 +121,8 @@ final class TtsViewModel: ObservableObject {
         }.filter { !$0.isEmpty }
         guard !paragraphs.isEmpty else { return }
         texts = paragraphs
+        controller.rate = rate
+        controller.pitch = pitch
         controller.start(texts)
     }
 

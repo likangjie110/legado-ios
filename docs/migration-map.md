@@ -189,6 +189,11 @@ Web 服务器经**真实 NWListener + URLSession 集成测试**（HTTP API + 静
 
 ## 11. 后续（P6 收尾）
 
+- ✅ 已完成：App 接线缺口全部关闭——局域网 Web 服务入口（WebServerController + 开关/URL）、备份恢复 UI（JSON + Android zip 导入）、TTS 设置（语速/音调 + HTTP TTS 引擎切换）、WebDAV 配置 UI（测试连接/上传备份）、阅读页章节下载按钮。
+- ⏳ 外部条件项：
+  1. **TestFlight 实际发布**：需 Apple Developer 账号 + 签名证书（步骤见 docs/release.md）
+  2. **Widget 显示最近阅读**：需 App Group 共享数据库（当前为入口 Widget）
+
 - **P1**：analyzeRule 规则引擎（SwiftSoup/JSONPath/XPath/Regex）+ JavaScriptCore 书源 JS 引擎 + `java` 桥
 - **P2**：书源搜索/发现/书籍详情/书架（Kingfisher、UserDefaults）
 - **P3**：阅读器 + TXT/EPUB/UMD 解析 + 本地文件导入
