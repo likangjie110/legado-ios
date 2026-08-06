@@ -21,20 +21,48 @@ targets:
     platform: iOS
     sources:
       - path: App
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: 阅读
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        CFBundleURLTypes:
+          - CFBundleURLName: io.legado.app
+            CFBundleURLSchemes:
+              - legado
     dependencies:
       - package: LegadoCore
         product: LegadoCore
+      - target: LegadoWidget
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.legado.app
         PRODUCT_NAME: Legado
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: 阅读
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1,2"
+
+  LegadoWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: 书架
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.legado.app.widget
         TARGETED_DEVICE_FAMILY: "1,2"
 
   LegadoCoreTests:
@@ -58,6 +86,7 @@ schemes:
     build:
       targets:
         Legado: all
+        LegadoWidget: all
         LegadoCoreTests: [test]
     test:
       gatherCoverageData: true

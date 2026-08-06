@@ -52,7 +52,7 @@ xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build
 | P2 | 书源搜索 / 发现 / 书籍详情（AnalyzeUrl + WebBook） | ✅ |
 | P3 | 阅读器 + 文本解析（TXT/EPUB/分页）+ 书架数据流接线 | ✅ |
 | P4 | TTS（AVSpeech 队列 + HTTP TTS + 后台播放）+ 书源管理 UI | ✅ |
-| P5 | 备份/WebDAV/章节下载（核心）+ 局域网 Web 服务器/视频音频漫画 | ✅ 核心 / ⏳ 剩余 |
-| P6 | Widget / 打磨 / TestFlight 发布 | ⏳ |
+| P5 | 备份（含 Android zip 兼容）/WebDAV/下载/局域网 Web 服务器（Vue3 前端）/音视频漫画 | ✅ |
+| P6 | Widget / App 图标 / 深链 / TestFlight 准备（docs/release.md） | ✅（发布需账号签名） |
 
 详见计划文档与 `docs/migration-map.md`。

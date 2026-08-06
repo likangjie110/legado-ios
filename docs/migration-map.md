@@ -156,15 +156,38 @@ iOS App 构建 + 模拟器启动正常（书架/搜索/阅读器全链路）。
 验证：**108 个单测全绿**（28 suites；新增 15：书源导入 4 + 默认数据 2 + HttpTTS 2 + 字节读取 2 + 备份 1 + WebDAV 3 + 下载 1）。
 iOS App 构建 + 模拟器启动正常。
 
-## 9. 验证证据
+## 9. P5 剩余 + P6（✅）
+
+**P5 剩余**
+| Android | iOS（legado-ios） | 状态 |
+|---|---|---|
+| 备份恢复（AES zip 兼容） | `Backup/AndroidBackupAES.swift`（AES/ECB/PKCS7，密钥=MD5(密码)前16字符）+ `AndroidBackupImporter.swift`（zip 扫描 + 明文/AES 双解析，bookshelf/bookSource/bookGroup/txtTocRule/httpTTS/replaceRule/searchHistory）→ **Android→iOS 数据迁移通道打通** | ✅ |
+| NanoHTTPD + WebSocket 服务器 | `WebServer/LegadoWebServer.swift`（NWListener HTTP/1.1）+ `WebServerRouter.swift`（静态文件 + JSON API）+ `WebSocketFrame.swift`（RFC6455 编解码 + 握手） | ✅ |
+| Vue3 Web 前端 | **modules/web 编译产物直接复用**（`Resources/web/`，构建脚本已跑通） | ✅ |
+| AudioPlayService | `Media/AudioPlayerController.swift`（播放列表队列，纯逻辑可测）+ `AVFoundationAudioPlayer` | ✅ |
+| VideoPlayer / ReadManga | `App/Views/Media/`（VideoPlayerView AVKit / MangaReaderView webtoon） | ✅ UI |
+
+**P6**
+| 项 | 说明 |
+|---|---|
+| Widget | `Widget/LegadoWidget.swift`（WidgetKit app-extension，深链 `legado://` 打开 App）+ AppRouter Tab 路由 | ✅ |
+| App 图标 | 生成 1024 PNG → AppIcon 集 | ✅ |
+| 深链/URL scheme | `legado://bookshelf|search|explore|settings`（Info.plist CFBundleURLTypes） | ✅ |
+| TestFlight | `docs/release.md`（归档/导出/上传步骤 + 检查清单；需开发者账号与签名） | 📋 文档 |
+
+验证：**122 个单测全绿**（34 suites；新增：AES 3 + 备份导入 2 + WS 帧 3 + 路由 3 + 服务器集成 1 + 音频队列 2）。
+Web 服务器经**真实 NWListener + URLSession 集成测试**（HTTP API + 静态 index.html 实网回包）。
+
+## 10. 验证证据
 
 | 验证项 | 命令 | 结果 |
 |---|---|---|
-| 全部单测（108 用例） | `swift test` | ✅ 28 suites 全绿 |
-| iOS App 构建 | `xcodegen generate && xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build` | ✅ BUILD SUCCEEDED |
+| 全部单测（122 用例） | `swift test` | ✅ 34 suites 全绿 |
+| iOS App 构建（含 Widget 扩展） | `xcodegen generate && xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build` | ✅ BUILD SUCCEEDED |
 | 模拟器运行 | `simctl boot/install/launch`（iPhone 17 Pro, iOS 26.5） | ✅ 进程存活（未崩溃） |
+| 局域网 Web 服务器 | 集成测试：NWListener 实启 + URLSession 请求 /getBookshelf 与 / | ✅ 200 回包 |
 
-## 10. 后续阶段（P5 剩余 + P6）
+## 11. 后续（P6 收尾）
 
 - **P1**：analyzeRule 规则引擎（SwiftSoup/JSONPath/XPath/Regex）+ JavaScriptCore 书源 JS 引擎 + `java` 桥
 - **P2**：书源搜索/发现/书籍详情/书架（Kingfisher、UserDefaults）

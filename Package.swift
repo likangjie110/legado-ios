@@ -31,7 +31,8 @@ let package = Package(
                 .product(name: "ZIPFoundation", package: "ZIPFoundation")
             ],
             resources: [
-                .process("Resources")
+                .copy("Resources/web"),          // Vue 前端目录（保留目录名）
+                .process("Resources/schema-v1.sql")
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v5)
