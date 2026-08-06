@@ -75,27 +75,35 @@
 |---|---|---|
 | `RuleAnalyzer.kt`（规则切分状态机） | `Engine/RuleAnalyzer.swift`（忠实移植：&&/||/%%/@、平衡嵌套、innerRule） | ✅ |
 | `AnalyzeByRegex.kt` | `Engine/RegexAnalyzer.swift`（NSRegularExpression 串行多段正则） | ✅ |
-| Jayway JsonPath | `Engine/JsonPath.swift`（自研子集：子节点/索引/通配/递归下降/过滤器）+ `JsonPathAnalyzer.swift`（&&/||/%% 组合） | ✅ |
-| `AnalyzeByJSoup.kt`（含 ElementsSingle 索引语法） | `Engine/JsoupAnalyzer.swift`（SwiftSoup，tag/class/id/text/children/CSS/索引/负索引/区间） | ✅ |
-| `AnalyzeRule.kt` 核心（SourceRule 模式分发/getString/getStringList/getElements/evalJS/## 正则替换/@put/@get/{{}}） | `Engine/AnalyzeRule.swift` | ✅ |
-| RhinoScriptEngine | `Engine/LegadoScriptEngine.swift`（JavaScriptCore，同步求值） | ✅ |
-| BaseSource `java` 桥（核心子集） | `Engine/DefaultJavaSourceBridge.swift`（put/get/ajax/base64/md5/log/toast/getCookie）+ `JavaSourceBridge` 协议 | ✅ |
-| JsoupXPath（seimicrawler） | 🔲 未移植（Fuzi/libxml2，P1 后续） | ⏳ |
-| webJs（WKWebView） | 🔲 未移植（依赖 WebView） | ⏳ |
+| Jayway JsonPath | `Engine/JsonPath.swift`（自研子集）+ `JsonPathAnalyzer.swift`（&&/||/%% 组合） | ✅ |
+| `AnalyzeByJSoup.kt`（ElementsSingle 索引语法） | `Engine/JsoupAnalyzer.swift`（SwiftSoup） | ✅ |
+| `AnalyzeByXPath.kt`（JsoupXpath） | `Engine/XPathAnalyzer.swift`（Fuzi/libxml2，尾部 `@attr` 语法翻译、td/tr 片段包裹） | ✅ |
+| `AnalyzeRule.kt` 核心 | `Engine/AnalyzeRule.swift`（SourceRule 模式分发/## 替换/@put/@get/{{}}） | ✅ |
+| RhinoScriptEngine | `Engine/LegadoScriptEngine.swift`（JavaScriptCore） | ✅ |
+| BaseSource `java` 桥 | `Engine/DefaultJavaSourceBridge.swift` + 协议（put/get/ajax/connect/importScript/base64/md5/登录信息） | ✅ 核心 |
+| webJs（WKWebView） | 🔲 未移植（依赖 WebView，App 内后续接入） | ⏳ |
 
-验证：**52 个单测全绿**，含用 legado-E 内置书源「消消乐听书」的 ruleSearch 结构做的端到端冒烟
-（`$.content.content` 列表 → 逐条 `$.title`/`$.author` → `$.id@js:java.put(...)` 链式 JS 求值）。
+## 4. P2 进展（书源搜索/发现/详情 ✅ 核心）
 
-## 4. 验证证据（P0）
+| Android | iOS（legado-ios） | 状态 |
+|---|---|---|
+| `StrResponse`/OkHttp | `Http/HttpClient.swift`（URLSession，可注入 mock session、charset 解码、非 ASCII URL 容错） | ✅ |
+| `AnalyzeUrl.kt`（URL 规则 + 选项 JSON） | `WebBook/AnalyzeUrl.swift`（@js:/{{js}}/<page>/method/headers/body/charset/bodyJs/retry） | ✅ |
+| 规则实体（SearchRule/BookInfoRule/TocRule/ContentRule） | `WebBook/Rules.swift` + `BookSource` JSON 解析扩展 | ✅ |
+| `WebBook.kt` + `BookList`/`BookInfo`/`BookChapterList`/`BookContent` | `WebBook/WebBook.swift`（search/getBookInfo/getChapterList/getContent，含 nextTocUrl 翻页循环） | ✅ 核心 |
+
+验证：**66 个单测全绿**（数据层 17 + 引擎 41 + WebBook 8）。端到端用真实书源规则结构（「消消乐听书」ruleSearch/ruleToc/ruleContent）+ mock URLSession 验证完整链路：
+搜索 POST（{{key}}/{{page}} 替换）→ JSONPath 列表 → `@js:` 链式求值 bookUrl/coverUrl → 详情 → 目录（isVip/isPay/isVolume）→ 正文。
+
+## 5. 验证证据
 
 | 验证项 | 命令 | 结果 |
 |---|---|---|
-| 数据层单测（17 用例） | `swift test` | ✅ 4 suites 全绿 |
-| P1 引擎单测（35 用例） | `swift test` | ✅ 10 suites 全绿（共 52） |
+| 数据层 + 引擎 + WebBook 单测（66 用例） | `swift test` | ✅ 13 suites 全绿 |
 | iOS App 构建 | `xcodegen generate && xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build` | ✅ BUILD SUCCEEDED |
 | 模拟器运行 | `simctl boot/install/launch`（iPhone 17 Pro, iOS 26.5） | ✅ 进程存活（未崩溃） |
 
-## 5. 后续阶段（P1 收尾 + P2–P6）
+## 6. 后续阶段（P2 收尾 + P3–P6）
 
 - **P1**：analyzeRule 规则引擎（SwiftSoup/JSONPath/XPath/Regex）+ JavaScriptCore 书源 JS 引擎 + `java` 桥
 - **P2**：书源搜索/发现/书籍详情/书架（Kingfisher、UserDefaults）

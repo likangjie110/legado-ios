@@ -59,6 +59,39 @@ public final class LegadoScriptEngine: JSScriptExecutor {
         java.setObject({ () -> String in bridge.key } as @convention(block) () -> String,
                        forKeyedSubscript: "getKey" as NSString)
 
+        // connect(url, headers?) → JS 对象 {body(): String, code: Int}（对齐 Android StrResponse）
+        java.setObject({ (url: String, headers: String) -> JSValue in
+            let res = bridge.connect(url, headers)
+            if let obj = JSValue(newObjectIn: context) {
+                obj.setObject({ () -> String in res.body } as @convention(block) () -> String,
+                              forKeyedSubscript: "body" as NSString)
+                obj.setObject(res.code as NSNumber, forKeyedSubscript: "code" as NSString)
+                obj.setObject(res.url as NSString, forKeyedSubscript: "url" as NSString)
+                return obj
+            }
+            return JSValue(undefinedIn: context)
+        } as @convention(block) (String, String) -> JSValue,
+                       forKeyedSubscript: "connect" as NSString)
+
+        // importScript(path) → 拉取并立即求值（本地/远程），返回是否成功
+        java.setObject({ (path: String) -> Bool in
+            let script = bridge.fetchScript(path)
+            guard !script.isEmpty else { return false }
+            context.evaluateScript(script)
+            return true
+        } as @convention(block) (String) -> Bool,
+                       forKeyedSubscript: "importScript" as NSString)
+
+        // 登录信息/登录头（v1 内存存储）
+        java.setObject({ () -> String in bridge.getLoginInfo() } as @convention(block) () -> String,
+                       forKeyedSubscript: "getLoginInfo" as NSString)
+        java.setObject({ (info: String) -> Void in bridge.putLoginInfo(info) } as @convention(block) (String) -> Void,
+                       forKeyedSubscript: "putLoginInfo" as NSString)
+        java.setObject({ () -> String in bridge.getLoginHeader() } as @convention(block) () -> String,
+                       forKeyedSubscript: "getLoginHeader" as NSString)
+        java.setObject({ (header: String) -> Void in bridge.putLoginHeader(header) } as @convention(block) (String) -> Void,
+                       forKeyedSubscript: "putLoginHeader" as NSString)
+
         // java 与 source 为同一对象（对齐 Android BaseSource 注入）
         context.setObject(java, forKeyedSubscript: "java" as NSString)
         context.setObject(java, forKeyedSubscript: "source" as NSString)

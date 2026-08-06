@@ -1,5 +1,6 @@
 import Foundation
 import SwiftSoup
+import Fuzi
 
 /// HTML 规则解析器（移植 Android `AnalyzeByJSoup.kt`，底层换 SwiftSoup）。
 ///
@@ -18,7 +19,12 @@ public final class JsoupAnalyzer {
 
     private static func parse(_ doc: Any) -> Element {
         if let element = doc as? Element { return element }
-        let text = "\(doc)"
+        let text: String
+        if let node = doc as? Fuzi.XMLElement {
+            text = node.rawXML // XPath 节点 → 原始片段，SwiftSoup 再解析
+        } else {
+            text = "\(doc)"
+        }
         if text.lowercased().hasPrefix("<?xml") {
             return (try? SwiftSoup.parse(text, "", Parser.xmlParser())) ?? (try! SwiftSoup.parse(""))
         }

@@ -48,8 +48,8 @@ xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | P0 | 项目骨架 + 数据层（GRDB schema/records/repositories + 单测） | ✅ |
-| P1 | 规则引擎 analyzeRule（RuleAnalyzer/Regex/JSONPath/JSoup/AnalyzeRule）+ JavaScriptCore 书源 JS 引擎 + java 桥核心子集 | ✅ 核心（XPath/webJs 待续） |
-| P2 | 书源搜索 / 发现 / 书籍详情 | ⏳ |
+| P1 | 规则引擎 analyzeRule（RuleAnalyzer/Regex/JSONPath/JSoup/XPath/AnalyzeRule）+ JavaScriptCore 书源 JS 引擎 + java 桥 | ✅ 核心（webJs 待续） |
+| P2 | 书源搜索 / 发现 / 书籍详情（AnalyzeUrl + WebBook 调度层） | ✅ 核心 |
 | P3 | 阅读器 + TXT/EPUB/UMD 解析 | ⏳ |
 | P4 | TTS（AVSpeechSynthesizer）+ 后台能力 | ⏳ |
 | P5 | 导入导出 / WebDAV / 下载 / 视频音频漫画 / 局域网 Web 服务器 | ⏳ |

@@ -1,0 +1,358 @@
+import Foundation
+
+/// WebBook 调度层（移植 Android `WebBook.kt` + `BookList`/`BookInfo`/`BookChapterList`/`BookContent`）。
+///
+/// 每次调用按书源创建独立 bridge + JS 引擎（等价 Android 按 BaseSource 注入）。
+public enum WebBook {
+
+    // MARK: - 上下文
+
+    public struct Context {
+        public var client: HttpClient
+        public var onLog: ((String) -> Void)?
+        public init(client: HttpClient = HttpClient(), onLog: ((String) -> Void)? = nil) {
+            self.client = client
+            self.onLog = onLog
+        }
+    }
+
+    public enum WebBookError: Error {
+        case searchUrlEmpty
+    }
+
+    // MARK: - 搜索
+
+    public static func searchBookAwait(
+        bookSource: BookSource,
+        key: String,
+        page: Int = 1,
+        context: Context = .init()
+    ) async throws -> [SearchBook] {
+        guard let searchUrl = bookSource.searchUrl, !searchUrl.isEmpty else {
+            throw WebBookError.searchUrlEmpty
+        }
+        let (bridge, engine) = makeEngine(bookSource: bookSource, context: context)
+        let analyzeUrl = AnalyzeUrl(
+            mUrl: searchUrl,
+            key: key,
+            page: page,
+            baseUrl: bookSource.bookSourceUrl,
+            source: bridge,
+            engine: engine,
+            client: context.client
+        )
+        analyzeUrl.initUrl()
+        let res = try await analyzeUrl.getStrResponse()
+        return try analyzeBookList(
+            bookSource: bookSource, analyzeUrl: analyzeUrl,
+            baseUrl: res.url, body: res.body, isSearch: true,
+            bridge: bridge, engine: engine
+        )
+    }
+
+    // MARK: - 书籍详情
+
+    public static func getBookInfoAwait(
+        bookSource: BookSource,
+        book: Book,
+        context: Context = .init()
+    ) async throws -> Book {
+        let (bridge, engine) = makeEngine(bookSource: bookSource, context: context)
+        let analyzeUrl = AnalyzeUrl(
+            mUrl: book.bookUrl,
+            baseUrl: bookSource.bookSourceUrl,
+            source: bridge, engine: engine, client: context.client
+        )
+        analyzeUrl.initUrl()
+        let res = try await analyzeUrl.getStrResponse()
+        return analyzeBookInfo(
+            bookSource: bookSource, book: book,
+            baseUrl: book.bookUrl, body: res.body,
+            bridge: bridge, engine: engine
+        )
+    }
+
+    // MARK: - 目录
+
+    public static func getChapterListAwait(
+        bookSource: BookSource,
+        book: Book,
+        context: Context = .init()
+    ) async throws -> [Chapter] {
+        let (bridge, engine) = makeEngine(bookSource: bookSource, context: context)
+        // preUpdateJs
+        if let preUpdateJs = bookSource.getTocRule()?.preUpdateJs, !preUpdateJs.isEmpty {
+            let rule = AnalyzeRule(variables: [:], source: bridge, engine: engine)
+            _ = rule.evalJS(preUpdateJs)
+        }
+        var chapters: [Chapter] = []
+        var tocUrl = book.tocUrl.isEmpty ? book.bookUrl : book.tocUrl
+        var page = 0
+        while page < 20 {
+            let analyzeUrl = AnalyzeUrl(
+                mUrl: tocUrl, baseUrl: bookSource.bookSourceUrl,
+                source: bridge, engine: engine, client: context.client
+            )
+            analyzeUrl.initUrl()
+            let res = try await analyzeUrl.getStrResponse()
+            let result = analyzeChapterList(
+                bookSource: bookSource, book: book,
+                baseUrl: res.url, body: res.body,
+                bridge: bridge, engine: engine
+            )
+            chapters.append(contentsOf: result.chapters)
+            guard let next = result.nextTocUrl, !next.isEmpty else { break }
+            tocUrl = next
+            page += 1
+        }
+        return chapters
+    }
+
+    // MARK: - 正文
+
+    public static func getContentAwait(
+        bookSource: BookSource,
+        book: Book,
+        chapter: Chapter,
+        context: Context = .init()
+    ) async throws -> String {
+        let (bridge, engine) = makeEngine(bookSource: bookSource, context: context)
+        let analyzeUrl = AnalyzeUrl(
+            mUrl: chapter.url,
+            baseUrl: chapter.baseUrl.isEmpty ? bookSource.bookSourceUrl : chapter.baseUrl,
+            source: bridge, engine: engine, client: context.client
+        )
+        analyzeUrl.initUrl()
+        let res = try await analyzeUrl.getStrResponse()
+        return analyzeContent(
+            bookSource: bookSource, book: book, chapter: chapter,
+            baseUrl: res.url, body: res.body,
+            bridge: bridge, engine: engine
+        )
+    }
+
+    // MARK: - 引擎
+
+    private static func makeEngine(bookSource: BookSource, context: Context) -> (DefaultJavaSourceBridge, LegadoScriptEngine) {
+        let bridge = DefaultJavaSourceBridge(key: bookSource.bookSourceUrl, client: context.client)
+        if let onLog = context.onLog {
+            bridge.onLog = onLog
+        }
+        let engine = LegadoScriptEngine(bridge: bridge)
+        return (bridge, engine)
+    }
+
+    // MARK: - 列表分析（BookList.analyzeBookList）
+
+    private static func analyzeBookList(
+        bookSource: BookSource,
+        analyzeUrl: AnalyzeUrl,
+        baseUrl: String,
+        body: String,
+        isSearch: Bool,
+        bridge: JavaSourceBridge,
+        engine: JSScriptExecutor
+    ) throws -> [SearchBook] {
+        let analyzeRule = AnalyzeRule(variables: [:], source: bridge, engine: engine)
+        analyzeRule.setContent(body, baseUrl: baseUrl)
+
+        var reverse = false
+        let bookListRule: BookListRule
+        if isSearch {
+            bookListRule = bookSource.getSearchRule()?.asBookListRule ?? BookListRule()
+        } else {
+            let explore = bookSource.getExploreRule()
+            if let bl = explore?.bookList, !bl.isEmpty {
+                bookListRule = explore!
+            } else {
+                bookListRule = bookSource.getSearchRule()?.asBookListRule ?? BookListRule()
+            }
+        }
+        var ruleList = bookListRule.bookList ?? ""
+        if ruleList.hasPrefix("-") {
+            reverse = true
+            ruleList = String(ruleList.dropFirst())
+        }
+        if ruleList.hasPrefix("+") {
+            ruleList = String(ruleList.dropFirst())
+        }
+
+        let collections = analyzeRule.getElements(ruleList)
+        var books: [SearchBook] = []
+        if collections.isEmpty && bookSource.bookUrlPattern == nil {
+            // 列表为空，按详情页解析
+            if let sb = getSearchItem(
+                bookSource: bookSource, analyzeRule: analyzeRule,
+                item: body, baseUrl: baseUrl, rule: bookListRule
+            ) {
+                books.append(sb)
+            }
+        } else {
+            for item in collections {
+                if let sb = getSearchItem(
+                    bookSource: bookSource, analyzeRule: analyzeRule,
+                    item: item, baseUrl: baseUrl, rule: bookListRule
+                ) {
+                    books.append(sb)
+                }
+            }
+            // 去重
+            var seen = Set<String>()
+            books = books.filter { seen.insert($0.bookUrl).inserted }
+            if reverse { books.reverse() }
+        }
+        return books
+    }
+
+    private static func getSearchItem(
+        bookSource: BookSource,
+        analyzeRule: AnalyzeRule,
+        item: Any,
+        baseUrl: String,
+        rule: BookListRule
+    ) -> SearchBook? {
+        analyzeRule.setContent(item, baseUrl: baseUrl)
+        let name = formatBookName(analyzeRule.getString(rule.name))
+        guard !name.isEmpty else { return nil }
+        var sb = SearchBook()
+        sb.type = bookSource.getBookType()
+        sb.origin = bookSource.bookSourceUrl
+        sb.originName = bookSource.bookSourceName
+        sb.originOrder = bookSource.customOrder
+        sb.name = name
+        sb.author = formatBookAuthor(analyzeRule.getString(rule.author))
+        sb.kind = analyzeRule.getStringList(rule.kind)?.joined(separator: ",")
+        sb.wordCount = analyzeRule.getString(rule.wordCount)
+        sb.latestChapterTitle = analyzeRule.getString(rule.lastChapter)
+        sb.intro = analyzeRule.getString(rule.intro)
+        sb.bookUrl = analyzeRule.getString(rule.bookUrl, isUrl: true)
+        sb.coverUrl = analyzeRule.getString(rule.coverUrl, isUrl: true)
+        sb.tocUrl = sb.bookUrl
+        sb.time = Int64(Date().timeIntervalSince1970 * 1000)
+        return sb
+    }
+
+    // MARK: - 详情分析（BookInfo.analyzeBookInfo）
+
+    private static func analyzeBookInfo(
+        bookSource: BookSource,
+        book: Book,
+        baseUrl: String,
+        body: String,
+        bridge: JavaSourceBridge,
+        engine: JSScriptExecutor
+    ) -> Book {
+        let analyzeRule = AnalyzeRule(variables: [:], source: bridge, engine: engine)
+        analyzeRule.setContent(body, baseUrl: baseUrl)
+        let rule = bookSource.getBookInfoRule()
+        var newBook = book
+        // init 规则（重新请求详情）v1 简化跳过
+        if let name = rule?.name {
+            let v = analyzeRule.getString(name)
+            if !v.isEmpty { newBook.name = v }
+        }
+        if let author = rule?.author {
+            let v = analyzeRule.getString(author)
+            if !v.isEmpty { newBook.author = v }
+        }
+        if let intro = rule?.intro {
+            let v = analyzeRule.getString(intro)
+            if !v.isEmpty { newBook.intro = v }
+        }
+        if let kind = rule?.kind {
+            let v = analyzeRule.getString(kind)
+            if !v.isEmpty { newBook.kind = v }
+        }
+        if let lastChapter = rule?.lastChapter {
+            let v = analyzeRule.getString(lastChapter)
+            if !v.isEmpty { newBook.latestChapterTitle = v }
+        }
+        if let coverUrl = rule?.coverUrl {
+            let v = analyzeRule.getString(coverUrl, isUrl: true)
+            if !v.isEmpty { newBook.coverUrl = v }
+        }
+        if let tocUrl = rule?.tocUrl {
+            let v = analyzeRule.getString(tocUrl, isUrl: true)
+            if !v.isEmpty { newBook.tocUrl = v }
+        }
+        if let wordCount = rule?.wordCount {
+            let v = analyzeRule.getString(wordCount)
+            if !v.isEmpty { newBook.wordCount = v }
+        }
+        return newBook
+    }
+
+    // MARK: - 目录分析（BookChapterList.analyzeChapterList）
+
+    private static func analyzeChapterList(
+        bookSource: BookSource,
+        book: Book,
+        baseUrl: String,
+        body: String,
+        bridge: JavaSourceBridge,
+        engine: JSScriptExecutor
+    ) -> (chapters: [Chapter], nextTocUrl: String?) {
+        let analyzeRule = AnalyzeRule(variables: [:], source: bridge, engine: engine)
+        analyzeRule.setContent(body, baseUrl: baseUrl)
+        let rule = bookSource.getTocRule()
+        let collections = analyzeRule.getElements(rule?.chapterList ?? "")
+        var chapters: [Chapter] = []
+        for (index, item) in collections.enumerated() {
+            analyzeRule.setContent(item, baseUrl: baseUrl)
+            let url = analyzeRule.getString(rule?.chapterUrl, isUrl: true)
+            if url.isEmpty { continue }
+            var chapter = Chapter()
+            chapter.url = url
+            chapter.title = analyzeRule.getString(rule?.chapterName)
+            chapter.baseUrl = baseUrl
+            chapter.bookUrl = book.bookUrl
+            chapter.index = Int64(index)
+            chapter.isVip = analyzeRule.getString(rule?.isVip) == "1"
+            chapter.isPay = analyzeRule.getString(rule?.isPay) == "1"
+            chapter.isVolume = analyzeRule.getString(rule?.isVolume) == "1"
+            chapters.append(chapter)
+        }
+        var next: String?
+        if let nextTocUrl = rule?.nextTocUrl, !nextTocUrl.isEmpty {
+            analyzeRule.setContent(body, baseUrl: baseUrl)
+            let n = analyzeRule.getString(nextTocUrl, isUrl: true)
+            if !n.isEmpty { next = n }
+        }
+        return (chapters, next)
+    }
+
+    // MARK: - 正文分析（BookContent.analyzeContent）
+
+    private static func analyzeContent(
+        bookSource: BookSource,
+        book: Book,
+        chapter: Chapter,
+        baseUrl: String,
+        body: String,
+        bridge: JavaSourceBridge,
+        engine: JSScriptExecutor
+    ) -> String {
+        let analyzeRule = AnalyzeRule(variables: [:], source: bridge, engine: engine)
+        analyzeRule.setContent(body, baseUrl: baseUrl)
+        let rule = bookSource.getContentRule()
+        var content = analyzeRule.getString(rule?.content)
+        if let subContent = rule?.subContent, !subContent.isEmpty {
+            let sub = analyzeRule.getString(subContent)
+            if !sub.isEmpty {
+                content += "\n" + sub
+            }
+        }
+        return content
+    }
+
+    // MARK: - 工具
+
+    /// 书名格式化（Android BookHelp.formatBookName 简化：去首尾空白与书名号）
+    private static func formatBookName(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func formatBookAuthor(_ author: String) -> String {
+        author.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}

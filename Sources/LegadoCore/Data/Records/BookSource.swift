@@ -30,6 +30,8 @@ public struct BookSource: Codable, Equatable, FetchableRecord, MutablePersistabl
     public var exploreScreen: String?
     /// 发现规则（JSON）
     public var ruleExplore: String?
+    /// 搜索 URL 规则
+    public var searchUrl: String?
     /// 搜索规则（JSON）
     public var ruleSearch: String?
     /// 书籍信息规则（JSON）
@@ -68,6 +70,7 @@ public struct BookSource: Codable, Equatable, FetchableRecord, MutablePersistabl
         exploreUrl: String? = nil,
         exploreScreen: String? = nil,
         ruleExplore: String? = nil,
+        searchUrl: String? = nil,
         ruleSearch: String? = nil,
         ruleBookInfo: String? = nil,
         ruleToc: String? = nil,
@@ -100,6 +103,7 @@ public struct BookSource: Codable, Equatable, FetchableRecord, MutablePersistabl
         self.exploreUrl = exploreUrl
         self.exploreScreen = exploreScreen
         self.ruleExplore = ruleExplore
+        self.searchUrl = searchUrl
         self.ruleSearch = ruleSearch
         self.ruleBookInfo = ruleBookInfo
         self.ruleToc = ruleToc

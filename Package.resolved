@@ -1,6 +1,15 @@
 {
-  "originHash" : "f3d6b96d2da0b3edec61f09bb1aae59b76a1b20d19972efaca0242b0017bfa52",
+  "originHash" : "5afe981cdf5363a8e9e8f29b0dacc7ceb472bd2230a5d177ffe2257ae9caf0d0",
   "pins" : [
+    {
+      "identity" : "fuzi",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/cezheng/Fuzi.git",
+      "state" : {
+        "revision" : "f08c8323da21e985f3772610753bcfc652c2103f",
+        "version" : "3.1.3"
+      }
+    },
     {
       "identity" : "grdb.swift",
       "kind" : "remoteSourceControl",

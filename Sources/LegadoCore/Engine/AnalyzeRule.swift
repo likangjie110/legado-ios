@@ -15,6 +15,10 @@ public protocol JavaSourceBridge: AnyObject {
     func get(_ key: String) -> String
     /// HTTP GET 文本（Android `java.ajax(url)`）
     func ajax(_ url: String) -> String
+    /// HTTP 请求返回响应对象（Android `java.connect(url, headers)`，JS 侧包装为带 .body() 的对象）
+    func connect(_ url: String, _ headers: String?) -> StrResponse
+    /// 加载脚本文本（本地相对路径或 http URL，Android `java.importScript(path)`）
+    func fetchScript(_ path: String) -> String
     func log(_ message: String)
     func toast(_ message: String)
     func base64Encode(_ str: String) -> String
@@ -22,6 +26,12 @@ public protocol JavaSourceBridge: AnyObject {
     func md5Encode(_ str: String) -> String
     func randomUUID() -> String
     func getCookie(_ tag: String) -> String?
+    /// 登录信息（Android `source.getLoginInfo()`，AES 加密存储；v1 内存）
+    func getLoginInfo() -> String
+    func putLoginInfo(_ info: String)
+    /// 登录请求头（Android `source.getLoginHeader()`）
+    func getLoginHeader() -> String
+    func putLoginHeader(_ header: String)
 }
 
 /// 规则解析器核心（移植 Android `AnalyzeRule.kt`）。
@@ -47,6 +57,7 @@ public final class AnalyzeRule {
 
     private var jsoupAnalyzer: JsoupAnalyzer?
     private var jsonPathAnalyzer: JsonPathAnalyzer?
+    private var xpathAnalyzer: XPathAnalyzer?
 
     private var stringRuleCache: [String: [SourceRule]] = [:]
     private var regexCache: [String: NSRegularExpression?] = [:]
@@ -74,6 +85,7 @@ public final class AnalyzeRule {
         if let b = baseUrl { self.baseUrl = b }
         jsoupAnalyzer = nil
         jsonPathAnalyzer = nil
+        xpathAnalyzer = nil
         return self
     }
 
@@ -235,7 +247,7 @@ public final class AnalyzeRule {
                 case .json:
                     getJsonPathAnalyzer(result!).getObject(rule)
                 case .xpath:
-                    nil // XPath 解析器 P1 后续阶段引入
+                    getXPathAnalyzer(result!).getElements(rule)
                 default:
                     getJsoupAnalyzer(result!).getElements(rule: rule)
                 }
@@ -265,7 +277,7 @@ public final class AnalyzeRule {
                 case .json:
                     getJsonPathAnalyzer(result!).getList(rule) ?? []
                 case .xpath:
-                    []
+                    getXPathAnalyzer(result!).getElements(rule) ?? []
                 default:
                     getJsoupAnalyzer(result!).getElements(rule: rule)
                 }
@@ -283,7 +295,7 @@ public final class AnalyzeRule {
         case .json:
             return getJsonPathAnalyzer(result).getString(rule)
         case .xpath:
-            return nil // XPath 解析器后续阶段引入
+            return getXPathAnalyzer(result).getString(rule)
         case .default:
             if isUrl {
                 return getJsoupAnalyzer(result).getString0(rule)
@@ -304,7 +316,7 @@ public final class AnalyzeRule {
         case .json:
             return getJsonPathAnalyzer(result).getStringList(rule)
         case .xpath:
-            return nil // XPath 解析器后续阶段引入
+            return getXPathAnalyzer(result).getStringList(rule)
         case .default:
             return getJsoupAnalyzer(result).getStringList(ruleStr: rule)
         case .webJs:
@@ -487,6 +499,17 @@ public final class AnalyzeRule {
         let analyzer = JsonPathAnalyzer(json: o)
         if let content, isSameContent(o, content) {
             jsonPathAnalyzer = analyzer
+        }
+        return analyzer
+    }
+
+    private func getXPathAnalyzer(_ o: Any) -> XPathAnalyzer {
+        if let content, isSameContent(o, content), let cached = xpathAnalyzer {
+            return cached
+        }
+        let analyzer = XPathAnalyzer(doc: o)
+        if let content, isSameContent(o, content) {
+            xpathAnalyzer = analyzer
         }
         return analyzer
     }

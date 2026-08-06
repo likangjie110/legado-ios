@@ -1,0 +1,115 @@
+import Foundation
+
+/// HTTP 响应（移植 Android `StrResponse`）。
+public struct StrResponse {
+    public let url: String
+    public var body: String
+    public var code: Int
+    /// 连接耗时（毫秒）；负数表示错误码
+    public var callTime: Int
+
+    public init(url: String, body: String, code: Int = 200, callTime: Int = 0) {
+        self.url = url
+        self.body = body
+        self.code = code
+        self.callTime = callTime
+    }
+}
+
+/// HTTP 客户端（URLSession 封装，支持注入 mock session）。
+public final class HttpClient {
+    private let session: URLSession
+
+    public init(session: URLSession = .shared) {
+        self.session = session
+    }
+
+    public enum Method: String {
+        case get = "GET"
+        case post = "POST"
+        case head = "HEAD"
+    }
+
+    /// 发起请求
+    /// - Parameters:
+    ///   - url: 完整 URL
+    ///   - method: GET/POST/HEAD
+    ///   - headers: 请求头
+    ///   - body: 请求体（POST 时使用；空则按表单处理）
+    ///   - isForm: body 是否为表单（否则按 JSON 发送）
+    ///   - charset: 响应解码字符集（如 "UTF-8"/"GBK"），nil 用 UTF-8
+    ///   - timeout: 超时秒数
+    public func request(
+        url: String,
+        method: Method = .get,
+        headers: [String: String] = [:],
+        body: String? = nil,
+        isForm: Bool = false,
+        charset: String? = nil,
+        timeout: TimeInterval = 30
+    ) async throws -> StrResponse {
+        guard let u = makeURL(url) else {
+            throw HttpError.invalidURL(url)
+        }
+        var request = URLRequest(url: u)
+        request.httpMethod = method.rawValue
+        request.timeoutInterval = timeout
+        for (k, v) in headers {
+            request.setValue(v, forHTTPHeaderField: k)
+        }
+        if method == .post {
+            if let body {
+                if isForm {
+                    request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+                    request.httpBody = body.data(using: .utf8)
+                } else {
+                    // 未指定 Content-Type 时按 JSON；显式指定则用指定类型
+                    if request.value(forHTTPHeaderField: "Content-Type") == nil {
+                        request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+                    }
+                    request.httpBody = body.data(using: .utf8)
+                }
+            } else {
+                request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            }
+        }
+
+        let start = Date()
+        let (data, response) = try await session.data(for: request)
+        let elapsed = Int(Date().timeIntervalSince(start) * 1000)
+        let http = response as? HTTPURLResponse
+        let code = http?.statusCode ?? 0
+        let bodyText = decode(data, charset: charset)
+        return StrResponse(url: u.absoluteString, body: bodyText, code: code, callTime: elapsed)
+    }
+
+    /// 容忍非 ASCII URL（URL(string:) 失败时按 queryAllowed 编码，等价 OkHttp 自动编码）
+    private func makeURL(_ urlString: String) -> URL? {
+        if let u = URL(string: urlString) { return u }
+        guard let encoded = urlString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
+            return nil
+        }
+        return URL(string: encoded)
+    }
+
+    /// 按字符集解码（GBK/GB2312/UTF-8 等）
+    private func decode(_ data: Data, charset: String?) -> String {
+        if let charset, !charset.isEmpty {
+            let name = charset.lowercased()
+            if name == "utf-8" || name == "utf8" {
+                return String(data: data, encoding: .utf8) ?? ""
+            }
+            // 其他字符集（GBK/GB2312/GB18030/Big5…）经 CFStringEncoding 转换
+            let cfEncoding = CFStringConvertIANACharSetNameToEncoding(charset as CFString)
+            if cfEncoding != kCFStringEncodingInvalidId {
+                let encoding = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(cfEncoding))
+                if let s = String(data: data, encoding: encoding) { return s }
+            }
+        }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+}
+
+public enum HttpError: Error, Equatable {
+    case invalidURL(String)
+}
