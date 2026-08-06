@@ -1,0 +1,28 @@
+import Foundation
+import GRDB
+
+extension AppDatabase {
+    /// 数据库迁移链。
+    ///
+    /// v1：从 Android Room schema v89（`app/schemas/io.legado.app.data.AppDatabase/89.json`）
+    /// 生成的 `schema-v1.sql` 建全部表/索引/视图。
+    /// 新 App 不移植 Android 89 版历史迁移；Android → iOS 数据迁移走备份 zip 恢复（P5）。
+    static var migrator: DatabaseMigrator {
+        var migrator = DatabaseMigrator()
+        #if DEBUG
+        migrator.eraseDatabaseOnSchemaChange = true
+        #endif
+        migrator.registerMigration("v1") { db in
+            guard let url = Bundle.module.url(forResource: "schema-v1", withExtension: "sql"),
+                  let sql = try? String(contentsOf: url, encoding: .utf8) else {
+                throw MigrationError.missingSchemaResource
+            }
+            try db.execute(sql: sql)
+        }
+        return migrator
+    }
+
+    enum MigrationError: Error {
+        case missingSchemaResource
+    }
+}

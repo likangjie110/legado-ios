@@ -1,0 +1,67 @@
+# XcodeGen 项目定义 —— 生成 Legado.xcodeproj（本文件为源，生成物已 gitignore）
+name: Legado
+
+options:
+  bundleIdPrefix: io.legado
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+packages:
+  LegadoCore:
+    path: .
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"          # Swift 5 语言模式（与 LegadoCore 包一致）
+
+targets:
+  Legado:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+    dependencies:
+      - package: LegadoCore
+        product: LegadoCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.legado.app
+        PRODUCT_NAME: Legado
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: 阅读
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1,2"
+
+  LegadoCoreTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/LegadoCoreTests
+    dependencies:
+      - target: Legado
+        embed: false
+      - package: LegadoCore
+        product: LegadoCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Legado.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Legado"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+schemes:
+  Legado:
+    build:
+      targets:
+        Legado: all
+        LegadoCoreTests: [test]
+    test:
+      gatherCoverageData: true
+      targets:
+        - LegadoCoreTests
+    run:
+      config: Debug
