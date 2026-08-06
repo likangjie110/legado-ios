@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 
 /// 书籍（对应 Android `Book` / `books` 表，schema v89）。
-public struct Book: Codable, Equatable, FetchableRecord, MutablePersistableRecord {
+public struct Book: Codable, Equatable, Hashable, FetchableRecord, MutablePersistableRecord {
     public var bookUrl: String
     public var tocUrl: String
     public var origin: String

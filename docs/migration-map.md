@@ -112,15 +112,38 @@
 
 验证：**84 个单测全绿**（数据层 17 + 引擎 41 + WebBook 13 + 解析器 13）。模拟器启动正常。
 
-## 6. 验证证据
+## 6. P3 收尾（App 数据流接线 ✅）
+
+| 模块 | 说明 |
+|---|---|
+| `Parsers/ChapterContentStore.swift` | 章节正文存储（目录化，等价 book_cache） |
+| `Parsers/LocalBookImporter.swift` | 本地 TXT/EPUB 导入 → Book + Chapters + 正文（EPUB XHTML 转纯文本） |
+| 搜索页 | `SearchView`：书源搜索 → 结果列表 → 加入书架/进入阅读器 |
+| 书架 | `BookshelfView`：flowBooks 响应式列表 + fileImporter 导入本地书 |
+| 阅读器容器 | `ReaderContainerView`：章节加载（本地库/网络拉取）、正文获取+缓存、目录弹层、进度保存（durChapterIndex/Title） |
+| 阅读器升级 | ReaderView：边缘滑动切章、目录按钮、TTS 按钮、设置面板 |
+
+## 7. P4 进展（TTS ✅ 核心）
+
+| Android | iOS（legado-ios） | 状态 |
+|---|---|---|
+| Android TTS / ReadAloudService | `Tts/TtsController.swift`：`TtsEngine` 协议 + `AVSpeechTtsEngine`（AVSpeechSynthesizer）+ 队列控制器（逐段朗读/暂停/恢复/停止，纯逻辑可测） | ✅ |
+| 后台播放 | `App/AudioSessionManager.swift`（AVAudioSession playback + spokenAudio，App 启动配置） | ✅ iOS |
+| HTTP TTS（HttpTTS 规则） | 🔲 未移植（P4 后续） | ⏳ |
+
+验证：**93 个单测全绿**（21 suites；新增 ChapterContentStore 2 + LocalBookImporter 3 + TtsController 4）。
+TXT 章节模型对齐 Android 原文（每章内容=标题后→下一标题前，前言章节覆盖标题前内容）。
+iOS App 构建 + 模拟器启动正常（书架/搜索/阅读器全链路）。
+
+## 8. 验证证据
 
 | 验证项 | 命令 | 结果 |
 |---|---|---|
-| 全部单测（84 用例） | `swift test` | ✅ 18 suites 全绿 |
+| 全部单测（93 用例） | `swift test` | ✅ 21 suites 全绿 |
 | iOS App 构建 | `xcodegen generate && xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build` | ✅ BUILD SUCCEEDED |
 | 模拟器运行 | `simctl boot/install/launch`（iPhone 17 Pro, iOS 26.5） | ✅ 进程存活（未崩溃） |
 
-## 7. 后续阶段（P3 收尾 + P4–P6）
+## 9. 后续阶段（P4 收尾 + P5–P6）
 
 - **P1**：analyzeRule 规则引擎（SwiftSoup/JSONPath/XPath/Regex）+ JavaScriptCore 书源 JS 引擎 + `java` 桥
 - **P2**：书源搜索/发现/书籍详情/书架（Kingfisher、UserDefaults）

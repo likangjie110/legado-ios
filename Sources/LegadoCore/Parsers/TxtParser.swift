@@ -62,6 +62,7 @@ public enum TxtParser {
 
     // MARK: - 章节构建（analyze）
 
+    /// Android 语义：每章内容 = 本章标题后 → 下一标题前；标题前内容归"前言"章节
     private static func buildChapters(
         text: String,
         rule: TxtTocRule,
@@ -72,35 +73,29 @@ public enum TxtParser {
         }
         let ns = text as NSString
         let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
-        var chapters: [TxtChapterRange] = []
-        var start = 0
-        var prevTitle: String?
-        for (i, m) in matches.enumerated() {
-            let contentLength = m.range.location - start
-            if start == 0 || contentLength > 1000 {
-                let raw = ns.substring(with: m.range)
-                let title = formatTitle(
-                    raw,
-                    js: rule.replacement,
-                    index: i + 1,
-                    prevTitle: prevTitle,
-                    prevLength: contentLength,
-                    engine: engine
-                )
-                if !title.isEmpty {
-                    chapters.append(TxtChapterRange(title: title, start: start, end: m.range.location))
-                    prevTitle = title
-                }
-                start = m.range.location + m.range.length
-            }
-        }
-        if chapters.isEmpty {
+        guard !matches.isEmpty else {
             return [TxtChapterRange(title: "全文", start: 0, end: text.count)]
         }
-        // 末章延伸到文末
-        var last = chapters[chapters.count - 1]
-        last.end = text.count
-        chapters[chapters.count - 1] = last
+        var chapters: [TxtChapterRange] = []
+        // 前言（第一个标题前的内容）
+        let first = matches[0]
+        if first.range.location > 0 {
+            let pre = (ns.substring(with: NSRange(location: 0, length: first.range.location)))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !pre.isEmpty {
+                chapters.append(TxtChapterRange(title: "前言", start: 0, end: first.range.location))
+            }
+        }
+        // 各章节：标题后 → 下一标题前
+        for (i, m) in matches.enumerated() {
+            let raw = ns.substring(with: m.range)
+            let title = formatTitle(raw, js: rule.replacement, index: i + 1,
+                                    prevTitle: chapters.last?.title, prevLength: m.range.location,
+                                    engine: engine)
+            let start = m.range.location + m.range.length
+            let end = i + 1 < matches.count ? matches[i + 1].range.location : text.count
+            chapters.append(TxtChapterRange(title: title, start: start, end: end))
+        }
         return chapters
     }
 

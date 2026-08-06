@@ -7,6 +7,7 @@ struct LegadoApp: App {
     @StateObject private var container: AppContainer
 
     init() {
+        AudioSessionManager.configure()
         _container = StateObject(wrappedValue: AppContainer.shared)
     }
 

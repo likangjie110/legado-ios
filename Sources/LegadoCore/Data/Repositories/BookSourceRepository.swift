@@ -28,6 +28,16 @@ public struct BookSourceRepository {
         }
     }
 
+    /// 已启用的书源（同步）
+    public func allEnabledSources() throws -> [BookSource] {
+        try db.read { db in
+            try BookSource
+                .filter(Column("enabled") == true)
+                .order(Column("customOrder"), Column("bookSourceName"))
+                .fetchAll(db)
+        }
+    }
+
     /// 书源列表投影（轻量，不含规则大字段，响应式）
     public func flowParts() -> AsyncStream<[BookSourcePart]> {
         db.stream { db in

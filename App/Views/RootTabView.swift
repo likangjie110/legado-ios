@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// 根视图：三 Tab 骨架（书架 / 发现 / 我的）。
-/// P0 为占位页；书架接入 BookRepository 响应式数据在 P2 完成。
+/// 根视图：四 Tab（书架 / 搜索 / 发现 / 我的）
 struct RootTabView: View {
     var body: some View {
         TabView {
             BookshelfView()
                 .tabItem { Label("书架", systemImage: "books.vertical") }
+            SearchView()
+                .tabItem { Label("搜索", systemImage: "magnifyingglass") }
             ExploreView()
                 .tabItem { Label("发现", systemImage: "safari") }
             SettingsView()

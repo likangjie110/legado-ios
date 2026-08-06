@@ -22,10 +22,14 @@ struct ReaderPageView: View {
     }
 }
 
-/// 阅读器：横向翻页 + 设置
+/// 阅读器：横向翻页 + 设置 + 目录/TTS/章节切换
 struct ReaderView: View {
     let title: String
     let content: String
+    var tts: TtsViewModel?
+    var onPrevChapter: (() -> Void)?
+    var onNextChapter: (() -> Void)?
+    var onOpenTOC: (() -> Void)?
 
     @State private var fontSize: CGFloat = 18
     @State private var lineHeight: CGFloat = 1.6
@@ -78,17 +82,48 @@ struct ReaderView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            if onOpenTOC != nil {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        onOpenTOC?()
+                    } label: {
+                        Image(systemName: "list.bullet")
+                    }
+                    .accessibilityLabel("目录")
+                }
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if tts != nil {
+                    Button {
+                        tts?.toggle()
+                    } label: {
+                        Image(systemName: tts?.state == .playing ? "pause.circle" : "speaker.wave.2")
+                    }
+                    .accessibilityLabel("朗读")
+                }
                 Button {
                     showSettings = true
                 } label: {
                     Image(systemName: "textformat.size")
                 }
+                .accessibilityLabel("阅读设置")
             }
         }
         .sheet(isPresented: $showSettings) {
             ReaderSettingsView(fontSize: $fontSize, lineHeight: $lineHeight, themeIndex: $themeIndex)
         }
+        .gesture(
+            DragGesture()
+                .onEnded { value in
+                    // 边缘横向滑动切换章节
+                    guard pages.count > 1, let onPrevChapter, let onNextChapter else { return }
+                    if value.translation.width > 100, currentPage <= 0 {
+                        onPrevChapter()
+                    } else if value.translation.width < -100, currentPage >= pages.count - 1 {
+                        onNextChapter()
+                    }
+                }
+        )
     }
 
     private func recompute() {

@@ -66,7 +66,7 @@ struct TxtParserTests {
             return
         }
         #expect(chapters[0].title == "第一章")
-        #expect(chapters[0].start == 0)
+        #expect(chapters[0].start == "第一章".count) // Android 语义：标题后开始
         #expect(chapters[1].title == "第二章")
         #expect(chapters[1].start > chapters[0].end)
         #expect(chapters[2].end == content.count) // 末章延伸到文末
