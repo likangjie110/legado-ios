@@ -1,4 +1,5 @@
 {
+  "originHash" : "f3d6b96d2da0b3edec61f09bb1aae59b76a1b20d19972efaca0242b0017bfa52",
   "pins" : [
     {
       "identity" : "grdb.swift",
@@ -8,7 +9,16 @@
         "revision" : "b83108d10f42680d78f23fe4d4d80fc88dab3212",
         "version" : "7.11.1"
       }
+    },
+    {
+      "identity" : "swiftsoup",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/scinfu/SwiftSoup.git",
+      "state" : {
+        "revision" : "8d6ad267714cac3ae747cefdd21f7a6665006e1f",
+        "version" : "2.13.7"
+      }
     }
   ],
-  "version" : 2
+  "version" : 3
 }

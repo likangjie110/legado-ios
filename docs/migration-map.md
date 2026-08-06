@@ -69,15 +69,33 @@
 - Room `Flow<List<T>>` → GRDB `ValueObservation` → `AsyncStream<T>`（`DatabaseQueue.stream` 包装）
 - 写入语义对齐：主键冲突 `upsert`（INSERT … ON CONFLICT DO UPDATE，避免 REPLACE 触发级联）；子表批量 `INSERT OR REPLACE`
 
-## 3. 验证证据（P0）
+## 3. P1 引擎进展（规则引擎 + JS 引擎 ✅ 核心）
+
+| Android | iOS（legado-ios） | 状态 |
+|---|---|---|
+| `RuleAnalyzer.kt`（规则切分状态机） | `Engine/RuleAnalyzer.swift`（忠实移植：&&/||/%%/@、平衡嵌套、innerRule） | ✅ |
+| `AnalyzeByRegex.kt` | `Engine/RegexAnalyzer.swift`（NSRegularExpression 串行多段正则） | ✅ |
+| Jayway JsonPath | `Engine/JsonPath.swift`（自研子集：子节点/索引/通配/递归下降/过滤器）+ `JsonPathAnalyzer.swift`（&&/||/%% 组合） | ✅ |
+| `AnalyzeByJSoup.kt`（含 ElementsSingle 索引语法） | `Engine/JsoupAnalyzer.swift`（SwiftSoup，tag/class/id/text/children/CSS/索引/负索引/区间） | ✅ |
+| `AnalyzeRule.kt` 核心（SourceRule 模式分发/getString/getStringList/getElements/evalJS/## 正则替换/@put/@get/{{}}） | `Engine/AnalyzeRule.swift` | ✅ |
+| RhinoScriptEngine | `Engine/LegadoScriptEngine.swift`（JavaScriptCore，同步求值） | ✅ |
+| BaseSource `java` 桥（核心子集） | `Engine/DefaultJavaSourceBridge.swift`（put/get/ajax/base64/md5/log/toast/getCookie）+ `JavaSourceBridge` 协议 | ✅ |
+| JsoupXPath（seimicrawler） | 🔲 未移植（Fuzi/libxml2，P1 后续） | ⏳ |
+| webJs（WKWebView） | 🔲 未移植（依赖 WebView） | ⏳ |
+
+验证：**52 个单测全绿**，含用 legado-E 内置书源「消消乐听书」的 ruleSearch 结构做的端到端冒烟
+（`$.content.content` 列表 → 逐条 `$.title`/`$.author` → `$.id@js:java.put(...)` 链式 JS 求值）。
+
+## 4. 验证证据（P0）
 
 | 验证项 | 命令 | 结果 |
 |---|---|---|
 | 数据层单测（17 用例） | `swift test` | ✅ 4 suites 全绿 |
+| P1 引擎单测（35 用例） | `swift test` | ✅ 10 suites 全绿（共 52） |
 | iOS App 构建 | `xcodegen generate && xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build` | ✅ BUILD SUCCEEDED |
 | 模拟器运行 | `simctl boot/install/launch`（iPhone 17 Pro, iOS 26.5） | ✅ 进程存活（未崩溃） |
 
-## 4. 后续阶段（P1–P6）
+## 5. 后续阶段（P1 收尾 + P2–P6）
 
 - **P1**：analyzeRule 规则引擎（SwiftSoup/JSONPath/XPath/Regex）+ JavaScriptCore 书源 JS 引擎 + `java` 桥
 - **P2**：书源搜索/发现/书籍详情/书架（Kingfisher、UserDefaults）
