@@ -161,7 +161,7 @@ struct WebBookTests {
          "coverUrl":"$.cover@js:var c=JSON.parse(result);'https://api.example.com/pic?f='+c.storeFilePath",
          "intro":"$.desc","lastChapter":"$.newestChapter","kind":"$.kind"}
         """#
-        s.ruleBookInfo = #"{"name":"$.name","author":"$.author","intro":"$.intro","coverUrl":"$.cover","tocUrl":"$.tocUrl","lastChapter":"$.lastChapter","wordCount":"$.wordCount"}"#
+        s.ruleBookInfo = #"{"name":"$.name","author":"$.author","intro":"$.intro","coverUrl":"$.cover","tocUrl":"$.tocUrl","lastChapter":"$.lastChapter","wordCount":"$.wordCount","canReName":"$.canReName"}"#
         s.ruleToc = #"""
         {"chapterList":"$.content.content","chapterName":"$.chapterTitle",
          "chapterUrl":"$.id@js: 'https://api.example.com/content?cid=' + result",
@@ -203,7 +203,7 @@ struct WebBookTests {
     }
 
     @Test func bookInfoEndToEnd() async throws {
-        let json = #"{"name":"斗破苍穹","author":"天蚕土豆","intro":"三十年河东","cover":"https://api.example.com/c.jpg","tocUrl":"https://api.example.com/toc","lastChapter":"第200章","wordCount":"300万"}"#
+        let json = #"{"name":"斗破苍穹","author":"天蚕土豆","intro":"三十年河东","cover":"https://api.example.com/c.jpg","tocUrl":"https://api.example.com/toc","lastChapter":"第200章","wordCount":"300万","canReName":"1"}"#
         WebBookMockProtocol.handler = { _ in (200, Data(json.utf8)) }
 
         var book = Book(bookUrl: "https://api.example.com/book?bookId=b1", name: "旧名", author: "旧作者")

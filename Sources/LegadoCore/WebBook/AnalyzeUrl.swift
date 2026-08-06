@@ -20,6 +20,8 @@ public final class AnalyzeUrl {
     private let variables: [String: String]
     private let engine: (any JSScriptExecutor)?
     private let client: HttpClient
+    /// webJs 执行器（nil 时 webView/webJs 选项返回错误响应）
+    private let webJsExecutor: (any WebJsExecutor)?
 
     /// 当前处理的规则 URL（JS/页码替换后）
     public private(set) var ruleUrl = ""
@@ -50,7 +52,8 @@ public final class AnalyzeUrl {
         source: (any JavaSourceBridge)? = nil,
         variables: [String: String] = [:],
         engine: (any JSScriptExecutor)? = nil,
-        client: HttpClient = HttpClient()
+        client: HttpClient = HttpClient(),
+        webJsExecutor: (any WebJsExecutor)? = nil
     ) {
         self.mUrl = mUrl
         self.key = key
@@ -60,6 +63,7 @@ public final class AnalyzeUrl {
         self.variables = variables
         self.engine = engine
         self.client = client
+        self.webJsExecutor = webJsExecutor
     }
 
     // MARK: - 初始化
@@ -249,7 +253,7 @@ public final class AnalyzeUrl {
 
     // MARK: - 请求
 
-    /// 发起请求返回 StrResponse（webView/webJs 类型 v1 简化：直接网络请求）
+    /// 发起请求返回 StrResponse（webView/webJs 类型：先网络请求，再经 WebJsExecutor 二次处理）
     public func getStrResponse() async throws -> StrResponse {
         let response: StrResponse
         switch method {
@@ -276,6 +280,20 @@ public final class AnalyzeUrl {
         case .get:
             let finalURL = encodedQuery.map { "\(urlNoQuery)?\($0)" } ?? url
             response = try await client.request(url: finalURL, method: .get, headers: headerMap, charset: charset)
+        }
+        // webView/webJs 二次处理
+        if useWebView || webJs != nil {
+            guard let executor = webJsExecutor else {
+                var r = response
+                r.body = ""
+                r.code = -7
+                return r
+            }
+            let js = webJs ?? ""
+            let processed = try await executor.execute(html: response.body, url: response.url, js: js, headers: headerMap)
+            var r = response
+            r.body = processed
+            return r
         }
         if let bodyJs, let v = evalJS(bodyJs, result: response.body) {
             var r = response

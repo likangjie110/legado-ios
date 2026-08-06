@@ -43,9 +43,10 @@ public enum WebBook {
         )
         analyzeUrl.initUrl()
         let res = try await analyzeUrl.getStrResponse()
+        let finalRes = try await runLoginCheckJs(bookSource, analyzeUrl: analyzeUrl, response: res)
         return try analyzeBookList(
             bookSource: bookSource, analyzeUrl: analyzeUrl,
-            baseUrl: res.url, body: res.body, isSearch: true,
+            baseUrl: finalRes.url, body: finalRes.body, isSearch: true,
             bridge: bridge, engine: engine
         )
     }
@@ -55,6 +56,7 @@ public enum WebBook {
     public static func getBookInfoAwait(
         bookSource: BookSource,
         book: Book,
+        canReName: Bool = true,
         context: Context = .init()
     ) async throws -> Book {
         let (bridge, engine) = makeEngine(bookSource: bookSource, context: context)
@@ -65,9 +67,10 @@ public enum WebBook {
         )
         analyzeUrl.initUrl()
         let res = try await analyzeUrl.getStrResponse()
+        let finalRes = try await runLoginCheckJs(bookSource, analyzeUrl: analyzeUrl, response: res)
         return analyzeBookInfo(
             bookSource: bookSource, book: book,
-            baseUrl: book.bookUrl, body: res.body,
+            baseUrl: book.bookUrl, body: finalRes.body, canReName: canReName,
             bridge: bridge, engine: engine
         )
     }
@@ -134,12 +137,26 @@ public enum WebBook {
     // MARK: - 引擎
 
     private static func makeEngine(bookSource: BookSource, context: Context) -> (DefaultJavaSourceBridge, LegadoScriptEngine) {
-        let bridge = DefaultJavaSourceBridge(key: bookSource.bookSourceUrl, client: context.client)
+        let bridge = SourceBridgeRegistry.bridge(for: bookSource.bookSourceUrl, client: context.client)
         if let onLog = context.onLog {
             bridge.onLog = onLog
         }
         let engine = LegadoScriptEngine(bridge: bridge)
         return (bridge, engine)
+    }
+
+    /// loginCheckJs：请求后检测登录态（v1 部分实现：求值 JS，result=响应 body；
+    /// Android 期望 JS 返回 StrResponse，这里忽略返回值但传播异常）
+    private static func runLoginCheckJs(
+        _ bookSource: BookSource,
+        analyzeUrl: AnalyzeUrl,
+        response: StrResponse
+    ) async throws -> StrResponse {
+        guard let checkJs = bookSource.loginCheckJs, !checkJs.isEmpty else { return response }
+        if let result = analyzeUrl.evalJS(checkJs, result: response.body) as? StrResponse {
+            return result
+        }
+        return response
     }
 
     // MARK: - 列表分析（BookList.analyzeBookList）
@@ -239,29 +256,36 @@ public enum WebBook {
         book: Book,
         baseUrl: String,
         body: String,
+        canReName: Bool,
         bridge: JavaSourceBridge,
         engine: JSScriptExecutor
     ) -> Book {
         let analyzeRule = AnalyzeRule(variables: [:], source: bridge, engine: engine)
         analyzeRule.setContent(body, baseUrl: baseUrl)
         let rule = bookSource.getBookInfoRule()
+        // init 规则：从当前内容提取子元素后重新定位内容（对齐 analyzeRule.setContent(getElement(init))）
+        if let initRule = rule?.initRule, !initRule.isEmpty {
+            if let element = analyzeRule.getElement(initRule) {
+                analyzeRule.setContent(element, baseUrl: baseUrl)
+            }
+        }
+        let mCanReName = canReName && !(rule?.canReName ?? "").isEmpty
         var newBook = book
-        // init 规则（重新请求详情）v1 简化跳过
         if let name = rule?.name {
-            let v = analyzeRule.getString(name)
-            if !v.isEmpty { newBook.name = v }
+            let v = formatBookName(analyzeRule.getString(name))
+            if !v.isEmpty && (mCanReName || newBook.name.isEmpty) { newBook.name = v }
         }
         if let author = rule?.author {
-            let v = analyzeRule.getString(author)
-            if !v.isEmpty { newBook.author = v }
+            let v = formatBookAuthor(analyzeRule.getString(author))
+            if !v.isEmpty && (mCanReName || newBook.author.isEmpty) { newBook.author = v }
         }
         if let intro = rule?.intro {
             let v = analyzeRule.getString(intro)
             if !v.isEmpty { newBook.intro = v }
         }
         if let kind = rule?.kind {
-            let v = analyzeRule.getString(kind)
-            if !v.isEmpty { newBook.kind = v }
+            let v = analyzeRule.getStringList(kind)?.joined(separator: ",")
+            if let v, !v.isEmpty { newBook.kind = v }
         }
         if let lastChapter = rule?.lastChapter {
             let v = analyzeRule.getString(lastChapter)
@@ -311,6 +335,22 @@ public enum WebBook {
             chapter.isPay = analyzeRule.getString(rule?.isPay) == "1"
             chapter.isVolume = analyzeRule.getString(rule?.isVolume) == "1"
             chapters.append(chapter)
+        }
+        // formatJs：逐章节求值，绑定 gInt/index(1起)/chapter/title，结果作为标题
+        if let formatJs = rule?.formatJs, !formatJs.isEmpty {
+            for i in chapters.indices {
+                var chapter = chapters[i]
+                let bindings: [String: Any] = [
+                    "gInt": 0,
+                    "index": i + 1,
+                    "title": chapter.title,
+                ]
+                if let v = engine.evaluate(formatJs, bindings: bindings) {
+                    let s = "\(v)"
+                    if !s.isEmpty { chapter.title = s }
+                }
+                chapters[i] = chapter
+            }
         }
         var next: String?
         if let nextTocUrl = rule?.nextTocUrl, !nextTocUrl.isEmpty {

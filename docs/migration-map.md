@@ -88,22 +88,39 @@
 | Android | iOS（legado-ios） | 状态 |
 |---|---|---|
 | `StrResponse`/OkHttp | `Http/HttpClient.swift`（URLSession，可注入 mock session、charset 解码、非 ASCII URL 容错） | ✅ |
-| `AnalyzeUrl.kt`（URL 规则 + 选项 JSON） | `WebBook/AnalyzeUrl.swift`（@js:/{{js}}/<page>/method/headers/body/charset/bodyJs/retry） | ✅ |
+| `AnalyzeUrl.kt`（URL 规则 + 选项 JSON） | `WebBook/AnalyzeUrl.swift`（@js:/{{js}}/<page>/method/headers/body/charset/bodyJs/retry/webJs） | ✅ |
 | 规则实体（SearchRule/BookInfoRule/TocRule/ContentRule） | `WebBook/Rules.swift` + `BookSource` JSON 解析扩展 | ✅ |
-| `WebBook.kt` + `BookList`/`BookInfo`/`BookChapterList`/`BookContent` | `WebBook/WebBook.swift`（search/getBookInfo/getChapterList/getContent，含 nextTocUrl 翻页循环） | ✅ 核心 |
+| `WebBook.kt` + `BookList`/`BookInfo`/`BookChapterList`/`BookContent` | `WebBook/WebBook.swift`（search/getBookInfo/getChapterList/getContent） | ✅ |
 
-验证：**66 个单测全绿**（数据层 17 + 引擎 41 + WebBook 8）。端到端用真实书源规则结构（「消消乐听书」ruleSearch/ruleToc/ruleContent）+ mock URLSession 验证完整链路：
-搜索 POST（{{key}}/{{page}} 替换）→ JSONPath 列表 → `@js:` 链式求值 bookUrl/coverUrl → 详情 → 目录（isVip/isPay/isVolume）→ 正文。
+**遗留项修复（✅ 本次）**
+- **java 桥跨请求持久化**：`SourceBridgeRegistry` 按书源 URL 复用 bridge（搜索 put 的 bookId 取目录可 get）
+- **loginCheckJs**：请求后求值检测登录态
+- **ruleBookInfo.init**：内容重定位（getElement(init) 后 setContent）
+- **formatJs**：逐章节 JS 格式化标题（绑定 index/title）
+- **canReName**：有 canReName 规则才允许覆盖已有书名
+- **webJs**：`WebJsExecutor` 协议 + `WKWebViewJsExecutor`（App 内使用），AnalyzeUrl 已接线
 
-## 5. 验证证据
+## 5. P3 进展（阅读器 + 文本解析 ✅ 核心）
+
+| Android | iOS（legado-ios） | 状态 |
+|---|---|---|
+| EncodingDetect/Utf8BomUtils | `Parsers/TextDecoder.swift`（BOM/严格 UTF-8/GBK/GB18030/UTF-16 探测） | ✅ |
+| TextFile.kt（getTocRule + analyze） | `Parsers/TxtParser.swift`（规则评分选优、>1000 字启发式、replacement JS 标题格式化；v1 用字符偏移替代字节偏移） | ✅ |
+| modules/book（epublib） | `Parsers/EpubParser.swift`（ZIPFoundation + Fuzi：container→OPF→nav/NCX 目录→spine 章节；命名空间扁平化处理 Fuzi XPath 限制） | ✅ |
+| 阅读排版 | `Reader/PageLayoutEngine.swift`（字符宽度贪心换行 + 行打包分页，跨平台可测） | ✅ |
+| 阅读页 UI | `App/Views/Reader/`（ReaderView 横向翻页 + 字号/行距/主题设置面板；「我的」Tab 有演示入口） | ✅ UI 壳 |
+
+验证：**84 个单测全绿**（数据层 17 + 引擎 41 + WebBook 13 + 解析器 13）。模拟器启动正常。
+
+## 6. 验证证据
 
 | 验证项 | 命令 | 结果 |
 |---|---|---|
-| 数据层 + 引擎 + WebBook 单测（66 用例） | `swift test` | ✅ 13 suites 全绿 |
+| 全部单测（84 用例） | `swift test` | ✅ 18 suites 全绿 |
 | iOS App 构建 | `xcodegen generate && xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build` | ✅ BUILD SUCCEEDED |
 | 模拟器运行 | `simctl boot/install/launch`（iPhone 17 Pro, iOS 26.5） | ✅ 进程存活（未崩溃） |
 
-## 6. 后续阶段（P2 收尾 + P3–P6）
+## 7. 后续阶段（P3 收尾 + P4–P6）
 
 - **P1**：analyzeRule 规则引擎（SwiftSoup/JSONPath/XPath/Regex）+ JavaScriptCore 书源 JS 引擎 + `java` 桥
 - **P2**：书源搜索/发现/书籍详情/书架（Kingfisher、UserDefaults）

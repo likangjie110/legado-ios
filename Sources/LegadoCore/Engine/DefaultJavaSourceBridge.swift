@@ -9,7 +9,8 @@ public final class DefaultJavaSourceBridge: JavaSourceBridge {
     public let key: String
     private var storage: [String: String] = [:]
     private let lock = NSLock()
-    private let client: HttpClient
+    /// 网络客户端（可按调用方会话更新，如测试注入 mock）
+    public var client: HttpClient
 
     /// 日志回调（默认打印）
     public var onLog: ((String) -> Void)?

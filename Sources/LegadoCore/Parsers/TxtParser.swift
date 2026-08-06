@@ -1,0 +1,131 @@
+import Foundation
+
+/// 本地 TXT 章节范围（start/end 为**字符偏移**；Android 为字节偏移，v1 简化）
+public struct TxtChapterRange: Equatable {
+    public var title: String
+    public var start: Int
+    public var end: Int
+}
+
+/// 本地 TXT 解析（移植 Android `TextFile.kt` 的 getTocRule + analyze）。
+///
+/// - 规则选择：对启用的 TxtTocRule（按 serialNumber 排序）正则匹配评分，
+///   取章节数最多且 `csNum >= numE*3` 的规则（>70 章提前停）
+/// - `replacement` 字段是 JS 标题格式化器（绑定 result/index/prevTitle/prevLength）
+public enum TxtParser {
+
+    /// 解析文本为章节列表（无规则命中时整文件单章）
+    public static func parse(
+        text: String,
+        rules: [TxtTocRule],
+        engine: (any JSScriptExecutor)? = nil
+    ) -> [TxtChapterRange] {
+        guard let rule = selectBestRule(text: text, rules: rules) else {
+            return [TxtChapterRange(title: "全文", start: 0, end: text.count)]
+        }
+        return buildChapters(text: text, rule: rule, engine: engine)
+    }
+
+    // MARK: - 规则选择（getTocRule）
+
+    private static func selectBestRule(text: String, rules: [TxtTocRule]) -> TxtTocRule? {
+        let enabled = rules.filter { $0.enable }.sorted { $0.serialNumber < $1.serialNumber }
+        var maxNum = -1
+        var best: TxtTocRule?
+        let overRuleCount = 2
+        for rule in enabled {
+            guard let regex = try? NSRegularExpression(pattern: rule.rule, options: [.anchorsMatchLines]) else {
+                continue
+            }
+            let ns = text as NSString
+            let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+            var start = 0
+            var csNum = 0
+            var numE = 0
+            for m in matches {
+                let contentLength = m.range.location - start
+                if start == 0 || contentLength > 1000 {
+                    csNum += 1
+                    start = m.range.location + m.range.length
+                } else if contentLength < 100 {
+                    numE += 1 // 不足 100 字一般被识别为卷（错误识别）
+                }
+            }
+            if csNum >= numE * 3 && csNum > maxNum + overRuleCount {
+                maxNum = csNum
+                best = rule
+                if maxNum > 70 { break } // 基本匹配且靠前，不考虑后面规则
+            }
+        }
+        return best
+    }
+
+    // MARK: - 章节构建（analyze）
+
+    private static func buildChapters(
+        text: String,
+        rule: TxtTocRule,
+        engine: (any JSScriptExecutor)?
+    ) -> [TxtChapterRange] {
+        guard let regex = try? NSRegularExpression(pattern: rule.rule, options: [.anchorsMatchLines]) else {
+            return [TxtChapterRange(title: "全文", start: 0, end: text.count)]
+        }
+        let ns = text as NSString
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        var chapters: [TxtChapterRange] = []
+        var start = 0
+        var prevTitle: String?
+        for (i, m) in matches.enumerated() {
+            let contentLength = m.range.location - start
+            if start == 0 || contentLength > 1000 {
+                let raw = ns.substring(with: m.range)
+                let title = formatTitle(
+                    raw,
+                    js: rule.replacement,
+                    index: i + 1,
+                    prevTitle: prevTitle,
+                    prevLength: contentLength,
+                    engine: engine
+                )
+                if !title.isEmpty {
+                    chapters.append(TxtChapterRange(title: title, start: start, end: m.range.location))
+                    prevTitle = title
+                }
+                start = m.range.location + m.range.length
+            }
+        }
+        if chapters.isEmpty {
+            return [TxtChapterRange(title: "全文", start: 0, end: text.count)]
+        }
+        // 末章延伸到文末
+        var last = chapters[chapters.count - 1]
+        last.end = text.count
+        chapters[chapters.count - 1] = last
+        return chapters
+    }
+
+    // MARK: - 标题格式化（replacement 字段为 JS）
+
+    private static func formatTitle(
+        _ raw: String,
+        js: String?,
+        index: Int,
+        prevTitle: String?,
+        prevLength: Int,
+        engine: (any JSScriptExecutor)?
+    ) -> String {
+        guard let js, !js.isEmpty else { return raw }
+        guard let engine else { return raw }
+        let bindings: [String: Any] = [
+            "result": raw,
+            "index": index,
+            "prevTitle": prevTitle ?? "",
+            "prevLength": prevLength,
+        ]
+        if let v = engine.evaluate(js, bindings: bindings) {
+            let s = "\(v)"
+            if !s.isEmpty { return s }
+        }
+        return raw
+    }
+}
