@@ -50,9 +50,9 @@ xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build
 | P0 | 项目骨架 + 数据层（GRDB schema/records/repositories + 单测） | ✅ |
 | P1 | 规则引擎 analyzeRule + JavaScriptCore 书源 JS 引擎 + java 桥 | ✅ |
 | P2 | 书源搜索 / 发现 / 书籍详情（AnalyzeUrl + WebBook） | ✅ |
-| P3 | 阅读器 + 文本解析（TXT/EPUB/分页）+ 书架数据流接线（导入/搜索/阅读） | ✅ |
-| P4 | TTS（AVSpeechSynthesizer 队列 + 后台播放） | ✅ 核心（HTTP TTS 待续） |
-| P5 | 导入导出 / WebDAV / 下载 / 视频音频漫画 / 局域网 Web 服务器 | ⏳ |
+| P3 | 阅读器 + 文本解析（TXT/EPUB/分页）+ 书架数据流接线 | ✅ |
+| P4 | TTS（AVSpeech 队列 + HTTP TTS + 后台播放）+ 书源管理 UI | ✅ |
+| P5 | 备份/WebDAV/章节下载（核心）+ 局域网 Web 服务器/视频音频漫画 | ✅ 核心 / ⏳ 剩余 |
 | P6 | Widget / 打磨 / TestFlight 发布 | ⏳ |
 
 详见计划文档与 `docs/migration-map.md`。

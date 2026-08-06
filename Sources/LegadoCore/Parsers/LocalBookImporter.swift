@@ -46,8 +46,10 @@ public enum LocalBookImporter {
         tocRules: [TxtTocRule],
         engine: (any JSScriptExecutor)?
     ) throws -> ImportedLocalBook {
-        let text = TextDecoder.decode(data)
+        let (text, encoding) = TextDecoder.decodeWithEncoding(data)
         let ranges = TxtParser.parse(text: text, rules: tocRules, engine: engine)
+        // 字符偏移 → 原文件字节偏移（前缀和）
+        let bytePrefix = buildBytePrefix(text: text, encoding: encoding)
         let bookUrl = fileURL.absoluteString
         var book = Book()
         book.bookUrl = bookUrl
@@ -57,6 +59,7 @@ public enum LocalBookImporter {
         book.type = 0
         book.tocUrl = bookUrl
         book.totalChapterNum = Int64(ranges.count)
+        book.charset = encodingName(encoding)
 
         var chapters: [Chapter] = []
         var contents: [String] = []
@@ -67,8 +70,8 @@ public enum LocalBookImporter {
             chapter.baseUrl = bookUrl
             chapter.bookUrl = bookUrl
             chapter.index = Int64(i)
-            chapter.start = Int64(range.start)
-            chapter.end = Int64(range.end)
+            chapter.start = bytePrefix[range.start]
+            chapter.end = bytePrefix[range.end]
             chapters.append(chapter)
             contents.append(slice(text, range.start, range.end))
         }
@@ -119,6 +122,38 @@ public enum LocalBookImporter {
         let chars = Array(text)
         guard start >= 0, end <= chars.count, start <= end else { return "" }
         return String(chars[start..<end])
+    }
+
+    /// 字符偏移 → 字节偏移前缀和（按文件编码）
+    static func buildBytePrefix(text: String, encoding: String.Encoding) -> [Int64] {
+        let chars = Array(text)
+        var prefix = [Int64](repeating: 0, count: chars.count + 1)
+        var acc: Int64 = 0
+        for (i, c) in chars.enumerated() {
+            acc += Int64(byteLength(of: c, encoding: encoding))
+            prefix[i + 1] = acc
+        }
+        return prefix
+    }
+
+    /// 单个字符在指定编码下的字节数
+    private static func byteLength(of char: Character, encoding: String.Encoding) -> Int {
+        let s = String(char)
+        if let data = (s as NSString).data(using: encoding.rawValue) {
+            return data.count
+        }
+        return s.utf8.count
+    }
+
+    private static func encodingName(_ encoding: String.Encoding) -> String {
+        switch encoding {
+        case .utf8: return "UTF-8"
+        case .utf16LittleEndian: return "UTF-16LE"
+        case .utf16BigEndian: return "UTF-16BE"
+        default:
+            let cf = CFStringConvertNSStringEncodingToEncoding(encoding.rawValue)
+            return CFStringConvertEncodingToIANACharSetName(cf) as String? ?? "UTF-8"
+        }
     }
 
     /// XHTML → 纯文本（保留段落换行）

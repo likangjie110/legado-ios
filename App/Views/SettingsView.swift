@@ -6,7 +6,11 @@ struct SettingsView: View {
         NavigationStack {
             List {
                 Section("数据") {
-                    Label("书源管理（P2）", systemImage: "list.bullet.rectangle")
+                    NavigationLink {
+                        SourceManagementView()
+                    } label: {
+                        Label("书源管理", systemImage: "list.bullet.rectangle")
+                    }
                     Label("TTS 设置（P4）", systemImage: "speaker.wave.2")
                     Label("备份与恢复（P5）", systemImage: "arrow.triangle.2.circlepath")
                 }

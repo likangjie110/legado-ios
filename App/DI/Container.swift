@@ -51,6 +51,8 @@ final class AppContainer: ObservableObject {
         httpClient = HttpClient()
         contentStore = ChapterContentStore()
         tts = TtsViewModel()
+        // 首次启动安装默认书源（搜索可用）
+        try? DefaultData.installDefaultSources(into: sources)
     }
 
     /// WebBook 调用上下文
@@ -64,15 +66,27 @@ final class AppContainer: ObservableObject {
 final class TtsViewModel: ObservableObject {
     @Published private(set) var state: TtsController.State = .idle
     @Published private(set) var currentIndex = 0
+    /// 朗读队列自然结束回调（用于阅读器自动切章）
+    var onFinished: (() -> Void)?
 
-    private let controller = TtsController(engine: AVSpeechTtsEngine())
+    private let controller: TtsController
     private var texts: [String] = []
+    private var wasPlaying = false
 
-    init() {
+    init(engine: (any TtsEngine)? = nil) {
+        if let engine {
+            controller = TtsController(engine: engine)
+        } else {
+            controller = TtsController(engine: AVSpeechTtsEngine())
+        }
         controller.onStateChange = { [weak self] state, index in
             guard let self else { return }
+            let prev = self.state
             self.state = state
             self.currentIndex = index
+            if prev == .playing && state == .idle {
+                self.onFinished?()
+            }
         }
     }
 

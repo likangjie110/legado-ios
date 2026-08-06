@@ -18,6 +18,13 @@ public struct BookSourceRepository {
         }
     }
 
+    /// 全部书源（同步）
+    public func allSources() throws -> [BookSource] {
+        try db.read { db in
+            try BookSource.order(Column("customOrder"), Column("bookSourceName")).fetchAll(db)
+        }
+    }
+
     /// 已启用的书源（响应式）
     public func flowEnabled() -> AsyncStream<[BookSource]> {
         db.stream { db in

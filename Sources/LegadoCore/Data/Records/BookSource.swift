@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 
 /// 书源（对应 Android `BookSource` / `book_sources` 表）。
-public struct BookSource: Codable, Equatable, FetchableRecord, MutablePersistableRecord {
+public struct BookSource: Codable, Equatable, Hashable, FetchableRecord, MutablePersistableRecord {
     public var bookSourceUrl: String
     public var bookSourceName: String
     public var bookSourceGroup: String?

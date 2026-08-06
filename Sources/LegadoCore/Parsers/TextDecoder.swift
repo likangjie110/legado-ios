@@ -24,21 +24,13 @@ public enum TextDecoder {
 
     /// 解码（UTF-8/UTF-16 会剥离 BOM）
     public static func decode(_ data: Data) -> String {
+        decode(data, encoding: detectEncoding(data))
+    }
+
+    /// 解码并返回所用编码
+    public static func decodeWithEncoding(_ data: Data) -> (text: String, encoding: String.Encoding) {
         let encoding = detectEncoding(data)
-        var text: String
-        switch encoding {
-        case .utf16LittleEndian, .utf16BigEndian, .unicode:
-            text = String(data: data, encoding: encoding) ?? ""
-            if text.first == "\u{FEFF}" { text.removeFirst() }
-        case .utf8:
-            text = String(data: data, encoding: .utf8) ?? ""
-            if data.starts(with: [0xEF, 0xBB, 0xBF]), text.hasPrefix("\u{FEFF}") {
-                text.removeFirst()
-            }
-        default:
-            text = String(data: data, encoding: encoding) ?? ""
-        }
-        return text
+        return (decode(data, encoding: encoding), encoding)
     }
 
     /// IANA 字符集名 → String.Encoding
@@ -46,5 +38,24 @@ public enum TextDecoder {
         let cf = CFStringConvertIANACharSetNameToEncoding(name as CFString)
         guard cf != kCFStringEncodingInvalidId else { return nil }
         return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(cf))
+    }
+
+    // MARK: - 私有
+
+    private static func decode(_ data: Data, encoding: String.Encoding) -> String {
+        switch encoding {
+        case .utf16LittleEndian, .utf16BigEndian, .unicode:
+            var text = String(data: data, encoding: encoding) ?? ""
+            if text.first == "\u{FEFF}" { text.removeFirst() }
+            return text
+        case .utf8:
+            var text = String(data: data, encoding: .utf8) ?? ""
+            if data.starts(with: [0xEF, 0xBB, 0xBF]), text.hasPrefix("\u{FEFF}") {
+                text.removeFirst()
+            }
+            return text
+        default:
+            return String(data: data, encoding: encoding) ?? ""
+        }
     }
 }

@@ -83,6 +83,46 @@ public final class HttpClient {
         return StrResponse(url: u.absoluteString, body: bodyText, code: code, callTime: elapsed)
     }
 
+    /// 发起请求返回原始字节（音频/图片等）
+    public func rawData(
+        url: String,
+        headers: [String: String] = [:],
+        timeout: TimeInterval = 30
+    ) async throws -> (Data, Int) {
+        guard let u = makeURL(url) else {
+            throw HttpError.invalidURL(url)
+        }
+        var request = URLRequest(url: u)
+        request.timeoutInterval = timeout
+        for (k, v) in headers {
+            request.setValue(v, forHTTPHeaderField: k)
+        }
+        let (data, response) = try await session.data(for: request)
+        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    /// 原始上传/方法请求（PUT/MKCOL/DELETE/PROPFIND 等）
+    public func rawUpload(
+        url: String,
+        data: Data,
+        method: String,
+        headers: [String: String] = [:],
+        timeout: TimeInterval = 30
+    ) async throws -> (Data, Int) {
+        guard let u = makeURL(url) else {
+            throw HttpError.invalidURL(url)
+        }
+        var request = URLRequest(url: u)
+        request.httpMethod = method
+        request.httpBody = data
+        request.timeoutInterval = timeout
+        for (k, v) in headers {
+            request.setValue(v, forHTTPHeaderField: k)
+        }
+        let (respData, response) = try await session.data(for: request)
+        return (respData, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
     /// 容忍非 ASCII URL（URL(string:) 失败时按 queryAllowed 编码，等价 OkHttp 自动编码）
     private func makeURL(_ urlString: String) -> URL? {
         if let u = URL(string: urlString) { return u }

@@ -51,6 +51,33 @@ public enum WebBook {
         )
     }
 
+    // MARK: - 发现
+
+    public static func exploreBookAwait(
+        bookSource: BookSource,
+        url: String,
+        page: Int = 1,
+        context: Context = .init()
+    ) async throws -> [SearchBook] {
+        let (bridge, engine) = makeEngine(bookSource: bookSource, context: context)
+        let analyzeUrl = AnalyzeUrl(
+            mUrl: url,
+            page: page,
+            baseUrl: bookSource.bookSourceUrl,
+            source: bridge,
+            engine: engine,
+            client: context.client
+        )
+        analyzeUrl.initUrl()
+        let res = try await analyzeUrl.getStrResponse()
+        let finalRes = try await runLoginCheckJs(bookSource, analyzeUrl: analyzeUrl, response: res)
+        return try analyzeBookList(
+            bookSource: bookSource, analyzeUrl: analyzeUrl,
+            baseUrl: finalRes.url, body: finalRes.body, isSearch: false,
+            bridge: bridge, engine: engine
+        )
+    }
+
     // MARK: - 书籍详情
 
     public static func getBookInfoAwait(

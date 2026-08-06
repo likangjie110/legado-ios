@@ -135,15 +135,36 @@
 TXT 章节模型对齐 Android 原文（每章内容=标题后→下一标题前，前言章节覆盖标题前内容）。
 iOS App 构建 + 模拟器启动正常（书架/搜索/阅读器全链路）。
 
-## 8. 验证证据
+## 8. P4 收尾 + P5 核心（✅）
+
+**P4 收尾**
+| Android | iOS（legado-ios） | 状态 |
+|---|---|---|
+| HttpReadAloudService（HttpTTS 规则） | `Tts/HttpTtsEngine.swift`（`{{speakText}}` 替换 + 音频拉取 + AVAudioPlayer 播放） | ✅ |
+| TTS 进度与阅读联动 | TtsViewModel.onFinished → 阅读器自动切章继续朗读 | ✅ |
+| 书源管理 | `SourceManagementView`（列表/启停/删除/文件导入/粘贴导入/导出）+ 捆绑默认书源（legado-E bookSources.json）首启安装 → **搜索开箱可用** | ✅ |
+| 发现页 | `WebBook.exploreBookAwait` + `ExploreView`（书源 → 探索列表 → 加入书架） | ✅ |
+
+**P5 核心（数据层可测部分）**
+| Android | iOS（legado-ios） | 状态 |
+|---|---|---|
+| Backup/Restore | `Backup/BackupManager.swift`（JSON 全量导出核心表 → 可恢复；AES zip 兼容待续） | ✅ |
+| lib/webdav | `Backup/WebDavClient.swift`（MKCOL/PUT/GET/PROPFIND/DELETE + Basic Auth，命名空间扁平化解析 multistatus） | ✅ |
+| DownloadService | `Backup/ChapterDownloader.swift`（逐章拉正文入缓存，跳过已有） | ✅ |
+| 大文件 TXT 分段读取 | `Parsers/TextFileReader.swift`（字节偏移 + FileHandle 分段读取）+ importTxt 字节前缀和 | ✅ |
+
+验证：**108 个单测全绿**（28 suites；新增 15：书源导入 4 + 默认数据 2 + HttpTTS 2 + 字节读取 2 + 备份 1 + WebDAV 3 + 下载 1）。
+iOS App 构建 + 模拟器启动正常。
+
+## 9. 验证证据
 
 | 验证项 | 命令 | 结果 |
 |---|---|---|
-| 全部单测（93 用例） | `swift test` | ✅ 21 suites 全绿 |
+| 全部单测（108 用例） | `swift test` | ✅ 28 suites 全绿 |
 | iOS App 构建 | `xcodegen generate && xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build` | ✅ BUILD SUCCEEDED |
 | 模拟器运行 | `simctl boot/install/launch`（iPhone 17 Pro, iOS 26.5） | ✅ 进程存活（未崩溃） |
 
-## 9. 后续阶段（P4 收尾 + P5–P6）
+## 10. 后续阶段（P5 剩余 + P6）
 
 - **P1**：analyzeRule 规则引擎（SwiftSoup/JSONPath/XPath/Regex）+ JavaScriptCore 书源 JS 引擎 + `java` 桥
 - **P2**：书源搜索/发现/书籍详情/书架（Kingfisher、UserDefaults）

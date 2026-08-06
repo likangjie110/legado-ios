@@ -43,7 +43,18 @@ struct ReaderContainerView: View {
         }
         .navigationTitle(book.name)
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
+        .task {
+            container.tts.onFinished = { [weak container] in
+                guard let container else { return }
+                Task { @MainActor in
+                    self.advanceForTTS()
+                }
+            }
+            await load()
+        }
+        .onDisappear {
+            container.tts.onFinished = nil
+        }
         .sheet(isPresented: $showTOC) {
             TOCView(chapters: chapters, currentIndex: currentIndex) { index in
                 goChapter(index)
@@ -82,7 +93,18 @@ struct ReaderContainerView: View {
 
     private func loadContent() async {
         guard let chapter = currentChapter else { return }
-        // 内容缓存（本地书导入时写入；网络书首次读取后写入）
+        if book.origin == "loc_book" {
+            // 本地 TXT：按字节偏移从文件读取（大文件友好）
+            if let fileURL = URL(string: book.bookUrl) {
+                let text = TextFileReader.read(
+                    url: fileURL, charset: book.charset,
+                    startByte: chapter.start ?? 0, endByte: chapter.end ?? 0
+                )
+                chapterContent = text.isEmpty ? "（本章暂无内容）" : text
+            }
+            return
+        }
+        // 内容缓存（本地 EPUB 导入时写入；网络书首次读取后写入）
         if let cached = container.contentStore.load(bookUrl: book.bookUrl, chapterUrl: chapter.url) {
             chapterContent = cached
             return
@@ -104,6 +126,16 @@ struct ReaderContainerView: View {
             } catch {
                 chapterContent = "正文加载失败: \(error.localizedDescription)"
             }
+        }
+    }
+
+    /// TTS 读完当前章 → 自动切下一章继续朗读
+    private func advanceForTTS() {
+        guard container.tts.isActive == false,
+              currentIndex + 1 < chapters.count else { return }
+        goChapter(currentIndex + 1)
+        Task { @MainActor in
+            container.tts.speak(chapterContent)
         }
     }
 
