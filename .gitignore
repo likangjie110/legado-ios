@@ -16,3 +16,9 @@ xcuserdata/
 
 # XcodeGen 生成物（project.yml 为源）
 Legado.xcodeproj/
+
+# GitNexus 知识图谱索引
+.gitnexus/
+
+# graphify 知识图谱输出
+graphify-out/
