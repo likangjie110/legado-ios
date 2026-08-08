@@ -44,6 +44,12 @@ public struct SystemRepository {
         }
     }
 
+    public func deleteTxtTocRule(id: Int64) throws {
+        try db.write { db in
+            try TxtTocRule.deleteOne(db, key: id)
+        }
+    }
+
     // MARK: - ReadRecord
 
     public func saveReadRecord(_ record: ReadRecord) throws {
@@ -57,6 +63,13 @@ public struct SystemRepository {
             try ReadRecord
                 .filter(Column("deviceId") == deviceId && Column("bookName") == bookName)
                 .fetchOne(db)
+        }
+    }
+
+    /// 阅读记录（响应式，按最近阅读倒序）
+    public func flowReadRecords() -> AsyncStream<[ReadRecord]> {
+        db.stream { db in
+            try ReadRecord.order(Column("lastRead").desc).fetchAll(db)
         }
     }
 
@@ -74,6 +87,12 @@ public struct SystemRepository {
         }
     }
 
+    public func deleteRuleSub(id: Int64) throws {
+        try db.write { db in
+            try RuleSub.deleteOne(db, key: id)
+        }
+    }
+
     // MARK: - DictRule
 
     public func enabledDictRules() throws -> [DictRule] {
@@ -82,9 +101,22 @@ public struct SystemRepository {
         }
     }
 
+    /// 全部词典规则（管理页）
+    public func allDictRules() throws -> [DictRule] {
+        try db.read { db in
+            try DictRule.order(Column("sortNumber"), Column("name")).fetchAll(db)
+        }
+    }
+
     public func saveDictRule(_ rule: DictRule) throws {
         try db.write { db in
             try rule.grdbUpsert(db)
+        }
+    }
+
+    public func deleteDictRule(name: String) throws {
+        try db.write { db in
+            try DictRule.deleteOne(db, key: name)
         }
     }
 

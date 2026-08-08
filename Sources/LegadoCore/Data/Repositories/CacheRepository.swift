@@ -62,4 +62,11 @@ public struct CacheRepository {
             try Cookie.deleteOne(db, key: url)
         }
     }
+
+    /// 全部 Cookie（管理页展示）
+    public func allCookies() throws -> [(url: String, cookie: String)] {
+        try db.read { db in
+            try Cookie.order(Column("url")).fetchAll(db).map { ($0.url, $0.cookie) }
+        }
+    }
 }
