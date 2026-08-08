@@ -135,7 +135,7 @@ struct MangaReaderView: View {
                 ForEach(Array(imageURLs.enumerated()), id: \.offset) { _, url in
                     if let u = URL(string: url) {
                         // P2-13：带缓存加载，避免翻页时重复请求
-                        CachedRemoteImage(url: u) { phase in
+                        CachedRemoteImage(url: u) { phase, _ in
                             switch phase {
                             case .success(let ui):
                                 Image(uiImage: ui).resizable().scaledToFit()

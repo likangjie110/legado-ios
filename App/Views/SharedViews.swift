@@ -24,7 +24,7 @@ struct BookCoverView: View {
     var body: some View {
         Group {
             if let coverUrl, !coverUrl.isEmpty, let url = URL(string: coverUrl) {
-                CachedRemoteImage(url: url) { phase in
+                CachedRemoteImage(url: url) { phase, _ in
                     switch phase {
                     case .success(let ui):
                         Image(uiImage: ui).resizable().scaledToFill()
@@ -67,14 +67,16 @@ enum RemoteImagePhase {
 
 /// 带内存 + 磁盘缓存的远程图片（URLCache-backed URLSession），
 /// 避免封面/漫画重复请求造成的闪烁与流量浪费。
+/// 打磨1：content 闭包提供 `retry` 回调，失败占位可触发重新加载。
 struct CachedRemoteImage<Content: View>: View {
     let url: URL
-    @ViewBuilder let content: (RemoteImagePhase) -> Content
+    @ViewBuilder let content: (RemoteImagePhase, @escaping () -> Void) -> Content
     @State private var phase: RemoteImagePhase = .empty
+    @State private var reloadToken = 0
 
     var body: some View {
-        content(phase)
-            .task(id: url) { await load() }
+        content(phase, { reloadToken += 1 })
+            .task(id: "\(url.absoluteString)#\(reloadToken)") { await load() }
     }
 
     private func load() async {
