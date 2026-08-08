@@ -23,6 +23,13 @@ public struct RssRepository {
         }
     }
 
+    /// 全部 RSS 源（同步）
+    public func allRssSources() throws -> [RssSource] {
+        try db.read { db in
+            try RssSource.order(Column("customOrder"), Column("sourceName")).fetchAll(db)
+        }
+    }
+
     public func saveSource(_ source: RssSource) throws {
         try db.write { db in
             try source.grdbUpsert(db)
