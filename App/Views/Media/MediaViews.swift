@@ -39,6 +39,10 @@ struct AudioBookView: View {
                 }
             }
             .listStyle(.plain)
+            // P2-14：明确标注演示数据，避免误以为功能损坏
+            Text("当前为演示数据，真实音频书源接线待完善")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
         }
         .padding()
         .navigationTitle("音频播放")
@@ -71,16 +75,20 @@ final class AudioBookViewModel: ObservableObject {
     }
 
     func loadDemo() {
-        // 演示：音频书章节（实际由书源目录/播放列表驱动）
-        let urls = [
+        // 演示：音频书章节
+        load(items: [
             "https://example.com/audio/1.mp3",
             "https://example.com/audio/2.mp3",
             "https://example.com/audio/3.mp3",
-        ]
-        title = "演示音频书"
-        titles = ["第一章", "第二章", "第三章"]
-        items = urls
-        controller.setItems(urls)
+        ], titles: ["第一章", "第二章", "第三章"], title: "演示音频书")
+    }
+
+    /// 以书籍章节加载播放列表（媒体书源接线）
+    func load(items: [String], titles: [String], title: String) {
+        self.title = title
+        self.titles = titles
+        self.items = items
+        controller.setItems(items)
     }
 
     func playPause() { controller.playPause() }
@@ -99,8 +107,21 @@ struct VideoPlayerView: View {
     let url: String
 
     var body: some View {
-        VideoPlayer(player: AVPlayer(url: URL(string: url)!))
-            .ignoresSafeArea()
+        if let videoURL = URL(string: url) {
+            VideoPlayer(player: AVPlayer(url: videoURL))
+                .ignoresSafeArea()
+        } else {
+            // 无效地址：展示占位而非强解包崩溃（P0-4）
+            VStack(spacing: 8) {
+                Image(systemName: "play.slash")
+                    .font(.title)
+                    .foregroundStyle(.secondary)
+                Text("无效的视频地址")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
 
@@ -112,16 +133,22 @@ struct MangaReaderView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(Array(imageURLs.enumerated()), id: \.offset) { _, url in
-                    AsyncImage(url: URL(string: url)) { phase in
-                        switch phase {
-                        case .success(let image):
-                            image.resizable().scaledToFit()
-                        case .failure:
-                            Color.gray.frame(height: 120)
-                                .overlay(Image(systemName: "photo").foregroundStyle(.white))
-                        default:
-                            ProgressView().frame(height: 120)
+                    if let u = URL(string: url) {
+                        // P2-13：带缓存加载，避免翻页时重复请求
+                        CachedRemoteImage(url: u) { phase in
+                            switch phase {
+                            case .success(let ui):
+                                Image(uiImage: ui).resizable().scaledToFit()
+                            case .failure:
+                                Color.gray.frame(height: 120)
+                                    .overlay(Image(systemName: "photo").foregroundStyle(.white))
+                            case .empty:
+                                ProgressView().frame(height: 120)
+                            }
                         }
+                    } else {
+                        Color.gray.frame(height: 120)
+                            .overlay(Image(systemName: "photo").foregroundStyle(.white))
                     }
                 }
             }
