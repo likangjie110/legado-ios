@@ -2,12 +2,19 @@ import SwiftUI
 import UniformTypeIdentifiers
 import LegadoCore
 
-/// 书源管理：列表 + 启停 + 导入（JSON 文件/粘贴）/导出
+/// 书源管理：列表 + 启停 + 增改 + 导入（文件/粘贴/网络/二维码）/导出
 struct SourceManagementView: View {
     @EnvironmentObject private var container: AppContainer
     @State private var sources: [BookSource] = []
     @State private var showImporter = false
     @State private var showPasteSheet = false
+    @State private var showNetworkImport = false
+    @State private var showQRImport = false
+    @State private var editingSource: BookSource?
+    @State private var showEditor = false
+    @State private var showDebug = false
+    @State private var showLogin = false
+    @State private var showCode = false
     @State private var pasteText = ""
     @State private var toastMessage: String?
 
@@ -15,8 +22,28 @@ struct SourceManagementView: View {
         List {
             Section("书源（\(sources.count)）") {
                 ForEach(sources, id: \.bookSourceUrl) { source in
-                    SourceRow(source: source) { enabled in
-                        toggle(source, enabled: enabled)
+                    HStack(spacing: 0) {
+                        NavigationLink {
+                            // 点击行打开编辑器（等价 Android BookSourceActivity 点源进入编辑）
+                            BookSourceEditView(source: source) { saved in
+                                try? container.sources.saveSource(saved)
+                                toastMessage = "已保存书源"
+                            }
+                        } label: {
+                            SourceInfoView(source: source)
+                        }
+                        Toggle("", isOn: Binding(
+                            get: { source.enabled },
+                            set: { on in toggle(source, enabled: on) }
+                        ))
+                        .labelsHidden()
+                        .accessibilityLabel("启用 \(source.bookSourceName)")
+                        .padding(.horizontal, 8)
+                    }
+                    .swipeActions(edge: .trailing) {
+                        Button("删除", role: .destructive) {
+                            try? container.sources.deleteSource(source.bookSourceUrl)
+                        }
                     }
                 }
                 .onDelete { offsets in
@@ -26,14 +53,23 @@ struct SourceManagementView: View {
         }
         .navigationTitle("书源管理")
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button("粘贴导入") { showPasteSheet = true }
-                Button {
-                    showImporter = true
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("添加书源") {
+                        editingSource = nil
+                        showEditor = true
+                    }
+                    Button("粘贴导入") { showPasteSheet = true }
+                    Button("文件导入") { showImporter = true }
+                    Button("网络导入") { showNetworkImport = true }
+                    Button("二维码导入") { showQRImport = true }
+                    Button("书源调试") { showDebug = true }
+                    Button("书源登录") { showLogin = true }
+                    Button("代码编辑") { showCode = true }
                 } label: {
-                    Image(systemName: "square.and.arrow.down")
+                    Image(systemName: "ellipsis.circle")
                 }
-                .accessibilityLabel("导入书源文件")
+                .accessibilityLabel("更多导入方式")
             }
         }
         .fileImporter(
@@ -43,17 +79,36 @@ struct SourceManagementView: View {
         ) { result in
             importFiles(result)
         }
+        .sheet(isPresented: $showDebug) {
+            NavigationStack { BookSourceDebugView() }
+        }
+        .sheet(isPresented: $showLogin) {
+            NavigationStack { SourceLoginView() }
+        }
+        .sheet(isPresented: $showCode) {
+            NavigationStack { CodeEditView() }
+        }
         .sheet(isPresented: $showPasteSheet) {
             pasteSheet
         }
-        .alert("提示", isPresented: Binding(
-            get: { toastMessage != nil },
-            set: { if !$0 { toastMessage = nil } }
-        )) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(toastMessage ?? "")
+        .sheet(isPresented: $showNetworkImport) {
+            NetworkImportView { result in
+                toastMessage = "网络导入成功：新增 \(result.newCount) · 更新 \(result.updatedCount)"
+            }
         }
+        .sheet(isPresented: $showQRImport) {
+            QRCodeImportView { result in
+                toastMessage = "二维码导入成功：新增 \(result.newCount) · 更新 \(result.updatedCount)"
+            }
+        }
+        .sheet(isPresented: $showEditor) {
+            BookSourceEditView(source: editingSource) { saved in
+                try? container.sources.saveSource(saved)
+                toastMessage = "已保存书源"
+            }
+        }
+        // 遗留3：非模态 toast（自动消失），替代原"提示"alert——成功/失败提示都不再需要点"好"
+        .toast(toastMessage)
         .task {
             for await list in container.sources.flowAll() {
                 sources = list
@@ -91,15 +146,12 @@ struct SourceManagementView: View {
     }
 
     private func importJSON(_ json: String) {
-        let parsed = BookSourceImporter.parse(json)
-        guard !parsed.isEmpty else {
-            toastMessage = "无法解析书源 JSON"
-            return
+        do {
+            let result = try BookSourceImporter.importFromJSON(json, repo: container.sources)
+            toastMessage = "已导入 \(result.totalCount) 个书源（新增 \(result.newCount) · 更新 \(result.updatedCount)）"
+        } catch {
+            toastMessage = error.localizedDescription
         }
-        for source in parsed {
-            try? container.sources.saveSource(source)
-        }
-        toastMessage = "已导入 \(parsed.count) 个书源"
     }
 
     private var pasteSheet: some View {
@@ -134,10 +186,9 @@ struct SourceManagementView: View {
     }
 }
 
-/// 书源行：启停 + 状态
-private struct SourceRow: View {
+/// 书源行信息（名称/分组/状态标签；开关独立置于 NavigationLink 外）
+private struct SourceInfoView: View {
     let source: BookSource
-    let onToggle: (Bool) -> Void
 
     var body: some View {
         HStack {
@@ -165,12 +216,7 @@ private struct SourceRow: View {
                     }
                 }
             }
-            Spacer()
-            Toggle("", isOn: Binding(
-                get: { source.enabled },
-                set: { onToggle($0) }
-            ))
-            .labelsHidden()
+            Spacer(minLength: 8)
         }
         .padding(.vertical, 2)
     }
