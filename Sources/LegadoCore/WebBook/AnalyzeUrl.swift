@@ -235,7 +235,9 @@ public final class AnalyzeUrl {
         if let source { bindings["java"] = source }
         if let source { bindings["source"] = source }
         bindings["result"] = result ?? [:]
-        if let baseUrlCurrent { bindings["baseUrl"] = baseUrlCurrent }
+        // 对齐 Android：baseUrl 恒注入。初始为构造参数（书源地址），analyzeUrl() 后用最终 URL base 覆盖。
+        // @js:/<js> 前缀在 analyzeUrl() 之前求值，必须回退到构造 baseUrl，否则引用 baseUrl 的书源抛 ReferenceError。
+        if let base = baseUrlCurrent ?? baseUrl { bindings["baseUrl"] = base }
         if let page { bindings["page"] = page }
         if let key { bindings["key"] = key }
         return engine.evaluate(jsStr, bindings: bindings)

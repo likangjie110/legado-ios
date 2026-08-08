@@ -129,13 +129,21 @@ public final class AnalyzeRule {
             if let dict = result as? [String: Any] {
                 let sourceRule = ruleList[0]
                 putRule(sourceRule.putMap)
-                sourceRule.makeUpRule(result)
-                if let v = dict[sourceRule.rule] {
-                    result = v
-                    dictProcessed = true
-                } else if isPlainKey(sourceRule.rule) {
-                    result = nil
-                    dictProcessed = true
+                if sourceRule.hasSubstitution {
+                    // 含 {{}}/@get/$n 占位：makeUpRule 后 rule 是替换出的字面量，
+                    // 不能当字典键（否则 "/novels/api/book/{{$.book_id}}" 会被误判为普通键 → 返回空）
+                } else {
+                    sourceRule.makeUpRule(result)
+                    if let v = dict[sourceRule.rule] {
+                        result = v
+                        dictProcessed = true
+                        if !sourceRule.replaceRegex.isEmpty {
+                            result = replaceRegex("\(result!)", rule: sourceRule)
+                        }
+                    } else if isPlainKey(sourceRule.rule) {
+                        result = nil
+                        dictProcessed = true
+                    }
                 }
             }
             if !dictProcessed {
@@ -178,13 +186,20 @@ public final class AnalyzeRule {
             if let dict = result as? [String: Any] {
                 let sourceRule = ruleList[0]
                 putRule(sourceRule.putMap)
-                sourceRule.makeUpRule(result)
-                if let v = dict[sourceRule.rule] {
-                    result = v
-                    dictProcessed = true
-                } else if isPlainKey(sourceRule.rule) {
-                    result = nil
-                    dictProcessed = true
+                if sourceRule.hasSubstitution {
+                    // 同 getString：含占位替换的规则不走字典快捷分支
+                } else {
+                    sourceRule.makeUpRule(result)
+                    if let v = dict[sourceRule.rule] {
+                        result = v
+                        dictProcessed = true
+                        if !sourceRule.replaceRegex.isEmpty {
+                            result = replaceRegex("\(result!)", rule: sourceRule)
+                        }
+                    } else if isPlainKey(sourceRule.rule) {
+                        result = nil
+                        dictProcessed = true
+                    }
                 }
             }
             if !dictProcessed {
@@ -558,6 +573,11 @@ public final class AnalyzeRule {
         private let jsRuleType = -1
         private let defaultRuleType = 0
         private weak var owner: AnalyzeRule?
+
+        /// 是否含 {{}}/@get/$n 占位替换（makeUpRule 后 rule 是替换出的字面量，不能当字典键访问）
+        fileprivate var hasSubstitution: Bool {
+            ruleType.contains { $0 != defaultRuleType }
+        }
 
         fileprivate init(_ ruleStr: String, mode: Mode = .default, owner: AnalyzeRule) {
             self.owner = owner

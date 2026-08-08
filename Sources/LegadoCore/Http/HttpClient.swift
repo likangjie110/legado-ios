@@ -16,12 +16,41 @@ public struct StrResponse {
     }
 }
 
+/// URLSession 认证委托：信任任意服务器证书 + 跳过主机名校验。
+/// 对齐 Android `SSLHelper.unsafeTrustManager` + `unsafeHostnameVerifier` 的默认策略——
+/// 书源站点证书常不规范（自签/链不完整/主机名不符），Android 端默认不校验。
+public final class TrustAllURLSessionDelegate: NSObject, URLSessionDelegate {
+    public func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              let trust = challenge.protectionSpace.serverTrust else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        completionHandler(.useCredential, URLCredential(trust: trust))
+    }
+}
+
 /// HTTP 客户端（URLSession 封装，支持注入 mock session）。
+/// 默认会话信任任意证书（书源场景），测试可注入 URLProtocol mock 会话。
 public final class HttpClient {
     private let session: URLSession
+    /// 默认会话的 TLS 委托（URLSession 不持有 delegate，需强引用）
+    private let tlsDelegate: TrustAllURLSessionDelegate?
 
-    public init(session: URLSession = .shared) {
-        self.session = session
+    public init(session: URLSession? = nil) {
+        if let session {
+            self.session = session
+            self.tlsDelegate = nil
+        } else {
+            let delegate = TrustAllURLSessionDelegate()
+            self.tlsDelegate = delegate
+            let config = URLSessionConfiguration.default
+            self.session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        }
     }
 
     public enum Method: String {

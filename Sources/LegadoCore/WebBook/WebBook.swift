@@ -10,9 +10,12 @@ public enum WebBook {
     public struct Context {
         public var client: HttpClient
         public var onLog: ((String) -> Void)?
-        public init(client: HttpClient = HttpClient(), onLog: ((String) -> Void)? = nil) {
+        /// webJs 执行器（webView/webJs 选项用；App 内传 WKWebViewJsExecutor）
+        public var webJsExecutor: (any WebJsExecutor)?
+        public init(client: HttpClient = HttpClient(), onLog: ((String) -> Void)? = nil, webJsExecutor: (any WebJsExecutor)? = nil) {
             self.client = client
             self.onLog = onLog
+            self.webJsExecutor = webJsExecutor
         }
     }
 
@@ -32,14 +35,9 @@ public enum WebBook {
             throw WebBookError.searchUrlEmpty
         }
         let (bridge, engine) = makeEngine(bookSource: bookSource, context: context)
-        let analyzeUrl = AnalyzeUrl(
-            mUrl: searchUrl,
-            key: key,
-            page: page,
-            baseUrl: bookSource.bookSourceUrl,
-            source: bridge,
-            engine: engine,
-            client: context.client
+        let analyzeUrl = makeAnalyzeUrl(
+            mUrl: searchUrl, key: key, page: page,
+            baseUrl: bookSource.bookSourceUrl, bridge: bridge, engine: engine, context: context
         )
         analyzeUrl.initUrl()
         let res = try await analyzeUrl.getStrResponse()
@@ -60,13 +58,9 @@ public enum WebBook {
         context: Context = .init()
     ) async throws -> [SearchBook] {
         let (bridge, engine) = makeEngine(bookSource: bookSource, context: context)
-        let analyzeUrl = AnalyzeUrl(
-            mUrl: url,
-            page: page,
-            baseUrl: bookSource.bookSourceUrl,
-            source: bridge,
-            engine: engine,
-            client: context.client
+        let analyzeUrl = makeAnalyzeUrl(
+            mUrl: url, page: page,
+            baseUrl: bookSource.bookSourceUrl, bridge: bridge, engine: engine, context: context
         )
         analyzeUrl.initUrl()
         let res = try await analyzeUrl.getStrResponse()
@@ -87,10 +81,9 @@ public enum WebBook {
         context: Context = .init()
     ) async throws -> Book {
         let (bridge, engine) = makeEngine(bookSource: bookSource, context: context)
-        let analyzeUrl = AnalyzeUrl(
-            mUrl: book.bookUrl,
-            baseUrl: bookSource.bookSourceUrl,
-            source: bridge, engine: engine, client: context.client
+        let analyzeUrl = makeAnalyzeUrl(
+            mUrl: book.bookUrl, baseUrl: bookSource.bookSourceUrl,
+            bridge: bridge, engine: engine, context: context
         )
         analyzeUrl.initUrl()
         let res = try await analyzeUrl.getStrResponse()
@@ -119,9 +112,9 @@ public enum WebBook {
         var tocUrl = book.tocUrl.isEmpty ? book.bookUrl : book.tocUrl
         var page = 0
         while page < 20 {
-            let analyzeUrl = AnalyzeUrl(
+            let analyzeUrl = makeAnalyzeUrl(
                 mUrl: tocUrl, baseUrl: bookSource.bookSourceUrl,
-                source: bridge, engine: engine, client: context.client
+                bridge: bridge, engine: engine, context: context
             )
             analyzeUrl.initUrl()
             let res = try await analyzeUrl.getStrResponse()
@@ -147,10 +140,10 @@ public enum WebBook {
         context: Context = .init()
     ) async throws -> String {
         let (bridge, engine) = makeEngine(bookSource: bookSource, context: context)
-        let analyzeUrl = AnalyzeUrl(
+        let analyzeUrl = makeAnalyzeUrl(
             mUrl: chapter.url,
             baseUrl: chapter.baseUrl.isEmpty ? bookSource.bookSourceUrl : chapter.baseUrl,
-            source: bridge, engine: engine, client: context.client
+            bridge: bridge, engine: engine, context: context
         )
         analyzeUrl.initUrl()
         let res = try await analyzeUrl.getStrResponse()
@@ -170,6 +163,19 @@ public enum WebBook {
         }
         let engine = LegadoScriptEngine(bridge: bridge)
         return (bridge, engine)
+    }
+
+    /// 构建 AnalyzeUrl（统一注入 webJsExecutor）
+    private static func makeAnalyzeUrl(
+        mUrl: String, key: String? = nil, page: Int? = nil,
+        baseUrl: String?, bridge: DefaultJavaSourceBridge, engine: LegadoScriptEngine,
+        context: Context
+    ) -> AnalyzeUrl {
+        AnalyzeUrl(
+            mUrl: mUrl, key: key, page: page, baseUrl: baseUrl,
+            source: bridge, engine: engine, client: context.client,
+            webJsExecutor: context.webJsExecutor
+        )
     }
 
     /// loginCheckJs：请求后检测登录态（v1 部分实现：求值 JS，result=响应 body；
