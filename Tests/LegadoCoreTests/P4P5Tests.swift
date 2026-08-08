@@ -2,38 +2,6 @@ import Testing
 import Foundation
 @testable import LegadoCore
 
-// MARK: - 独立 Mock
-
-final class P4P5MockProtocol: URLProtocol {
-    static var handler: ((URLRequest) -> (Int, Data)?)?
-    static var lastRequest: URLRequest?
-
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() {
-        Self.lastRequest = request
-        guard let (code, data) = Self.handler?(request) else {
-            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
-            return
-        }
-        let response = HTTPURLResponse(
-            url: request.url ?? URL(string: "https://mock")!,
-            statusCode: code, httpVersion: nil,
-            headerFields: ["Content-Type": "application/json; charset=utf-8"]
-        )!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: data)
-        client?.urlProtocolDidFinishLoading(self)
-    }
-    override func stopLoading() {}
-}
-
-func makeP4P5Session() -> URLSession {
-    let config = URLSessionConfiguration.ephemeral
-    config.protocolClasses = [P4P5MockProtocol.self]
-    return URLSession(configuration: config)
-}
-
 // MARK: - BookSourceImporter
 
 struct BookSourceImporterTests {
@@ -180,6 +148,34 @@ struct BackupManagerTests {
 
 // MARK: - WebDavClient
 
+/// WebDavClientTests 独立 mock（与并行套件隔离，避免共享静态状态）
+final class WebDavMockProtocol: URLProtocol {
+    static var handler: ((URLRequest) -> (Int, Data)?)?
+    static var lastRequest: URLRequest?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Self.lastRequest = request
+        guard let (code, data) = Self.handler?(request) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
+        let response = HTTPURLResponse(url: request.url ?? URL(string: "https://mock")!,
+                                       statusCode: code, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+private func makeWebDavSession() -> URLSession {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [WebDavMockProtocol.self]
+    return URLSession(configuration: config)
+}
+
 @Suite(.serialized)
 struct WebDavClientTests {
     @Test func listParsesMultiStatus() throws {
@@ -207,27 +203,56 @@ struct WebDavClientTests {
     }
 
     @Test func putSendsBasicAuth() async throws {
-        P4P5MockProtocol.handler = { _ in (201, Data()) }
+        WebDavMockProtocol.handler = { _ in (201, Data()) }
         let client = WebDavClient(
             config: WebDavConfig(baseURL: "https://dav.example.com", username: "user", password: "pass"),
-            client: HttpClient(session: makeP4P5Session())
+            client: HttpClient(session: makeWebDavSession())
         )
         try await client.put("backup/legado.json", data: Data(#"{"k":1}"#.utf8))
-        let req = P4P5MockProtocol.lastRequest
+        let req = WebDavMockProtocol.lastRequest
         #expect(req?.httpMethod == "PUT")
         #expect(req?.value(forHTTPHeaderField: "Authorization") == "Basic dXNlcjpwYXNz") // user:pass
     }
 
     @Test func listRequires207() async throws {
-        P4P5MockProtocol.handler = { _ in (404, Data()) }
+        WebDavMockProtocol.handler = { _ in (404, Data()) }
         let client = WebDavClient(
             config: WebDavConfig(baseURL: "https://dav.example.com", username: "u", password: "p"),
-            client: HttpClient(session: makeP4P5Session())
+            client: HttpClient(session: makeWebDavSession())
         )
         await #expect(throws: (any Error).self) {
             _ = try await client.list("backup/")
         }
     }
+}
+
+// MARK: - ChapterDownloader
+
+/// ChapterDownloaderTests 独立 mock（与并行套件隔离）
+final class ChapterDownloaderMockProtocol: URLProtocol {
+    static var handler: ((URLRequest) -> (Int, Data)?)?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let (code, data) = Self.handler?(request) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
+        let response = HTTPURLResponse(url: request.url ?? URL(string: "https://mock")!,
+                                       statusCode: code, httpVersion: nil,
+                                       headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+private func makeDownloaderSession() -> URLSession {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [ChapterDownloaderMockProtocol.self]
+    return URLSession(configuration: config)
 }
 
 // MARK: - ChapterDownloader
@@ -245,12 +270,12 @@ struct ChapterDownloaderTests {
 
     @Test func downloadsAllChapters() async throws {
         let contentJSON = #"{"content":"第X章正文"}"#
-        P4P5MockProtocol.handler = { _ in (200, Data(contentJSON.utf8)) }
+        ChapterDownloaderMockProtocol.handler = { _ in (200, Data(contentJSON.utf8)) }
         let store = ChapterContentStore(baseURL: FileManager.default.temporaryDirectory
             .appendingPathComponent("dl-\(UUID().uuidString)"))
         let downloader = ChapterDownloader(
             contentStore: store,
-            context: WebBook.Context(client: HttpClient(session: makeP4P5Session()))
+            context: WebBook.Context(client: HttpClient(session: makeDownloaderSession()))
         )
         var book = Book(bookUrl: "https://dl.example.com/book/1", name: "书")
         book.tocUrl = "https://dl.example.com/toc"
