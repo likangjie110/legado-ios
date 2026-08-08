@@ -36,6 +36,18 @@ targets:
           - CFBundleURLName: io.legado.app
             CFBundleURLSchemes:
               - legado
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Text
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.plain-text
+              - public.text
+              - org.idpf.epub-container
+        NSCameraUsageDescription: 用于扫描书源二维码进行导入
+        NSLocalNetworkUsageDescription: 用于局域网 Web 服务（浏览器访问书架与书源编辑）
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
     dependencies:
       - package: LegadoCore
         product: LegadoCore
@@ -81,16 +93,31 @@ targets:
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Legado.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Legado"
         BUNDLE_LOADER: "$(TEST_HOST)"
 
+  LegadoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/LegadoUITests
+    dependencies:
+      - target: Legado
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.legado.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Legado
+        SWIFT_VERSION: "5.0"
+
 schemes:
   Legado:
     build:
       targets:
         Legado: all
         LegadoWidget: all
-        LegadoCoreTests: [test]
+        LegadoUITests: [test]
     test:
       gatherCoverageData: true
       targets:
-        - LegadoCoreTests
+        # 单元测试经 `swift test`（macOS）运行；iOS LegadoCoreTests bundle 链接存在既有问题（GRDB/ZIPFoundation 符号未解析），修复前不进 scheme
+        - LegadoUITests
     run:
       config: Debug
