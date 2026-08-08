@@ -19,6 +19,9 @@ struct ReaderContainerView: View {
     /// 当前章书签（time 非 nil 表示已添加；切章复位）
     @State private var bookmarkTime: Int64?
     @State private var isBookmarked = false
+    /// P2-F：页内位置（当前页码）与本章起始页（进入恢复用）
+    @State private var currentPage = 0
+    @State private var initialPage = 0
 
     private var currentChapter: Chapter? {
         chapters.indices.contains(currentIndex) ? chapters[currentIndex] : nil
@@ -60,6 +63,8 @@ struct ReaderContainerView: View {
                     loadingContent: loadingContent,
                     isBookmarked: isBookmarked,
                     onToggleBookmark: { toggleBookmark() },
+                    initialPage: initialPage,
+                    onPageChange: { currentPage = $0 },
                     tts: container.tts,
                     onPrevChapter: { goChapter(currentIndex - 1) },
                     onNextChapter: { goChapter(currentIndex + 1) },
@@ -81,6 +86,7 @@ struct ReaderContainerView: View {
         }
         .onDisappear {
             container.tts.onFinished = nil
+            saveProgress() // P2-F：离开阅读器保存页内位置
         }
         .sheet(isPresented: $showTOC) {
             TOCView(chapters: chapters, currentIndex: currentIndex) { index in
@@ -116,6 +122,8 @@ struct ReaderContainerView: View {
             }
         }
         currentIndex = min(Int(book.durChapterIndex), max(chapters.count - 1, 0))
+        // P2-F：恢复上次页内位置（ReaderView 用 initialPage 定位）
+        initialPage = Int(book.durChapterPos)
         loading = false
         if !chapters.isEmpty {
             await loadContent()
@@ -156,6 +164,7 @@ struct ReaderContainerView: View {
                 try? container.contentStore.save(
                     bookUrl: book.bookUrl, chapterUrl: chapter.url, content: content
                 )
+                prefetchNextChapter() // P2-F：预取下一章，连续阅读不卡顿
             } catch {
                 chapterContent = ""
                 contentError = "正文加载失败: \(error.localizedDescription)"
@@ -205,13 +214,15 @@ struct ReaderContainerView: View {
     private func goChapter(_ index: Int) {
         guard index >= 0 && index < chapters.count else { return }
         guard index != currentIndex else { return }
+        saveProgress() // P2-F：切章前保存旧章进度（含页内位置）
         currentIndex = index
-        saveProgress()
         // P1-11：保留旧正文直到新章加载完成（ReaderView 显示遮罩），避免闪"暂无内容"
         contentError = nil
         bookmarkTime = nil
         isBookmarked = false
         loadingContent = true
+        currentPage = 0
+        initialPage = 0
         Task { await loadContent() }
     }
 
@@ -257,13 +268,29 @@ struct ReaderContainerView: View {
         Task { await loadContent() }
     }
 
-    /// 保存阅读进度（等价 Android book.save()）
+    /// 保存阅读进度（等价 Android book.save()）；P2-F：含页内位置
     private func saveProgress() {
         guard let chapter = currentChapter else { return }
         var b = book
         b.durChapterIndex = Int64(currentIndex)
         b.durChapterTitle = chapter.title
+        b.durChapterPos = Int64(currentPage)
         try? container.books.saveBook(b)
+    }
+
+    /// P2-F：预取下一章正文写入缓存（网络书、缓存缺失时）
+    private func prefetchNextChapter() {
+        guard !book.origin.hasPrefix("loc_"), currentIndex + 1 < chapters.count else { return }
+        let next = chapters[currentIndex + 1]
+        guard container.contentStore.load(bookUrl: book.bookUrl, chapterUrl: next.url) == nil else { return }
+        Task {
+            guard let source = try? container.sources.getSource(book.origin) else { return }
+            if let content = try? await WebBook.getContentAwait(
+                bookSource: source, book: book, chapter: next,
+                context: container.webBookContext()) {
+                try? container.contentStore.save(bookUrl: book.bookUrl, chapterUrl: next.url, content: content)
+            }
+        }
     }
 }
 

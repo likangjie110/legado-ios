@@ -34,6 +34,10 @@ struct ReaderView: View {
     /// 当前章是否已加书签（P1-10）
     var isBookmarked = false
     var onToggleBookmark: (() -> Void)?
+    /// P2-F：进入本章时的起始页（恢复页内位置；切章后由容器传 0）
+    var initialPage = 0
+    /// P2-F：翻页回调（容器用于保存页内位置 durChapterPos）
+    var onPageChange: ((Int) -> Void)?
     var tts: TtsViewModel?
     var onPrevChapter: (() -> Void)?
     var onNextChapter: (() -> Void)?
@@ -147,6 +151,14 @@ struct ReaderView: View {
             .onAppear {
                 pageSize = geo.size
                 recompute()
+                // P2-F：恢复页内位置
+                currentPage = min(initialPage, max(pages.count - 1, 0))
+                applyKeepAwake()
+            }
+            .onChange(of: content) { _ in
+                // P2-F：修复切章后分页不重算——新章内容到达时重算并回到本章起始页
+                recompute()
+                currentPage = min(initialPage, max(pages.count - 1, 0))
             }
             .onChange(of: fontSize) { _ in
                 UserDefaults.standard.set(Double(fontSize), forKey: "reader_font_size")
@@ -159,6 +171,9 @@ struct ReaderView: View {
             .onChange(of: geo.size) { size in
                 pageSize = size
                 recompute()
+            }
+            .onChange(of: currentPage) { page in
+                onPageChange?(page)
             }
         }
         .navigationTitle(title)
@@ -221,6 +236,10 @@ struct ReaderView: View {
         .sheet(isPresented: $showSettings) {
             ReaderSettingsView(fontSize: $fontSize, lineHeight: $lineHeight, themeIndex: $themeIndex)
         }
+        .onDisappear {
+            // P2-F：离开阅读器恢复系统熄屏策略
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
         .gesture(
             DragGesture()
                 .onEnded { value in
@@ -246,19 +265,49 @@ struct ReaderView: View {
         pages = PageLayoutEngine.paginate(text: content, settings: settings)
         currentPage = min(currentPage, max(pages.count - 1, 0))
     }
+
+    /// P2-F：按"阅读时保持屏幕常亮"设置应用/恢复熄屏策略
+    private func applyKeepAwake() {
+        UIApplication.shared.isIdleTimerDisabled =
+            UserDefaults.standard.bool(forKey: "reader_keep_awake")
+    }
 }
 
-/// 阅读设置面板（字号/行距/主题）
+/// 阅读设置面板（字号/行距/主题/亮度/常亮）
 struct ReaderSettingsView: View {
     @Binding var fontSize: CGFloat
     @Binding var lineHeight: CGFloat
     @Binding var themeIndex: Int
     @Environment(\.dismiss) private var dismiss
+    // P2-F：亮度与防熄屏（全局，非 Binding）
+    @AppStorage("reader_keep_awake") private var keepAwake = false
+    @State private var brightness: CGFloat = {
+        UIScreen.main.brightness
+    }()
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("字号 \(Int(fontSize))") {
+                    // P2-F：快捷预设
+                    HStack(spacing: 12) {
+                        ForEach([(14, "小"), (18, "中"), (22, "大"), (26, "特大")], id: \.0) { size, label in
+                            Button {
+                                fontSize = CGFloat(size)
+                            } label: {
+                                Text(label)
+                                    .font(.system(size: CGFloat(size) * 0.6))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        Int(fontSize) == size ? Color.accentColor.opacity(0.2) : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 6)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Spacer()
+                    }
                     Slider(value: $fontSize, in: 12...30, step: 1) {
                         Text("字号")
                     } minimumValueLabel: {
@@ -295,6 +344,27 @@ struct ReaderSettingsView: View {
                         Spacer()
                     }
                     .padding(.vertical, 4)
+                }
+                // P2-F：亮度与防熄屏
+                Section("亮度 \(Int(brightness * 100))%") {
+                    Slider(value: $brightness, in: 0.2...1.0) {
+                        Text("亮度")
+                    } minimumValueLabel: {
+                        Image(systemName: "sun.min")
+                    } maximumValueLabel: {
+                        Image(systemName: "sun.max")
+                    }
+                    .onChange(of: brightness) { value in
+                        UIScreen.main.brightness = value
+                    }
+                }
+                Section {
+                    Toggle("阅读时保持屏幕常亮", isOn: $keepAwake)
+                        .onChange(of: keepAwake) { on in
+                            UIApplication.shared.isIdleTimerDisabled = on
+                        }
+                } footer: {
+                    Text("开启后阅读期间屏幕不会自动熄灭，离开阅读器自动恢复。")
                 }
             }
             .navigationTitle("阅读设置")
