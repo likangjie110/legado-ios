@@ -81,6 +81,50 @@ public enum WebBookSearch {
         return Summary(results: results, failures: failures, totalSourceCount: sources.count)
     }
 
+    /// 多源搜索流：每完成一个源 yield 一次 `SourceResult`（增量），全部完成或任务取消时 finish()。
+    /// 与 `searchAll`（聚合式）的区别：UI 可逐源追加结果，无需等慢源完成。
+    /// 取消传播：迭代任务被取消 → 迭代器 `next()` 返回 nil → for-await 正常结束 →
+    /// `onTermination` 触发 → 内部 Task 取消 → 进行中的子搜索被取消。
+    public static func searchStream(
+        sources: [BookSource],
+        key: String,
+        concurrency: Int = 6,
+        context: WebBook.Context = .init()
+    ) async -> AsyncStream<SourceResult> {
+        AsyncStream { continuation in
+            let task = Task {
+                guard !sources.isEmpty else {
+                    continuation.finish()
+                    return
+                }
+                let limit = max(1, min(concurrency, sources.count))
+                await withTaskGroup(of: SourceResult.self) { group in
+                    var iterator = sources.makeIterator()
+                    for _ in 0..<limit {
+                        if let source = iterator.next() {
+                            group.addTask {
+                                await searchOne(source, key: key, context: context)
+                            }
+                        }
+                    }
+                    while let r = await group.next() {
+                        if Task.isCancelled { break }
+                        continuation.yield(r)
+                        if let source = iterator.next() {
+                            group.addTask {
+                                await searchOne(source, key: key, context: context)
+                            }
+                        }
+                    }
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in
+                task.cancel()
+            }
+        }
+    }
+
     // MARK: - 私有
 
     private static func searchOne(

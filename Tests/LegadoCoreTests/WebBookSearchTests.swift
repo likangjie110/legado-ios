@@ -117,4 +117,87 @@ struct WebBookSearchTests {
         #expect(summary.failures.isEmpty)
         #expect(summary.totalSourceCount == 0)
     }
+
+    // MARK: - searchStream（P0-A 异步递增加载）
+
+    /// 流按源逐个 yield：2 好 1 坏 → 3 个元素，含 1 个失败
+    @Test func streamYieldsPerSource() async throws {
+        let json = #"""
+        {"content":{"content":[
+          {"id":"b1","title":"斗破苍穹","author":"天蚕土豆","desc":"简介","kind":"玄幻","newestChapter":"第100章"}
+        ]}}
+        """#
+        WebBookSearchMockProtocol.handler = { req in
+            if req.url?.host == "bad.example.com" { return nil }
+            return (200, Data(json.utf8))
+        }
+        let sources = [
+            makeSource("好源A", url: "https://ok1.example.com", searchHost: "ok1.example.com"),
+            makeSource("坏源", url: "https://bad.example.com", searchHost: "bad.example.com"),
+            makeSource("好源B", url: "https://ok2.example.com", searchHost: "ok2.example.com"),
+        ]
+        let stream = await WebBookSearch.searchStream(sources: sources, key: "斗破", context: context())
+        var elements: [WebBookSearch.SourceResult] = []
+        for await r in stream { elements.append(r) }
+
+        #expect(elements.count == 3, "每个源应 yield 一次")
+        let failures = elements.filter { $0.error != nil }
+        #expect(failures.count == 1)
+        #expect(failures.first?.sourceName == "坏源")
+        let books = elements.flatMap { $0.books }
+        #expect(books.count == 2)
+    }
+
+    /// 消费者端去重：同 bookUrl 多源命中只保留首个
+    @Test func streamConsumerDedup() async throws {
+        let json = #"""
+        {"content":{"content":[
+          {"id":"b1","title":"斗破苍穹","author":"天蚕土豆","desc":"简介","kind":"玄幻","newestChapter":"第100章"}
+        ]}}
+        """#
+        WebBookSearchMockProtocol.handler = { _ in (200, Data(json.utf8)) }
+        let sources = [
+            makeSource("源A", url: "https://ok1.example.com", searchHost: "ok1.example.com"),
+            makeSource("源B", url: "https://ok1.example.com", searchHost: "ok1.example.com"),
+        ]
+        let stream = await WebBookSearch.searchStream(sources: sources, key: "斗破", context: context())
+        var seen = Set<String>()
+        var books: [SearchBook] = []
+        var sourceCount = 0
+        for await r in stream {
+            sourceCount += 1
+            for book in r.books where seen.insert(book.bookUrl).inserted {
+                books.append(book)
+            }
+        }
+        #expect(sourceCount == 2)
+        #expect(books.count == 1, "相同 bookUrl 应去重")
+    }
+
+    /// 消费者提前退出 → 流终止，其余源不再产出（concurrency=1 保证确定性）
+    @Test func streamStopsEarlyWhenConsumerBreaks() async throws {
+        let json = #"""
+        {"content":{"content":[
+          {"id":"b1","title":"斗破苍穹","author":"天蚕土豆","desc":"简介","kind":"玄幻","newestChapter":"第100章"}
+        ]}}
+        """#
+        WebBookSearchMockProtocol.handler = { _ in (200, Data(json.utf8)) }
+        let sources = [
+            makeSource("源A", url: "https://ok1.example.com", searchHost: "ok1.example.com"),
+            makeSource("源B", url: "https://ok2.example.com", searchHost: "ok2.example.com"),
+            makeSource("源C", url: "https://ok3.example.com", searchHost: "ok3.example.com"),
+        ]
+        let stream = await WebBookSearch.searchStream(
+            sources: sources, key: "斗破", concurrency: 1, context: context())
+        let task = Task {
+            var count = 0
+            for await _ in stream {
+                count += 1
+                break
+            }
+            return count
+        }
+        let count = await task.value
+        #expect(count == 1, "消费者提前退出后不应继续收到其余源")
+    }
 }

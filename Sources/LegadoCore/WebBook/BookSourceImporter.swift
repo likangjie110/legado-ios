@@ -215,12 +215,18 @@ extension BookSourceImporter {
         return try importFromJSON(text, repo: repo)
     }
 
-    /// 直接解析导入（二维码 JSON 内容 / 粘贴 / 文件导入共用）。
-    public static func importFromJSON(
-        _ json: String,
+    /// 解析书源 JSON（不写库）——导入预览用；无有效书源抛 `noValidSources`。
+    public static func parsedFromJSON(_ json: String) throws -> [BookSource] {
+        let parsed = parse(json)
+        guard !parsed.isEmpty else { throw BookSourceImportError.noValidSources }
+        return parsed
+    }
+
+    /// 入库已解析的书源（新增/更新统计）——预览确认后调用。
+    public static func importParsed(
+        _ parsed: [BookSource],
         repo: BookSourceRepository
     ) throws -> BookSourceImportResult {
-        let parsed = parse(json)
         guard !parsed.isEmpty else { throw BookSourceImportError.noValidSources }
 
         let existing: Set<String>
@@ -244,6 +250,14 @@ extension BookSourceImporter {
             }
         }
         return result
+    }
+
+    /// 直接解析导入（二维码 JSON 内容 / 粘贴 / 文件导入共用）。
+    public static func importFromJSON(
+        _ json: String,
+        repo: BookSourceRepository
+    ) throws -> BookSourceImportResult {
+        try importParsed(parsedFromJSON(json), repo: repo)
     }
 
     /// 二维码内容路由：http(s) 开头 → 网络导入；否则按 JSON 直接解析。
