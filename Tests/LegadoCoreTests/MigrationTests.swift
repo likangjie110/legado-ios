@@ -64,4 +64,18 @@ struct MigrationTests {
             #expect(pk.columns == ["bookUrl"])
         }
     }
+
+    /// v2 迁移：bookmarks 表应含 bookUrl 列（删除书籍级联清理书签用）
+    @Test func bookmarksHasBookUrlColumn() throws {
+        let app = try AppDatabase.inMemory()
+        try app.dbQueue.read { db in
+            let columns = try db.columns(in: "bookmarks")
+            let names = Set(columns.map(\.name))
+            #expect(names.contains("bookUrl"), "bookmarks 缺少 bookUrl 列（v2 迁移）")
+        }
+        // 幂等：重复执行迁移链不报错（v2 含列存在检查）
+        #expect(throws: Never.self) {
+            try AppDatabase.migrator.migrate(app.dbQueue)
+        }
+    }
 }

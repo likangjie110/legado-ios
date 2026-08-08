@@ -35,6 +35,14 @@ public final class ChapterContentStore {
         return FileManager.default.fileExists(atPath: url.path)
     }
 
+    /// 删除某本书的全部章节内容缓存（删除书籍级联用）
+    public func deleteBook(bookUrl: String) throws {
+        let dir = baseURL.appendingPathComponent(md5(bookUrl), isDirectory: true)
+        if FileManager.default.fileExists(atPath: dir.path) {
+            try FileManager.default.removeItem(at: dir)
+        }
+    }
+
     // MARK: - 私有
 
     private func fileURL(bookUrl: String, chapterUrl: String) throws -> URL {

@@ -19,6 +19,13 @@ extension AppDatabase {
             }
             try db.execute(sql: sql)
         }
+        // v2：书签增加 bookUrl 列（删除书籍时精确级联清理书签；旧库升级补列，新库也统一走此迁移）
+        migrator.registerMigration("v2") { db in
+            let columns = try db.columns(in: "bookmarks")
+            if !columns.contains(where: { $0.name == "bookUrl" }) {
+                try db.execute(sql: "ALTER TABLE bookmarks ADD COLUMN bookUrl TEXT")
+            }
+        }
         return migrator
     }
 

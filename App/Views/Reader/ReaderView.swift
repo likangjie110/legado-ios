@@ -26,14 +26,28 @@ struct ReaderPageView: View {
 struct ReaderView: View {
     let title: String
     let content: String
+    /// 正文加载失败信息（非 nil 时正文区显示错误 + 重试，不混入正文流）
+    var contentError: String?
+    var onRetryContent: (() -> Void)?
+    /// 章节内容加载中（切章时保留旧正文 + 遮罩，避免闪"暂无内容"）
+    var loadingContent = false
+    /// 当前章是否已加书签（P1-10）
+    var isBookmarked = false
+    var onToggleBookmark: (() -> Void)?
     var tts: TtsViewModel?
     var onPrevChapter: (() -> Void)?
     var onNextChapter: (() -> Void)?
     var onOpenTOC: (() -> Void)?
     var onDownload: (() -> Void)?
 
-    @State private var fontSize: CGFloat = 18
-    @State private var lineHeight: CGFloat = 1.6
+    @State private var fontSize: CGFloat = {
+        let v = UserDefaults.standard.double(forKey: "reader_font_size")
+        return v == 0 ? 18 : CGFloat(v)
+    }()
+    @State private var lineHeight: CGFloat = {
+        let v = UserDefaults.standard.double(forKey: "reader_line_height")
+        return v == 0 ? 1.6 : CGFloat(v)
+    }()
     @State private var themeIndex = 0
     @State private var pages: [ReaderPage] = []
     @State private var currentPage = 0
@@ -46,7 +60,23 @@ struct ReaderView: View {
         GeometryReader { geo in
             ZStack {
                 theme.background.ignoresSafeArea()
-                if pages.isEmpty {
+                if let contentError {
+                    // 正文加载失败：独立错误态（不占正文流），可重试
+                    VStack(spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.title)
+                            .foregroundStyle(.secondary)
+                        Text(contentError)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 32)
+                        if let onRetryContent {
+                            Button("重试") { onRetryContent() }
+                                .buttonStyle(.borderedProminent)
+                        }
+                    }
+                } else if pages.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "text.book.closed")
                             .font(.title)
@@ -67,14 +97,65 @@ struct ReaderView: View {
                         }
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
+                    .overlay {
+                        // P1-11：切章加载遮罩（旧正文保留在下方，避免闪空）
+                        if loadingContent {
+                            ZStack {
+                                theme.background.opacity(0.55)
+                                ProgressView("加载中…")
+                                    .tint(theme.textColor)
+                            }
+                        }
+                    }
+                }
+            }
+            .overlay(alignment: .bottom) {
+                // P1-9：页码指示 + 显式上一章/下一章（半透明，不挡正文交互）
+                if contentError == nil && !pages.isEmpty {
+                    HStack(spacing: 20) {
+                        if onPrevChapter != nil {
+                            Button {
+                                onPrevChapter?()
+                            } label: {
+                                Image(systemName: "chevron.left")
+                                    .font(.caption)
+                                    .foregroundStyle(theme.textColor.opacity(0.55))
+                                    .padding(6)
+                                    .background(theme.background.opacity(0.65), in: Circle())
+                            }
+                            .accessibilityLabel("上一章")
+                        }
+                        Text("\(currentPage + 1) / \(pages.count)")
+                            .font(.caption2)
+                            .foregroundStyle(theme.textColor.opacity(0.45))
+                        if onNextChapter != nil {
+                            Button {
+                                onNextChapter?()
+                            } label: {
+                                Image(systemName: "chevron.right")
+                                    .font(.caption)
+                                    .foregroundStyle(theme.textColor.opacity(0.55))
+                                    .padding(6)
+                                    .background(theme.background.opacity(0.65), in: Circle())
+                            }
+                            .accessibilityLabel("下一章")
+                        }
+                    }
+                    .padding(.bottom, 8)
                 }
             }
             .onAppear {
                 pageSize = geo.size
                 recompute()
             }
-            .onChange(of: fontSize) { _ in recompute() }
-            .onChange(of: lineHeight) { _ in recompute() }
+            .onChange(of: fontSize) { _ in
+                UserDefaults.standard.set(Double(fontSize), forKey: "reader_font_size")
+                recompute()
+            }
+            .onChange(of: lineHeight) { _ in
+                UserDefaults.standard.set(Double(lineHeight), forKey: "reader_line_height")
+                recompute()
+            }
             .onChange(of: geo.size) { size in
                 pageSize = size
                 recompute()
@@ -102,14 +183,33 @@ struct ReaderView: View {
                     }
                     .accessibilityLabel("朗读")
                 }
-                if onDownload != nil {
-                    Button {
-                        onDownload?()
-                    } label: {
-                        Image(systemName: "arrow.down.circle")
+                // 遗留2：低频操作收进"更多"菜单，避免窄屏工具栏拥挤
+                Menu {
+                    if onDownload != nil {
+                        Button {
+                            onDownload?()
+                        } label: {
+                            Label("下载本章", systemImage: "arrow.down.circle")
+                        }
                     }
-                    .accessibilityLabel("下载本章")
+                    if onToggleBookmark != nil {
+                        Button {
+                            onToggleBookmark?()
+                        } label: {
+                            Label(isBookmarked ? "移除书签" : "添加书签",
+                                  systemImage: isBookmarked ? "bookmark.fill" : "bookmark")
+                        }
+                    }
+                    Button {
+                        themeIndex = themeIndex == 3 ? 0 : 3
+                    } label: {
+                        Label(themeIndex == 3 ? "日间模式" : "夜间模式",
+                              systemImage: themeIndex == 3 ? "sun.max" : "moon")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
                 }
+                .accessibilityLabel("更多")
                 Button {
                     showSettings = true
                 } label: {
@@ -124,8 +224,9 @@ struct ReaderView: View {
         .gesture(
             DragGesture()
                 .onEnded { value in
-                    // 边缘横向滑动切换章节
-                    guard pages.count > 1, let onPrevChapter, let onNextChapter else { return }
+                    // 章节首/末页边缘横向滑动切换章节。
+                    // 注意：不能用 pages.count > 1 作前提——单页章节也需要能切章（P0-3）。
+                    guard let onPrevChapter, let onNextChapter else { return }
                     if value.translation.width > 100, currentPage <= 0 {
                         onPrevChapter()
                     } else if value.translation.width < -100, currentPage >= pages.count - 1 {

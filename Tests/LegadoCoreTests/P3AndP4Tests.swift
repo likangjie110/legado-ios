@@ -25,6 +25,47 @@ struct ChapterContentStoreTests {
         #expect(store.load(bookUrl: "bookB", chapterUrl: "c1") == "B")
         try? FileManager.default.removeItem(at: dir)
     }
+
+    /// 删除书籍级联：按书清理内容缓存，其他书不受影响
+    @Test func deleteBookRemovesOnlyThatBook() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("store-\(UUID().uuidString)")
+        let store = ChapterContentStore(baseURL: dir)
+        try store.save(bookUrl: "bookA", chapterUrl: "c1", content: "A")
+        try store.save(bookUrl: "bookB", chapterUrl: "c1", content: "B")
+        try store.deleteBook(bookUrl: "bookA")
+        #expect(store.load(bookUrl: "bookA", chapterUrl: "c1") == nil, "A 书缓存应被清空")
+        #expect(store.load(bookUrl: "bookB", chapterUrl: "c1") == "B", "B 书缓存不受影响")
+        // 删除不存在的书不应抛错
+        #expect(throws: Never.self) { try store.deleteBook(bookUrl: "不存在") }
+        try? FileManager.default.removeItem(at: dir)
+    }
+}
+
+// MARK: - BookmarkRepository
+
+struct BookmarkRepositoryTests {
+    @Test func deleteBookmarksByBookUrl() throws {
+        let app = try AppDatabase.inMemory()
+        let repo = BookmarkRepository(db: app.dbQueue)
+
+        func makeBookmark(_ time: Int64, bookUrl: String, name: String) -> Bookmark {
+            var b = Bookmark()
+            b.time = time
+            b.bookUrl = bookUrl
+            b.bookName = name
+            b.chapterName = "第一章"
+            return b
+        }
+        try repo.saveBookmark(makeBookmark(1, bookUrl: "bookA", name: "书A"))
+        try repo.saveBookmark(makeBookmark(2, bookUrl: "bookA", name: "书A"))
+        try repo.saveBookmark(makeBookmark(3, bookUrl: "bookB", name: "书B"))
+
+        try repo.deleteBookmarks(bookUrl: "bookA")
+
+        let all = try app.dbQueue.read { db in try Bookmark.fetchAll(db) }
+        #expect(all.count == 1, "只应删除 bookA 的书签")
+        #expect(all.first?.bookName == "书B")
+    }
 }
 
 // MARK: - LocalBookImporter

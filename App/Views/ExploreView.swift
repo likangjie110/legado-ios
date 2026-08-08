@@ -41,7 +41,7 @@ struct ExploreView: View {
                 ExploreSourceView(source: source)
             }
             .navigationDestination(for: Book.self) { book in
-                ReaderContainerView(book: book)
+                ReaderDestinationView(book: book)
             }
         }
         .task {
@@ -116,9 +116,11 @@ private struct ExploreSourceView: View {
 private struct ExploreBookRow: View {
     let item: SearchBook
     let onAdd: () -> Void
+    @State private var added = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
+            BookCoverView(name: item.name, coverUrl: item.coverUrl)
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.name)
                     .font(.headline)
@@ -134,9 +136,14 @@ private struct ExploreBookRow: View {
                 }
             }
             Spacer()
-            Button("加入书架", action: onAdd)
-                .buttonStyle(.bordered)
-                .font(.caption)
+            Button(added ? "已加入" : "加入书架") {
+                added = true
+                Haptics.success()
+                onAdd()
+            }
+            .buttonStyle(.bordered)
+            .font(.caption)
+            .disabled(added)
         }
         .padding(.vertical, 2)
     }

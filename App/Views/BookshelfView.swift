@@ -7,6 +7,9 @@ struct BookshelfView: View {
     @EnvironmentObject private var container: AppContainer
     @State private var books: [Book] = []
     @State private var showImporter = false
+    @State private var editingBook: Book?
+    @State private var showEdit = false
+    @State private var pendingDelete: Book?
     @State private var path: [Book] = []
     @State private var importError: String?
 
@@ -33,17 +36,37 @@ struct BookshelfView: View {
                     NavigationLink(value: book) {
                         BookRowView(book: book)
                     }
+                    .swipeActions(edge: .trailing) {
+                        Button("删除", role: .destructive) {
+                            pendingDelete = book
+                        }
+                        Button("编辑") {
+                            editingBook = book
+                            showEdit = true
+                        }
+                        .tint(.blue)
+                    }
                 }
             }
             .navigationTitle("书架")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showImporter = true
+                    Menu {
+                        Button("本地导入") { showImporter = true }
+                        NavigationLink {
+                            RemoteImportView()
+                        } label: {
+                            Label("远程导入", systemImage: "icloud.and.arrow.down")
+                        }
+                        NavigationLink {
+                            BookshelfManageView()
+                        } label: {
+                            Label("书架管理", systemImage: "list.bullet")
+                        }
                     } label: {
                         Image(systemName: "square.and.arrow.down")
                     }
-                    .accessibilityLabel("导入本地书籍")
+                    .accessibilityLabel("导入")
                 }
             }
             .fileImporter(
@@ -53,8 +76,15 @@ struct BookshelfView: View {
             ) { result in
                 importFiles(result)
             }
+            .sheet(isPresented: $showEdit) {
+                if let editingBook {
+                    BookEditView(book: editingBook) { saved in
+                        try? container.books.saveBook(saved)
+                    }
+                }
+            }
             .navigationDestination(for: Book.self) { book in
-                ReaderContainerView(book: book)
+                ReaderDestinationView(book: book)
             }
             .task {
                 // 响应式书架数据（等价 Android Flow）
@@ -69,6 +99,20 @@ struct BookshelfView: View {
                 Button("好", role: .cancel) {}
             } message: {
                 Text(importError ?? "")
+            }
+            .alert("删除《\(pendingDelete?.name ?? "")》？", isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            )) {
+                Button("删除", role: .destructive) {
+                    if let book = pendingDelete {
+                        container.deleteBookCascading(book.bookUrl)
+                    }
+                    pendingDelete = nil
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("将从书架移除，并清理该书章节缓存与书签。")
             }
         }
     }
@@ -126,14 +170,12 @@ private struct BookRowView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 4)
-                .fill(Color.accentColor.opacity(0.15))
-                .frame(width: 36, height: 48)
-                .overlay(
-                    Text(String(book.name.prefix(1)))
-                        .font(.headline)
-                        .foregroundStyle(Color.accentColor)
-                )
+            BookCoverView(
+                name: book.name.isEmpty ? "书" : book.name,
+                coverUrl: book.coverUrl,
+                width: 36,
+                height: 48
+            )
             VStack(alignment: .leading, spacing: 3) {
                 Text(book.name.isEmpty ? "未命名" : book.name)
                     .font(.body)
