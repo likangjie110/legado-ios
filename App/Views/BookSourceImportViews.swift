@@ -20,6 +20,7 @@ enum BookSourceImportMirrors {
 }
 
 /// 网络导入书源：预设镜像 + 自定义地址，导入成功后回调结果并关闭。
+/// P1-E：自动导入（自动选择可用地址）+ 解析后预览确认，避免误导入。
 struct NetworkImportView: View {
     @EnvironmentObject private var container: AppContainer
     @Environment(\.dismiss) private var dismiss
@@ -28,6 +29,11 @@ struct NetworkImportView: View {
     @State private var customURL = ""
     @State private var importingURL: String?
     @State private var errorMessage: String?
+    @State private var autoImporting = false
+    // 预览确认
+    @State private var showPreview = false
+    @State private var parsedSources: [BookSource] = []
+    @State private var existingUrls: Set<String> = []
 
     var body: some View {
         NavigationStack {
@@ -48,9 +54,27 @@ struct NetworkImportView: View {
                             }
                         }
                     }
-                    .disabled(importingURL != nil || !BookSourceImporter.isImportURL(customURL))
+                    .disabled(importingURL != nil || autoImporting || !BookSourceImporter.isImportURL(customURL))
                 } header: {
                     Text("自定义地址")
+                }
+                Section {
+                    // P1-E：自动尝试候选地址（自定义优先），首个解析成功即进入预览确认
+                    Button {
+                        autoImport()
+                    } label: {
+                        HStack {
+                            Text("自动导入（自动选择可用地址）")
+                                .foregroundStyle(Color.accentColor)
+                            if autoImporting {
+                                Spacer()
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(importingURL != nil || autoImporting)
+                } footer: {
+                    Text("自动按顺序尝试自定义地址与全部 CDN 镜像，首个能解析的地址将进入预览确认。")
                 }
                 Section {
                     ForEach(BookSourceImportMirrors.all, id: \.self) { url in
@@ -90,7 +114,47 @@ struct NetworkImportView: View {
                     Button("取消") { dismiss() }
                 }
             }
-            .disabled(importingURL != nil)
+            .disabled(importingURL != nil || autoImporting)
+            .sheet(isPresented: $showPreview) {
+                importPreviewSheet
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    /// 解析结果预览（P1-E）：书源清单 + 新增/更新标记，确认后入库
+    private var importPreviewSheet: some View {
+        NavigationStack {
+            List {
+                Section("解析到 \(parsedSources.count) 个书源") {
+                    ForEach(parsedSources, id: \.bookSourceUrl) { s in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(s.bookSourceName)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text(existingUrls.contains(s.bookSourceUrl) ? "更新" : "新增")
+                                    .font(.caption2)
+                                    .foregroundStyle(existingUrls.contains(s.bookSourceUrl) ? .secondary : Color.accentColor)
+                            }
+                            Text(s.bookSourceUrl)
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("确认导入")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { showPreview = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("确认导入") { confirmImport() }
+                }
+            }
         }
         .presentationDetents([.medium, .large])
     }
@@ -105,15 +169,74 @@ struct NetworkImportView: View {
         importingURL = trimmed
         Task {
             do {
-                let result = try await BookSourceImporter.importFromNetwork(
-                    url: trimmed, client: container.httpClient, repo: container.sources)
-                importingURL = nil
-                onImported(result)
-                dismiss()
+                let text = try await BookSourceImporter.fetchText(url: trimmed, client: container.httpClient)
+                let parsed = try BookSourceImporter.parsedFromJSON(text)
+                await MainActor.run {
+                    importingURL = nil
+                    presentPreview(parsed)
+                }
             } catch {
-                importingURL = nil
-                errorMessage = error.localizedDescription
+                await MainActor.run {
+                    importingURL = nil
+                    errorMessage = error.localizedDescription
+                }
             }
+        }
+    }
+
+    /// 自动导入：按顺序尝试自定义地址 + 镜像，首个解析成功进入预览确认
+    private func autoImport() {
+        guard !autoImporting else { return }
+        var candidates = BookSourceImportMirrors.all
+        let custom = customURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if BookSourceImporter.isImportURL(custom) {
+            candidates.insert(custom, at: 0)
+        }
+        autoImporting = true
+        errorMessage = nil
+        Task {
+            var lastError: String?
+            for url in candidates {
+                do {
+                    let text = try await BookSourceImporter.fetchText(url: url, client: container.httpClient)
+                    let parsed = try BookSourceImporter.parsedFromJSON(text)
+                    await MainActor.run {
+                        autoImporting = false
+                        presentPreview(parsed)
+                    }
+                    return
+                } catch {
+                    lastError = error.localizedDescription
+                }
+            }
+            await MainActor.run {
+                autoImporting = false
+                errorMessage = "所有地址均失败：\(lastError ?? "未知错误")"
+            }
+        }
+    }
+
+    /// 展示解析结果预览（MainActor）
+    private func presentPreview(_ parsed: [BookSource]) {
+        guard !parsed.isEmpty else {
+            errorMessage = "未解析到有效书源"
+            return
+        }
+        existingUrls = Set((try? container.sources.allSources())?.map(\.bookSourceUrl) ?? [])
+        parsedSources = parsed
+        showPreview = true
+    }
+
+    /// 预览确认后入库
+    private func confirmImport() {
+        showPreview = false
+        do {
+            let result = try BookSourceImporter.importParsed(parsedSources, repo: container.sources)
+            parsedSources = []
+            onImported(result)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 }
