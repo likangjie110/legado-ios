@@ -83,6 +83,11 @@ final class LegadoUITests: XCTestCase {
             let button = app.buttons[mirror].firstMatch
             guard button.waitForExistence(timeout: 5) else { continue }
             button.tap()
+            // P1-E：网络导入解析后进入预览确认（点"确认导入"入库）
+            let confirm = app.buttons["确认导入"].firstMatch
+            if confirm.waitForExistence(timeout: 10) {
+                confirm.tap()
+            }
             if let msg = toastMessage(), msg.contains("网络导入成功") {
                 dismissToast()
                 return true
