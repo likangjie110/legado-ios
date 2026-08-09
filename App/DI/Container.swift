@@ -83,6 +83,23 @@ final class AppContainer: ObservableObject {
         if ProcessInfo.processInfo.arguments.contains("-uitest-seed-media") {
             try? seedMediaUITestData()
         }
+        // UI 测试确定性：-uitest-seed-badbook 预置一本"书源不存在"的书（验证打开失败态的重试/加入书架）
+        if ProcessInfo.processInfo.arguments.contains("-uitest-seed-badbook") {
+            try? seedBadBookUITestData()
+        }
+    }
+
+    /// 预置"书源不存在"的书：打开阅读器应进入失败态（未找到书源），无网络依赖
+    private func seedBadBookUITestData() throws {
+        var book = Book()
+        book.bookUrl = "https://bad-source.example.com/book?bid=1"
+        book.name = "UI坏源书"
+        book.author = "测试"
+        book.origin = "https://bad-source.example.com"
+        book.originName = "不存在书源"
+        book.type = 0
+        book.tocUrl = book.bookUrl
+        try books.saveBook(book)
     }
 
     /// 预置媒体书测试数据（音频/漫画/视频各一本，章节直接入库）

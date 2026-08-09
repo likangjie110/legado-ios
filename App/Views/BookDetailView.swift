@@ -52,7 +52,10 @@ struct BookDetailView: View {
                             }
                             .buttonStyle(.borderedProminent)
                             .disabled(added)
-                            NavigationLink(value: makeBook()) {
+                            // 显式 destination：不依赖 navigationDestination 注册，杜绝"点击无反应"
+                            NavigationLink {
+                                ReaderDestinationView(book: makeBook())
+                            } label: {
                                 Text("开始阅读")
                             }
                             .buttonStyle(.bordered)

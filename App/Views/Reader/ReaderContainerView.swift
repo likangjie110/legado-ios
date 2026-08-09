@@ -34,7 +34,7 @@ struct ReaderContainerView: View {
                     ProgressView("加载章节…")
                 }
             } else if let loadError, chapters.isEmpty {
-                // 目录加载失败：错误 + 重试（避免"转圈/占位"死胡同）
+                // 目录加载失败：错误 + 重试 + 加入书架（避免"转圈/占位"死胡同）
                 VStack(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle")
                         .font(.title)
@@ -44,15 +44,32 @@ struct ReaderContainerView: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 32)
-                    Button("重试") { retryLoad() }
-                        .buttonStyle(.borderedProminent)
+                    Text("可能原因：书源无法访问、目录规则不完整或网络异常。可将书籍加入书架，稍后在书架上重试。")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
+                    HStack(spacing: 12) {
+                        Button("重试") { retryLoad() }
+                            .buttonStyle(.borderedProminent)
+                        if !isOnShelf {
+                            Button("加入书架") { addToShelf() }
+                                .buttonStyle(.bordered)
+                        }
+                    }
                 }
             } else if chapters.isEmpty {
                 PlaceholderView(title: "暂无章节", systemImage: "list.bullet", message: "无法获取目录")
                     .overlay(alignment: .bottom) {
-                        Button("重新加载") { retryLoad() }
-                            .buttonStyle(.bordered)
-                            .padding(.bottom, 40)
+                        VStack(spacing: 8) {
+                            if !isOnShelf {
+                                Button("加入书架") { addToShelf() }
+                                    .buttonStyle(.bordered)
+                            }
+                            Button("重新加载") { retryLoad() }
+                                .buttonStyle(.bordered)
+                        }
+                        .padding(.bottom, 32)
                     }
             } else {
                 ReaderView(
@@ -260,6 +277,17 @@ struct ReaderContainerView: View {
         chapters = []
         chapterContent = ""
         Task { await load() }
+    }
+
+    /// 该书是否已在书架（错误/空态据此隐藏"加入书架"）
+    private var isOnShelf: Bool {
+        (try? container.books.getBook(book.bookUrl)) != nil
+    }
+
+    /// 加载失败时把书保留到书架，稍后重试
+    private func addToShelf() {
+        try? container.books.saveBook(book)
+        Haptics.success()
     }
 
     /// 正文加载失败后重试当前章（P0-2）
