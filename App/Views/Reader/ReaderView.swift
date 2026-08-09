@@ -57,6 +57,8 @@ struct ReaderView: View {
     @State private var currentPage = 0
     @State private var pageSize: CGSize = .zero
     @State private var showSettings = false
+    /// 底部控件条（页码/上一章下一章）占用高度 + 安全区：分页时从页高扣除，避免遮挡正文
+    @State private var bottomReserved: CGFloat = 70
 
     private var theme: ReaderTheme { ReaderTheme.all[themeIndex] }
 
@@ -150,6 +152,7 @@ struct ReaderView: View {
             }
             .onAppear {
                 pageSize = geo.size
+                bottomReserved = 36 + geo.safeAreaInsets.bottom
                 recompute()
                 // P2-F：恢复页内位置
                 currentPage = min(initialPage, max(pages.count - 1, 0))
@@ -170,6 +173,7 @@ struct ReaderView: View {
             }
             .onChange(of: geo.size) { size in
                 pageSize = size
+                bottomReserved = 36 + geo.safeAreaInsets.bottom
                 recompute()
             }
             .onChange(of: currentPage) { page in
@@ -260,7 +264,8 @@ struct ReaderView: View {
             fontSize: fontSize,
             lineHeight: lineHeight,
             pageWidth: pageSize.width,
-            pageHeight: pageSize.height
+            // P2 修复：页高扣除底部控件条 + 安全区，正文不被遮挡
+            pageHeight: max(pageSize.height - bottomReserved, 1)
         )
         pages = PageLayoutEngine.paginate(text: content, settings: settings)
         currentPage = min(currentPage, max(pages.count - 1, 0))
