@@ -245,6 +245,122 @@ final class LegadoUITests: XCTestCase {
         }
     }
 
+    /// 搜索 → 加入书架（行按钮可再点移除）→ 详情页状态同步 → 详情页移除
+    func testSearchShelfToggleAndDetailState() throws {
+        // 1) 网络导入（镜像重试）
+        openSourceManagement()
+        openMenuAndTap("网络导入")
+        XCTAssertTrue(importViaNetworkMirrors(), "所有 CDN 镜像导入失败（网络限制）")
+
+        // 2) 搜索
+        let searchTab = app.tabBars.buttons["搜索"]
+        XCTAssertTrue(searchTab.waitForExistence(timeout: 5))
+        searchTab.tap()
+        let searchField = app.searchFields.firstMatch
+        XCTAssertTrue(searchField.waitForExistence(timeout: 5), "搜索框未出现")
+        searchField.tap()
+        searchField.typeText("完美世界\n")
+
+        // 3) 结果行：加入书架 → 行按钮变「已在书架」；再点 → 恢复「加入书架」
+        let addButton = app.buttons["加入书架"].firstMatch
+        XCTAssertTrue(addButton.waitForExistence(timeout: 90), "搜索结果未出现加入书架")
+        addButton.tap()
+        XCTAssertTrue(app.buttons["已在书架"].firstMatch.waitForExistence(timeout: 5), "加入后行按钮未变为已在书架")
+        let rowAdded = app.buttons["已在书架"].firstMatch
+        rowAdded.tap()
+        XCTAssertTrue(app.buttons["加入书架"].firstMatch.waitForExistence(timeout: 5), "行按钮再次点击未移出书架")
+
+        // 4) 重新加入，打开详情页：详情应反映「已在书架」
+        app.buttons["加入书架"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["已在书架"].firstMatch.waitForExistence(timeout: 5), "重新加入失败")
+        app.staticTexts["完美世界"].firstMatch.tap()
+        let readButton = app.buttons["开始阅读"].firstMatch.exists
+            ? app.buttons["开始阅读"].firstMatch
+            : app.staticTexts["开始阅读"].firstMatch
+        XCTAssertTrue(readButton.waitForExistence(timeout: 10), "详情页未打开（开始阅读缺失）")
+        XCTAssertTrue(app.buttons["已在书架"].waitForExistence(timeout: 5), "详情页未反映已在书架状态")
+
+        // 5) 详情页点击「已在书架」→ 移出书架
+        app.buttons["已在书架"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["加入书架"].waitForExistence(timeout: 5), "详情页移出书架失败")
+    }
+
+    /// 书详情页增强：封面模糊背景 + 底部操作菜单 + 目录区（网络书）
+    func testBookDetailEnhancements() throws {
+        openSourceManagement()
+        openMenuAndTap("网络导入")
+        XCTAssertTrue(importViaNetworkMirrors(), "所有 CDN 镜像导入失败（网络限制）")
+
+        let searchTab = app.tabBars.buttons["搜索"]
+        XCTAssertTrue(searchTab.waitForExistence(timeout: 5))
+        searchTab.tap()
+        let searchField = app.searchFields.firstMatch
+        XCTAssertTrue(searchField.waitForExistence(timeout: 5))
+        searchField.tap()
+        searchField.typeText("完美世界\n")
+
+        let title = app.staticTexts["完美世界"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 90), "搜索结果未出现")
+        title.tap()
+
+        // 底部操作菜单
+        XCTAssertTrue(app.buttons["开始阅读"].waitForExistence(timeout: 10), "开始阅读缺失")
+        XCTAssertTrue(app.buttons["分享"].exists, "分享缺失")
+        XCTAssertTrue(app.buttons["刷新"].exists, "刷新缺失")
+        XCTAssertTrue(app.buttons["加入书架"].exists, "加入书架缺失")
+
+        // 封面模糊背景（accessibility 标识）
+        let blur = app.otherElements["封面模糊背景"].exists || app.staticTexts["封面模糊背景"].exists
+        XCTAssertTrue(blur, "封面模糊背景缺失")
+
+        // 目录区（网络拉取后出现，给足网络余量）
+        let tocHeader = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '目录（前'")).firstMatch
+        XCTAssertTrue(tocHeader.waitForExistence(timeout: 60), "目录区未出现")
+        XCTAssertTrue(app.buttons["查看全部目录"].exists, "查看全部目录缺失")
+
+        // 长按封面 → 全屏看原图
+        let cover = app.descendants(matching: .any)["封面原图"].firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 5), "详情页封面缺失")
+        cover.press(forDuration: 1.0)
+        XCTAssertTrue(app.buttons["关闭原图"].waitForExistence(timeout: 5), "长按封面未弹出原图")
+        app.buttons["关闭原图"].tap()
+        XCTAssertTrue(app.buttons["关闭原图"].waitForNonExistence(timeout: 4), "原图未关闭")
+    }
+
+    /// 网络书首次打开（无缓存）首页应渲染正文（像素检测，杜绝 UIPageViewController 首屏空白）
+    func testNetworkBookFirstPageShowsText() throws {
+        // 1) 网络导入书源
+        openSourceManagement()
+        openMenuAndTap("网络导入")
+        XCTAssertTrue(importViaNetworkMirrors(), "所有 CDN 镜像导入失败（网络限制）")
+
+        // 2) 搜索
+        let searchTab = app.tabBars.buttons["搜索"]
+        XCTAssertTrue(searchTab.waitForExistence(timeout: 5))
+        searchTab.tap()
+        let searchField = app.searchFields.firstMatch
+        XCTAssertTrue(searchField.waitForExistence(timeout: 5), "搜索框未出现")
+        searchField.tap()
+        searchField.typeText("完美世界\n")
+
+        // 3) 打开第一个结果详情（点书名文本，避开行内加入书架按钮）
+        let titleText = app.staticTexts["完美世界"].firstMatch
+        XCTAssertTrue(titleText.waitForExistence(timeout: 90), "搜索结果未出现")
+        titleText.tap()
+
+        // 4) 开始阅读（无缓存网络书；「开始阅读」仅详情页存在）
+        let readButton = app.buttons["开始阅读"].firstMatch.exists
+            ? app.buttons["开始阅读"].firstMatch
+            : app.staticTexts["开始阅读"].firstMatch
+        XCTAssertTrue(readButton.waitForExistence(timeout: 10), "详情页开始阅读按钮缺失")
+        readButton.tap()
+
+        // 5) 等正文加载完成（顶部工具栏默认隐藏，用正文出现确认；再给渲染一点时间）
+        XCTAssertTrue(waitForLongText(timeout: 60), "阅读器未打开")
+        sleep(2)
+        XCTAssertGreaterThan(contentTextPixelRatio(), 0.01, "网络书首页为空白，正文像素占比过低")
+    }
+
     // MARK: - 阅读器界面（确定性：预置本地书，零网络）
 
     /// 打开"书源不存在"的书 → 失败态：错误原因 + 重试按钮；已在书架故不显示"加入书架"（确定性，零网络）
@@ -265,11 +381,17 @@ final class LegadoUITests: XCTestCase {
         XCTAssertFalse(app.buttons["加入书架"].exists, "已在书架却显示加入书架")
     }
 
-    /// 轮询直到出现长度 > 20 的 staticText（正文分页文本），最多等待 wait 秒
+    /// 轮询直到出现长度 > 20 的 staticText / textView（正文，最多等待 wait 秒）
+    /// 注：阅读器正文为 UITextView（SelectablePageView），XCUITest 中暴露为 textView 而非 staticText。
+    /// RSS 正文为 WKWebView，正文断言单独用 webViews.firstMatch（此处不查 web 子树，避免快照崩溃）。
     private func waitForLongText(timeout: TimeInterval) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if app.staticTexts.allElementsBoundByIndex.contains(where: { $0.label.count > 20 }) {
+            let longStatic = app.staticTexts.allElementsBoundByIndex.contains { $0.label.count > 20 }
+            let longText = app.textViews.allElementsBoundByIndex.contains {
+                ($0.value as? String)?.count ?? 0 > 20
+            }
+            if longStatic || longText {
                 return true
             }
             RunLoop.current.run(until: Date().addingTimeInterval(1))
@@ -291,6 +413,7 @@ final class LegadoUITests: XCTestCase {
 
     /// 备份与恢复：导出备份（JSON）→ 成功提示（本地写文件，确定性）
     func testBackupExportMessage() throws {
+        relaunch(with: [])
         openSettingsEntry("备份与恢复")
         XCTAssertTrue(app.navigationBars["备份与恢复"].waitForExistence(timeout: 5))
         app.buttons["导出备份（JSON）"].tap()
@@ -391,14 +514,16 @@ final class LegadoUITests: XCTestCase {
         let bookRow = app.cells.containing(.staticText, identifier: "UI测试书").firstMatch
         XCTAssertTrue(bookRow.waitForExistence(timeout: 10), "预置书未出现在书架")
         XCTAssertTrue(tapWhenHittable(bookRow), "书架书行不可点击")
+        XCTAssertTrue(waitForLongText(timeout: 10), "阅读器未打开")
+        revealReaderChrome()
 
-        // 阅读器工具栏：目录/朗读/阅读设置
-        XCTAssertTrue(app.buttons["目录"].waitForExistence(timeout: 10), "阅读器未打开")
-        XCTAssertTrue(app.buttons["朗读"].exists, "TTS 朗读按钮缺失")
-        XCTAssertTrue(app.buttons["阅读设置"].exists, "阅读设置按钮缺失")
+        // 底部图标栏：目录/听书/Aa（随中央唤出）
+        XCTAssertTrue(app.buttons["目录"].waitForExistence(timeout: 10), "目录按钮未随菜单唤出")
+        XCTAssertTrue(app.buttons["听书"].exists, "听书按钮缺失")
+        XCTAssertTrue(app.buttons["Aa"].exists, "Aa 设置按钮缺失")
 
-        // 阅读设置面板
-        app.buttons["阅读设置"].tap()
+        // 阅读设置面板（底部 Aa 打开）
+        app.buttons["Aa"].tap()
         XCTAssertTrue(app.navigationBars["阅读设置"].waitForExistence(timeout: 5), "设置面板未打开")
         XCTAssertTrue(app.sliders.count >= 2, "字号/行距滑块缺失")
         app.buttons["完成"].tap()
@@ -438,9 +563,9 @@ final class LegadoUITests: XCTestCase {
         let article = app.staticTexts["RSS测试文章一"]
         XCTAssertTrue(article.waitForExistence(timeout: 5), "文章一未显示")
         article.tap()
-        // 文章阅读：正文 + 收藏按钮
+        // 文章阅读：正文（WKWebView 渲染）+ 收藏按钮
         XCTAssertTrue(app.buttons["收藏"].waitForExistence(timeout: 5), "收藏按钮缺失")
-        XCTAssertTrue(waitForLongText(timeout: 5), "文章正文未显示")
+        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 10), "文章正文 WebView 未显示")
         app.buttons["收藏"].tap()
         XCTAssertTrue(app.buttons["取消收藏"].waitForExistence(timeout: 5), "收藏后状态未变化")
     }
@@ -501,6 +626,19 @@ final class LegadoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["https://uitest-cookie.com"].waitForExistence(timeout: 5), "Cookie 未显示")
     }
 
+    /// 导出单本（自定义章节范围）：选书 → 导出 → 成功提示（种子书 2 章，确定性）
+    func testRangeExport() throws {
+        relaunch(with: ["-uitest-seed-reader"])
+        openSettingsEntry("缓存管理")
+        XCTAssertTrue(app.navigationBars["缓存管理"].waitForExistence(timeout: 5), "缓存管理未打开")
+        app.buttons["导出单本（自定义章节范围）"].tap()
+        XCTAssertTrue(app.navigationBars["导出章节范围"].waitForExistence(timeout: 5), "导出 sheet 未打开")
+        // 自动选中唯一书（UI测试书，2 章，起 0 末 1）
+        app.buttons["导出"].tap()
+        let message = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '已导出 2 章'")).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 10), "未显示导出成功提示")
+    }
+
     /// 阅读记录（种子数据，确定性）
     func testReadRecord() throws {
         relaunch(with: ["-uitest-seed-misc"])
@@ -527,6 +665,7 @@ final class LegadoUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["音频播放"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["演示音频书"].waitForExistence(timeout: 5), "音频书标题未显示")
         XCTAssertTrue(app.staticTexts["1.mp3"].exists, "音频列表未显示")
+        XCTAssertTrue(app.buttons["播放倍速"].waitForExistence(timeout: 5), "倍速控件缺失")
     }    /// 书籍详情页：搜索结果 → 详情（简介/加入书架/开始阅读）（真实网络）
     func testBookDetailPage() throws {
         openSourceManagement()
@@ -549,13 +688,12 @@ final class LegadoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["开始阅读"].exists, "开始阅读按钮缺失")
         XCTAssertTrue(app.staticTexts["简介"].exists, "简介区缺失")
 
-        // 点击"开始阅读"应导航到阅读器（详情页元素消失；阅读器呈现加载/目录/错误态任一）
+        // 点击"开始阅读"应导航到阅读器（详情页元素消失；阅读器呈现正文或错误态任一）
         app.buttons["开始阅读"].firstMatch.tap()
         XCTAssertTrue(app.buttons["加入书架"].waitForNonExistence(timeout: 10),
                       "点击开始阅读未发生导航（详情页仍在）")
-        // 阅读器应呈现实际状态：目录（正文就绪）/ 朗读 / 重试（加载失败）/ 暂无章节
-        let readerReady = app.buttons["目录"].firstMatch.waitForExistence(timeout: 15)
-            || app.buttons["朗读"].exists
+        // 顶部工具栏默认隐藏，用正文出现 / 重试 / 重新加载任一状态确认阅读器就绪
+        let readerReady = waitForLongText(timeout: 15)
             || app.buttons["重试"].exists
             || app.buttons["重新加载"].exists
         XCTAssertTrue(readerReady, "导航后阅读器未呈现任何状态（疑似白屏）")
@@ -644,8 +782,14 @@ final class LegadoUITests: XCTestCase {
         let tab = app.tabBars.buttons["搜索"]
         XCTAssertTrue(tab.waitForExistence(timeout: 10))
         tab.tap()
-        let entry = app.buttons["全文搜索"]
-        XCTAssertTrue(entry.waitForExistence(timeout: 5), "全文搜索入口缺失")
+        // 入口已收进「搜索选项」菜单（P3：搜索页工具栏 Menu）
+        let menu = app.buttons["搜索选项"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "搜索选项入口缺失")
+        menu.tap()
+        let entry = app.menuItems["全文搜索"].firstMatch.exists
+            ? app.menuItems["全文搜索"].firstMatch
+            : app.buttons["全文搜索"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 3), "全文搜索菜单项缺失")
         entry.tap()
         XCTAssertTrue(app.navigationBars["全文搜索"].waitForExistence(timeout: 5))
 
@@ -662,6 +806,7 @@ final class LegadoUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["内置浏览器"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.textFields["输入网址"].exists, "地址栏缺失")
         XCTAssertTrue(app.buttons["前往"].exists, "前往按钮缺失")
+        XCTAssertTrue(app.buttons["保存图片"].exists, "保存图片按钮缺失")
     }
 
     /// 书源调试：内容 + 规则 → 结果（种子书源，确定性）
@@ -697,22 +842,87 @@ final class LegadoUITests: XCTestCase {
         app.textFields["验证码（可选）"].tap()
         app.typeText("1234")
         app.buttons["保存登录信息"].tap()
-        XCTAssertTrue(app.staticTexts["登录信息已保存（v1 内存存储）"].waitForExistence(timeout: 5),
+        XCTAssertTrue(app.staticTexts["已保存登录信息（未设置 Cookie）"].waitForExistence(timeout: 5),
                       "登录提示未显示")
     }
 
-    /// 配置中心：搜索线程数调整（确定性，UserDefaults 持久）
+    /// 验证码演示回环（mock 源）：书源登录 → 工具栏「测试验证码」→ 弹窗含输入框与确定/取消
+    func testVerificationCode() throws {
+        relaunch(with: ["-uitest-seed-sources"])
+        openSourceManagement()
+        openMenuAndTap("书源登录")
+        XCTAssertTrue(app.navigationBars["书源登录"].waitForExistence(timeout: 5), "登录页未打开")
+        // 打开验证码弹窗
+        let entry = app.buttons["测试验证码"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "测试验证码入口缺失")
+        entry.tap()
+        // 弹窗含「输入验证码」输入框 + 「确定」「取消」
+        let field = app.textFields["输入验证码"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "验证码输入框未出现")
+        XCTAssertTrue(app.buttons["确定"].exists, "确定按钮缺失")
+        XCTAssertTrue(app.buttons["取消"].exists, "取消按钮缺失")
+    }
+
+    /// 配置中心：搜索线程数调整 + 缓存开关（确定性，UserDefaults 持久）
     func testConfigSettings() throws {
         openSettingsEntry("配置中心")
         XCTAssertTrue(app.navigationBars["配置中心"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.steppers.firstMatch.exists, "搜索线程数 Stepper 缺失")
-        XCTAssertTrue(app.switches["启动时清理过期缓存"].exists, "缓存开关缺失")
-        // 调整线程数（点击 + 增量）
-        let steppers = app.steppers.firstMatch
-        let plus = steppers.buttons["Increment"]
+        // 搜索线程数 Stepper：滚动到可点后点 +，期望 6 → 7
+        let threadStepper = app.steppers.firstMatch
+        XCTAssertTrue(scrollUntilFound(threadStepper), "搜索线程数 Stepper 缺失")
+        let plus = threadStepper.buttons["Increment"]
         XCTAssertTrue(plus.waitForExistence(timeout: 3), "增量按钮缺失")
         plus.tap()
         XCTAssertTrue(app.staticTexts["7"].exists, "线程数未更新")
+        // 缓存开关（继续下划）
+        let cacheSwitch = app.switches["启动时清理过期缓存"]
+        XCTAssertTrue(scrollUntilFound(cacheSwitch), "缓存开关缺失")
+        // 全局 User-Agent 输入框
+        let uaField = app.textFields["User-Agent（留空用默认）"]
+        XCTAssertTrue(scrollUntilFound(uaField), "User-Agent 输入框缺失")
+        // 自动刷新书架开关
+        let shelfSwitch = app.switches["自动刷新书架目录"]
+        XCTAssertTrue(scrollUntilFound(shelfSwitch), "自动刷新书架开关缺失")
+    }
+
+    /// S4 语言切换：`-app_language en` 首启写持久域 AppleLanguages，二次启动读英文 → 断言英文 Tab 与入口文案
+    func testEnglishLanguageSwitch() throws {
+        // 首次启动：写入 app_language/AppleLanguages（en）
+        app.launchArguments = ["-uitest-no-welcome", "-app_language", "en"]
+        app.launch()
+        app.terminate()
+        // 二次启动：按持久域 AppleLanguages=en 解析
+        app.launchArguments = ["-uitest-no-welcome"]
+        app.launch()
+
+        // 英文 Tab 标签（"我的" → "Me"）
+        let meTab = app.tabBars.buttons["Me"]
+        XCTAssertTrue(meTab.waitForExistence(timeout: 12), "英文「Me」Tab 未出现")
+        meTab.tap()
+        // 我的页「关于 Legado」应显示英文 "About Legado"
+        let about = app.staticTexts["About Legado"].firstMatch
+        XCTAssertTrue(scrollUntilFound(about), "英文「About Legado」未出现")
+    }
+
+    /// 书源分组：chips 筛选 + 批量移动到分组 + 分组管理入口
+    func testBookSourceGroupFilter() throws {
+        relaunch(with: ["-uitest-seed-source-group"])
+        openSettingsEntry("书源管理")
+        XCTAssertTrue(app.navigationBars["书源管理"].waitForExistence(timeout: 5), "书源管理未打开")
+        // 分组 chips
+        XCTAssertTrue(app.buttons["未分组"].waitForExistence(timeout: 8), "未分组 chip 缺失")
+        XCTAssertTrue(app.buttons["小说"].exists, "小说 chip 缺失")
+        XCTAssertTrue(app.buttons["漫画"].exists, "漫画 chip 缺失")
+        // 按「漫画」筛选 → 只出现「组B源」
+        app.buttons["漫画"].tap()
+        XCTAssertTrue(app.staticTexts["组B源"].waitForExistence(timeout: 8), "漫画组书源未显示")
+        XCTAssertTrue(app.staticTexts["组A源1"].waitForNonExistence(timeout: 4), "小说组书源错误出现在漫画筛选")
+        // 回到全部
+        app.buttons["全部"].tap()
+        XCTAssertTrue(app.staticTexts["组A源1"].waitForExistence(timeout: 8), "切换回全部后组A源1未显示")
+        // 批量移动到分组入口（编辑模式）
+        app.buttons["选择"].tap()
+        XCTAssertTrue(app.buttons["批量操作"].waitForExistence(timeout: 5), "批量操作缺失")
     }
 
     /// 文件管理：种子文件显示（确定性）
@@ -723,11 +933,13 @@ final class LegadoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["uitest.txt"].waitForExistence(timeout: 5), "种子文件未显示")
     }
 
-    /// 欢迎页：首次启动显示 → 开始使用关闭（确定性）
+    /// 首启流程：隐私协议 → 同意 → 欢迎页 → 开始使用（确定性）
     func testWelcomePage() throws {
         app.terminate()
-        app.launchArguments = ["-uitest-reset"] // 不带 -uitest-no-welcome，且重置已清标志
+        app.launchArguments = ["-uitest-reset"] // 无 -uitest-no-welcome：隐私协议 → 欢迎页
         app.launch()
+        XCTAssertTrue(app.navigationBars["隐私与免责声明"].waitForExistence(timeout: 10), "隐私协议未显示")
+        app.buttons["同意并继续"].tap()
         XCTAssertTrue(app.staticTexts["欢迎使用 Legado"].waitForExistence(timeout: 10), "欢迎页未显示")
         app.buttons["开始使用"].tap()
         XCTAssertTrue(app.tabBars.buttons["书架"].waitForExistence(timeout: 5), "欢迎页未关闭")
@@ -846,6 +1058,7 @@ final class LegadoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["1.mp3"].waitForExistence(timeout: 5), "音频章节列表未显示")
         XCTAssertTrue(app.buttons["play.circle.fill"].exists || app.buttons["pause.circle.fill"].exists,
                       "播放控制缺失")
+        XCTAssertTrue(app.buttons["播放倍速"].waitForExistence(timeout: 5), "倍速控件缺失")
     }
 
     /// 媒体分发：漫画书 → 漫画界面（种子，确定性）
@@ -883,5 +1096,360 @@ final class LegadoUITests: XCTestCase {
         XCTAssertTrue(cancel.waitForExistence(timeout: 5), "取消按钮未找到")
         cancel.tap()
         XCTAssertFalse(app.staticTexts["打开外部链接？"].exists, "关闭后对话框未消失")
+    }
+
+    // MARK: - 2026-08-12 新功能回归（确定性：seed 本地书）
+
+    /// 打开 seed 阅读器，返回已进入阅读器的状态（复用）
+    @discardableResult
+    private func openSeededReader() -> Bool {
+        let bookshelf = app.tabBars.buttons["书架"]
+        guard bookshelf.waitForExistence(timeout: 10) else { return false }
+        bookshelf.tap()
+        let row = app.cells.containing(.staticText, identifier: "UI测试书").firstMatch
+        guard tapWhenHittable(row) else { return false }
+        // 顶部工具栏默认隐藏，改用正文出现确认已进入阅读器
+        return waitForLongText(timeout: 10)
+    }
+
+    /// 点中区唤出顶部/底部菜单（顶部工具栏默认隐藏）
+    private func revealReaderChrome() {
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
+        center.tap()
+    }
+
+    /// 取最长正文 staticText 的 label（正文变化检测）
+    private func longestTextLabel() -> String {
+        var best = ""
+        for el in app.staticTexts.allElementsBoundByIndex {
+            if el.label.count > best.count { best = el.label }
+        }
+        return best
+    }
+
+    /// 轮询直到最长正文 label 变化（超时返回 false）
+    private func waitForBodyChange(from old: String, timeout: TimeInterval = 8) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if longestTextLabel() != old { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        return false
+    }
+
+    /// 取「x/y 单位」中的 y（末段数字）
+    private func lastSlashNumber(in text: String) -> Int {
+        let last = text.split(separator: "/").last ?? ""
+        return Int(last.filter(\.isNumber)) ?? 0
+    }
+
+    /// 正文区暗像素占比：用于检测首页是否渲染出文字（空白页 ≈ 0）
+    private func contentTextPixelRatio() -> CGFloat {
+        let shot = XCUIScreen.main.screenshot()
+        guard let cg = shot.image.cgImage else { return 0 }
+        let w = cg.width, h = cg.height
+        let rect = CGRect(x: 0, y: Int(Double(h) * 0.15), width: w, height: Int(Double(h) * 0.6))
+        guard let crop = cg.cropping(to: rect) else { return 0 }
+        let cw = crop.width, ch = crop.height
+        guard let ctx = CGContext(data: nil, width: cw, height: ch, bitsPerComponent: 8,
+                                  bytesPerRow: cw * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let ptr = ctx.data else { return 0 }
+        ctx.draw(crop, in: CGRect(x: 0, y: 0, width: cw, height: ch))
+        let bytes = ptr.assumingMemoryBound(to: UInt8.self)
+        var dark = 0
+        var total = 0
+        for y in stride(from: 0, to: ch, by: 3) {
+            for x in stride(from: 0, to: cw, by: 3) {
+                let i = (y * cw + x) * 4
+                if Int(bytes[i]) + Int(bytes[i + 1]) + Int(bytes[i + 2]) < 150 { dark += 1 }
+                total += 1
+            }
+        }
+        return CGFloat(dark) / CGFloat(max(total, 1))
+    }
+
+    /// 点击区 + 进度条：中区展开（slider 出现）、右区翻页/切章（正文变化）
+    func testReaderTapZonesAndProgress() throws {
+        relaunch(with: ["-uitest-seed-reader"])
+        XCTAssertTrue(openSeededReader(), "阅读器未打开")
+        XCTAssertTrue(waitForLongText(timeout: 10), "正文未显示")
+
+        // 中区点击 → 展开进度条（slider）
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
+        center.tap()
+        XCTAssertTrue(app.sliders.firstMatch.waitForExistence(timeout: 4), "中区点击未展开进度条")
+        // 再次点击中区 → 收起进度条（修复：chrome 展开后点正文可隐藏）
+        center.tap()
+        XCTAssertTrue(app.sliders.firstMatch.waitForNonExistence(timeout: 4), "再次点击中区未收起进度条")
+        // 重新展开，再用关闭按钮关闭（保留原有关闭路径覆盖）
+        center.tap()
+        XCTAssertTrue(app.sliders.firstMatch.waitForExistence(timeout: 4), "重新展开进度条失败")
+        let closeBtn = app.buttons["关闭"].firstMatch
+        if closeBtn.exists { closeBtn.tap() }
+
+        // 右区点击 → 下一页/下一章 → 正文变化
+        let bodyBefore = longestTextLabel()
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        right.tap()
+        XCTAssertTrue(waitForBodyChange(from: bodyBefore), "右区点击未翻页/切章")
+    }
+
+    /// 按页进度显示全书页数：切换到按章后对比，全书页数应大于本章页数
+    func testReaderWholeBookPages() throws {
+        relaunch(with: ["-uitest-seed-reader"])
+        XCTAssertTrue(openSeededReader(), "阅读器未打开")
+        XCTAssertTrue(waitForLongText(timeout: 10), "正文未显示")
+
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
+        center.tap()
+        XCTAssertTrue(app.sliders.firstMatch.waitForExistence(timeout: 4), "中区点击未展开进度条")
+
+        // 显式选中「按页」→ 标签「X/全书页数 页」
+        let pageSeg: XCUIElement
+        if app.segmentedControls.buttons["按页"].exists {
+            pageSeg = app.segmentedControls.buttons["按页"]
+        } else {
+            pageSeg = app.buttons["按页"]
+        }
+        XCTAssertTrue(pageSeg.waitForExistence(timeout: 4), "按页切换项缺失")
+        pageSeg.tap()
+
+        let pageLabel = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS '页' AND label CONTAINS '/'")).firstMatch
+        XCTAssertTrue(pageLabel.waitForExistence(timeout: 4), "按页进度标签缺失")
+        let totalBookPages = lastSlashNumber(in: pageLabel.label)
+
+        // 切到按章：标签「1/2 章 · X/本章页数」
+        let chapterSeg: XCUIElement
+        if app.segmentedControls.buttons["按章"].exists {
+            chapterSeg = app.segmentedControls.buttons["按章"]
+        } else {
+            chapterSeg = app.buttons["按章"]
+        }
+        XCTAssertTrue(chapterSeg.waitForExistence(timeout: 4), "按章切换项缺失")
+        chapterSeg.tap()
+
+        let chapterLabel = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS '章' AND label CONTAINS '/'")).firstMatch
+        XCTAssertTrue(chapterLabel.waitForExistence(timeout: 4), "按章进度标签缺失")
+        let chapterPages = lastSlashNumber(in: chapterLabel.label)
+
+        XCTAssertGreaterThan(totalBookPages, chapterPages, "按页应显示全书页数，不应等于本章页数")
+    }
+
+    /// 覆盖翻页：设置切到「覆盖」后，右区点击仍可翻页（正文变化）
+    func testReaderCoverPageMode() throws {
+        relaunch(with: ["-uitest-seed-reader"])
+        XCTAssertTrue(openSeededReader(), "阅读器未打开")
+        revealReaderChrome()
+
+        // 打开设置 → 选择「覆盖」翻页动画
+        app.buttons["Aa"].tap()
+        XCTAssertTrue(app.navigationBars["阅读设置"].waitForExistence(timeout: 5), "设置面板未打开")
+        let cover = app.buttons["覆盖"].firstMatch
+        for _ in 0..<3 where !cover.exists {
+            app.swipeUp()
+        }
+        XCTAssertTrue(cover.waitForExistence(timeout: 5), "覆盖翻页选项缺失")
+        cover.tap()
+        app.buttons["完成"].tap()
+        XCTAssertTrue(app.navigationBars["阅读设置"].waitForNonExistence(timeout: 5), "设置面板未关闭")
+
+        // 关闭设置后 chrome 仍展开，先点中区收起，避免右区点击被「收起 chrome」吃掉
+        revealReaderChrome()
+        // 右区点击 → 覆盖翻页 → 正文变化
+        let before = longestTextLabel()
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        right.tap()
+        XCTAssertTrue(waitForBodyChange(from: before), "覆盖模式下右区点击未翻页")
+    }
+
+    /// 无动画翻页：设置切「无动画」后右区点击仍翻页（正文变化）
+    func testReaderNoAnimationPageMode() throws {
+        relaunch(with: ["-uitest-seed-reader"])
+        XCTAssertTrue(openSeededReader(), "阅读器未打开")
+        revealReaderChrome()
+
+        app.buttons["Aa"].tap()
+        XCTAssertTrue(app.navigationBars["阅读设置"].waitForExistence(timeout: 5), "设置面板未打开")
+        let noAnim = app.buttons["无动画"].firstMatch
+        for _ in 0..<3 where !noAnim.exists { app.swipeUp() }
+        XCTAssertTrue(noAnim.waitForExistence(timeout: 5), "无动画选项缺失")
+        noAnim.tap()
+        app.buttons["完成"].tap()
+        XCTAssertTrue(app.navigationBars["阅读设置"].waitForNonExistence(timeout: 5), "设置面板未关闭")
+
+        revealReaderChrome()  // 收起 chrome
+        let before = longestTextLabel()
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        right.tap()
+        XCTAssertTrue(waitForBodyChange(from: before), "无动画模式下右区点击未翻页")
+    }
+
+    /// TTS 朗读控制条：听书起播后出现「上一段/下一段」
+    func testReaderTTSControls() throws {
+        relaunch(with: ["-uitest-seed-reader"])
+        XCTAssertTrue(openSeededReader(), "阅读器未打开")
+        revealReaderChrome()
+
+        let listen = app.buttons["听书"]
+        XCTAssertTrue(listen.waitForExistence(timeout: 5), "听书按钮缺失")
+        listen.tap()
+        XCTAssertTrue(app.buttons["上一段"].waitForExistence(timeout: 5), "上一段按钮未出现")
+        XCTAssertTrue(app.buttons["下一段"].exists, "下一段按钮未出现")
+    }
+
+    /// 自动翻页：▶ 开始 → 徽标出现 → 停止 → 徽标消失
+    func testReaderAutoPage() throws {
+        relaunch(with: ["-uitest-seed-reader"])
+        XCTAssertTrue(openSeededReader(), "阅读器未打开")
+        revealReaderChrome()
+
+        let auto = app.buttons["自动"]
+        XCTAssertTrue(auto.waitForExistence(timeout: 5), "自动翻页按钮缺失")
+        auto.tap()
+        let badge = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '自动翻页'")).firstMatch
+        XCTAssertTrue(badge.waitForExistence(timeout: 5), "自动翻页徽标未出现")
+
+        let stop = app.buttons["停自动"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 5), "停止按钮缺失")
+        stop.tap()
+        XCTAssertTrue(badge.waitForNonExistence(timeout: 4), "停止后徽标仍在")
+    }
+
+    /// 繁简转换：更多 → 繁简 → 简→繁 → 正文出现繁体字
+    func testReaderChineseConvert() throws {
+        relaunch(with: ["-uitest-seed-reader"])
+        XCTAssertTrue(openSeededReader(), "阅读器未打开")
+        XCTAssertTrue(waitForLongText(timeout: 10), "正文未显示")
+        revealReaderChrome()
+
+        let more = app.buttons["更多"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5), "更多菜单缺失")
+        more.tap()
+        let s2t = app.buttons["繁简 · 简→繁"].firstMatch.exists
+            ? app.buttons["繁简 · 简→繁"].firstMatch
+            : app.menuItems["繁简 · 简→繁"].firstMatch
+        XCTAssertTrue(s2t.waitForExistence(timeout: 4), "简→繁 菜单项缺失")
+        s2t.tap()
+
+        // 正文应出现繁体（宁静→寧靜 / 测试→測試 / 万→萬）
+        XCTAssertTrue(waitForLongText(timeout: 5), "转换后正文消失")
+        let tradFound = app.staticTexts.allElementsBoundByIndex.contains {
+            $0.label.contains("寧") || $0.label.contains("測") || $0.label.contains("萬")
+        }
+        XCTAssertTrue(tradFound, "简→繁 后未出现繁体字")
+    }
+
+    /// 目录书签 Tab：添加书签 → 长按 → 编辑对话框 → 保存
+    func testTOCBookmarkEdit() throws {
+        relaunch(with: ["-uitest-seed-reader", "-uitest-seed-misc"])
+        XCTAssertTrue(openSeededReader(), "阅读器未打开")
+        revealReaderChrome()
+
+        // 添加书签（更多菜单）
+        let more = app.buttons["更多"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+        let addBm = app.buttons["添加书签"].firstMatch.exists
+            ? app.buttons["添加书签"].firstMatch
+            : app.menuItems["添加书签"].firstMatch
+        XCTAssertTrue(addBm.waitForExistence(timeout: 4), "添加书签菜单项缺失")
+        addBm.tap()
+
+        // B7：添加书签 → 编辑框 → 保存入库
+        XCTAssertTrue(app.navigationBars["编辑书签"].waitForExistence(timeout: 5), "添加书签未弹出编辑框")
+        app.buttons["保存"].tap()
+        XCTAssertTrue(app.navigationBars["编辑书签"].waitForNonExistence(timeout: 5), "保存后未关闭编辑框")
+
+        // 目录 → 书签 Tab
+        app.buttons["目录"].tap()
+        let bmTab = app.buttons["书签（2）"].firstMatch.exists
+            ? app.buttons["书签（2）"].firstMatch
+            : app.buttons.matching(NSPredicate(format: "label BEGINSWITH '书签（'")).firstMatch
+        XCTAssertTrue(bmTab.waitForExistence(timeout: 5), "书签 Tab 缺失")
+        bmTab.tap()
+
+        // 长按书签行 → 编辑书签
+        let bmRow = app.staticTexts["第一章 测试"].firstMatch
+        XCTAssertTrue(bmRow.waitForExistence(timeout: 5), "书签行未显示")
+        bmRow.press(forDuration: 1.0)
+        let edit = app.buttons["编辑书签"].firstMatch.exists
+            ? app.buttons["编辑书签"].firstMatch
+            : app.menuItems["编辑书签"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 4), "编辑书签菜单项缺失")
+        edit.tap()
+        XCTAssertTrue(app.navigationBars["编辑书签"].waitForExistence(timeout: 5), "编辑对话框未打开")
+        let save = app.buttons["保存"]
+        XCTAssertTrue(save.exists, "保存按钮缺失")
+        save.tap()
+        XCTAssertTrue(app.navigationBars["编辑书签"].waitForNonExistence(timeout: 5), "保存后未关闭对话框")
+    }
+
+    /// 书架长按 → 查看详情 sheet
+    func testBookshelfLongPressDetail() throws {
+        relaunch(with: ["-uitest-seed-reader"])
+        let bookshelf = app.tabBars.buttons["书架"]
+        XCTAssertTrue(bookshelf.waitForExistence(timeout: 10))
+        bookshelf.tap()
+        let row = app.cells.containing(.staticText, identifier: "UI测试书").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "书行未显示")
+        row.press(forDuration: 1.0)
+        let detail = app.buttons["查看详情"].firstMatch.exists
+            ? app.buttons["查看详情"].firstMatch
+            : app.menuItems["查看详情"].firstMatch
+        XCTAssertTrue(detail.waitForExistence(timeout: 4), "长按菜单未出现")
+        detail.tap()
+        XCTAssertTrue(app.buttons["关闭"].waitForExistence(timeout: 5), "详情 sheet 未打开")
+        XCTAssertTrue(app.buttons["继续阅读"].exists, "详情缺继续阅读按钮")
+        app.buttons["关闭"].tap()
+        XCTAssertTrue(app.buttons["关闭"].waitForNonExistence(timeout: 4), "详情 sheet 未关闭")
+    }
+
+    /// 书架导入菜单新项：网址导入 sheet + 导出/导入书架 JSON 入口
+    func testBookshelfImportMenuNewEntries() throws {
+        relaunch(with: ["-uitest-seed-reader"])
+        let bookshelf = app.tabBars.buttons["书架"]
+        XCTAssertTrue(bookshelf.waitForExistence(timeout: 10))
+        bookshelf.tap()
+        let menu = app.buttons["导入"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "导入菜单缺失")
+        menu.tap()
+
+        for label in ["网址导入", "导出书架 JSON", "导入书架 JSON"] {
+            let item = app.buttons[label].firstMatch.exists
+                ? app.buttons[label].firstMatch
+                : app.menuItems[label].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 4), "菜单项「\(label)」缺失")
+        }
+
+        let urlItem = app.buttons["网址导入"].firstMatch.exists
+            ? app.buttons["网址导入"].firstMatch
+            : app.menuItems["网址导入"].firstMatch
+        urlItem.tap()
+        XCTAssertTrue(app.navigationBars["网址导入"].waitForExistence(timeout: 5), "网址导入 sheet 未打开")
+        XCTAssertTrue(app.buttons["导入并加入书架"].exists, "导入按钮缺失")
+    }
+
+    /// 书架顶栏补全：搜索框 + 更新目录/缓存管理菜单项 + 未读角标
+    func testBookshelfTopMenuEntries() throws {
+        relaunch(with: ["-uitest-seed-reader"])
+        let bookshelf = app.tabBars.buttons["书架"]
+        XCTAssertTrue(bookshelf.waitForExistence(timeout: 10))
+        bookshelf.tap()
+
+        // 书架内搜索框
+        XCTAssertTrue(app.searchFields["搜索书架"].waitForExistence(timeout: 5), "书架搜索框缺失")
+
+        // 未读角标（seed 书 totalChapterNum=2, durChapterIndex=0 → 未读 1）
+        XCTAssertTrue(app.staticTexts["未读 1"].waitForExistence(timeout: 5), "未读角标缺失")
+
+        // 导入菜单新增项
+        let menu = app.buttons["导入"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "导入菜单缺失")
+        menu.tap()
+        XCTAssertTrue(app.buttons["更新目录"].waitForExistence(timeout: 5), "更新目录菜单项缺失")
+        XCTAssertTrue(app.buttons["缓存管理"].exists, "缓存管理菜单项缺失")
     }
 }

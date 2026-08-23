@@ -17,7 +17,7 @@ struct AboutView: View {
                         Text("Legado for iOS")
                             .font(.title3)
                             .bold()
-                        Text("版本 \(version)")
+                        Text(String(format: NSLocalizedString("版本 %@", comment: ""), version))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -28,6 +28,22 @@ struct AboutView: View {
                 Text("由 legado-E 改造的开源阅读器，支持书源搜索/发现、本地 TXT/EPUB、RSS、TTS 与 WebDAV 备份。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            }
+            Section("更新日志") {
+                DisclosureGroup("v1.0（2026-08）") {
+                    Text(String(localized: """
+                    · 阅读器：替换净化、长按选词/查词、整本下载、页内进度、TTS 定时
+                    · 书架：分组/排序/列表网格布局
+                    · 书源：检测、批量管理、排序筛选、Cookie 登录、调试
+                    · RSS：分类 Tab、布局切换、WebView 正文
+                    · 数据：TXT/EPUB 导出、WebDAV 自动备份、书签导出
+                    · 导入：深链全类型、剪贴板口令、二维码
+                    · Widget 最近阅读、本地密码、主题强调色
+                    """))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                .font(.footnote)
             }
             Section("开源许可") {
                 Text("本项目基于 GPL-3.0 许可发布。")

@@ -5,6 +5,13 @@ import LegadoCore
 /// 阅读器分发：按书类型路由到文本阅读器 / 音频 / 漫画 / 视频（等价 Android ReadBookActivity 分发）
 struct ReaderDestinationView: View {
     let book: Book
+    /// 进入时定位的章节（书签/全文搜索跳转用）
+    var initialChapterIndex: Int64?
+
+    init(book: Book, initialChapterIndex: Int64? = nil) {
+        self.book = book
+        self.initialChapterIndex = initialChapterIndex
+    }
 
     var body: some View {
         switch book.type {
@@ -15,7 +22,7 @@ struct ReaderDestinationView: View {
         case 3:
             MediaVideoView(book: book)
         default:
-            ReaderContainerView(book: book)
+            ReaderContainerView(book: book, initialChapterIndex: initialChapterIndex)
         }
     }
 }
@@ -33,7 +40,7 @@ struct MediaAudioBookView: View {
                 .fill(Color.accentColor.opacity(0.15))
                 .frame(width: 120, height: 160)
                 .overlay(Image(systemName: "headphones").font(.system(size: 48)).foregroundStyle(Color.accentColor))
-            Text(model.title.isEmpty ? "音频书" : model.title)
+            Text(model.title.isEmpty ? String(localized: "音频书") : model.title)
                 .font(.headline)
             Text(model.currentTitle)
                 .font(.subheadline)
@@ -47,6 +54,19 @@ struct MediaAudioBookView: View {
                 }
                 Button { model.next() } label: { Image(systemName: "forward.fill").font(.title2) }
             }
+            HStack(spacing: 16) {
+                AudioSleepTimerBar(model: model)
+                AudioRateMenu(model: model)
+                AudioPlayModeMenu(model: model)
+                // B15-f：后台下载（前台并发；非 BGTaskScheduler 真后台调度）
+                Button {
+                    model.downloadAll()
+                } label: {
+                    Image(systemName: model.isDownloading ? "arrow.down.circle.fill" : "arrow.down.circle")
+                }
+                .accessibilityLabel("后台下载")
+                .disabled(model.isDownloading || !model.canDownload)
+            }
             List(model.items, id: \.self) { url in
                 Button {
                     model.playIndex(url)
@@ -55,6 +75,10 @@ struct MediaAudioBookView: View {
                         Text(URL(string: url)?.lastPathComponent ?? url)
                             .lineLimit(1)
                         Spacer()
+                        if let idx = model.items.firstIndex(of: url), model.downloaded.contains(idx) {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .foregroundStyle(.green)
+                        }
                         if model.currentURL == url {
                             Image(systemName: "speaker.wave.2.fill").foregroundStyle(Color.accentColor)
                         }
@@ -62,16 +86,28 @@ struct MediaAudioBookView: View {
                 }
             }
             .listStyle(.plain)
+            // B15-f：下载状态
+            if model.canDownload || model.isDownloading {
+                HStack(spacing: 6) {
+                    if model.isDownloading { ProgressView().controlSize(.small) }
+                    Text(model.isDownloading ? String(localized: "后台下载中 \(model.downloadProgress)") : String(localized: "已下载 \(model.downloaded.count)/\(model.items.count) 章"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
         .padding()
         .navigationTitle(book.name)
         .navigationBarTitleDisplayMode(.inline)
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in model.tick() }
+        .toast(model.downloadMessage)
         .task { await load() }
     }
 
     private func load() async {
         guard !loaded else { return }
         loaded = true
+        model.configureDownload(client: container.httpClient, bookName: book.name)
         let chapters = await loadChapters()
         model.load(items: chapters.map { $0.url }, titles: chapters.map { $0.title }, title: book.name)
     }
@@ -97,6 +133,17 @@ struct MediaMangaView: View {
     @State private var chapterLoading = false
     /// 打磨2：图片放大查看器当前 URL
     @State private var viewerURL: String?
+    /// B9：漫画自动滚动 —— 间隔（AppStorage 记忆）/ 开关 / 滚动任务 / 当前滚动下标
+    @AppStorage("comic_auto_scroll_interval") private var autoScrollInterval = 4.0
+    /// B9 漫画横向分页：0 竖向（自动滚动）/ 1 横向（左右翻页）
+    @AppStorage("manga_page_mode") private var pageMode = 0
+    /// B9：漫画色彩滤镜：0 正常 / 1 灰度 / 2 EInk / 3 护眼
+    @AppStorage("manga_color_filter") private var colorFilter = 0
+    @State private var autoScroll = false
+    @State private var autoScrollTask: Task<Void, Never>?
+    @State private var scrollIndex = 0
+    /// ScrollViewReader 代理，供工具栏起停按钮定位滚动
+    @State private var scrollProxy: ScrollViewProxy?
 
     private var currentChapter: Chapter? {
         chapters.indices.contains(currentIndex) ? chapters[currentIndex] : nil
@@ -105,7 +152,7 @@ struct MediaMangaView: View {
     var body: some View {
         Group {
             if loaded && chapters.isEmpty {
-                PlaceholderView(title: "暂无章节", systemImage: "photo", message: "无法获取漫画目录")
+                PlaceholderView(title: String(localized: "暂无章节"), systemImage: "photo", message: String(localized: "无法获取漫画目录"))
             } else if imageURLs.isEmpty {
                 // 章节列表（首次加载/重试态；网络书首次拉取图片地址前也停留在此）
                 List(chapters, id: \.url) { chapter in
@@ -131,43 +178,12 @@ struct MediaMangaView: View {
                 }
             } else {
                 ZStack(alignment: .top) {
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(Array(imageURLs.enumerated()), id: \.offset) { _, url in
-                                if let u = URL(string: url) {
-                                    // P2-13：带缓存加载；打磨2：单图失败可点击重试、点击图片放大查看
-                                    CachedRemoteImage(url: u) { phase, retry in
-                                        switch phase {
-                                        case .success(let ui):
-                                            Image(uiImage: ui).resizable().scaledToFit()
-                                        case .failure:
-                                            Button {
-                                                retry()
-                                            } label: {
-                                                Color.gray.frame(height: 120)
-                                                    .overlay(
-                                                        VStack(spacing: 4) {
-                                                            Image(systemName: "arrow.clockwise")
-                                                            Text("加载失败，点击重试")
-                                                                .font(.caption2)
-                                                        }
-                                                        .foregroundStyle(.white)
-                                                    )
-                                            }
-                                            .buttonStyle(.plain)
-                                        case .empty:
-                                            ProgressView().frame(height: 120)
-                                        }
-                                    }
-                                    .onTapGesture { viewerURL = url }
-                                } else {
-                                    Color.gray.frame(height: 120)
-                                        .overlay(Image(systemName: "photo").foregroundStyle(.white))
-                                }
-                            }
-                        }
+                    // B9 漫画：竖向（自动滚动）与横向（左右翻页）并存，默认竖向
+                    if pageMode == 1 {
+                        horizontalPager
+                    } else {
+                        verticalScroll
                     }
-                    .background(Color.black)
                     // P1-D：章节标题条
                     if let title = currentChapter?.title {
                         Text(title)
@@ -208,6 +224,38 @@ struct MediaMangaView: View {
                     }
                     .accessibilityLabel("下一章")
                     .disabled(currentIndex >= chapters.count - 1)
+                    // B9：自动滚动开关（横向模式禁用）
+                    Button {
+                        autoScroll ? stopAutoScroll() : startAutoScroll()
+                    } label: {
+                        Image(systemName: autoScroll ? "pause.fill" : "play.fill")
+                    }
+                    .accessibilityLabel("自动滚动")
+                    .disabled(pageMode == 1)
+                    // B9：自动滚动间隔（AppStorage 记忆；仅竖向使用）
+                    Stepper("间隔 \(Int(autoScrollInterval))s",
+                            value: $autoScrollInterval,
+                            in: 2...20,
+                            step: 1)
+                    // B9 漫画：阅读方向 0 竖向（自动滚动）/ 1 横向（左右翻页）
+                    Picker("阅读方向", selection: $pageMode) {
+                        Text("竖向").tag(0)
+                        Text("横向").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityLabel("阅读方向")
+                    // B9：漫画色彩滤镜：0 正常 / 1 灰度 / 2 EInk / 3 护眼
+                    Menu {
+                        Picker("色彩滤镜", selection: $colorFilter) {
+                            Text("正常").tag(0)
+                            Text("灰度").tag(1)
+                            Text("EInk").tag(2)
+                            Text("护眼").tag(3)
+                        }
+                    } label: {
+                        Image(systemName: "camera.filters")
+                    }
+                    .accessibilityLabel("色彩滤镜")
                 }
             }
         }
@@ -227,6 +275,97 @@ struct MediaMangaView: View {
         .task {
             await load()
         }
+        // 切到横向时停掉竖向自动滚动，避免任务在已隐藏的竖向视图上继续下滚
+        .onChange(of: pageMode) { mode in
+            if mode == 1 { stopAutoScroll() }
+        }
+        .onDisappear {
+            stopAutoScroll()
+        }
+    }
+
+    /// B9 漫画：既有竖向阅读（ScrollView + 自动滚动）
+    private var verticalScroll: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(imageURLs.enumerated()), id: \.offset) { index, url in
+                        if let u = URL(string: url) {
+                            // P2-13：带缓存加载；打磨2：单图失败可点击重试、点击图片放大查看
+                            CachedRemoteImage(url: u) { phase, retry in
+                                switch phase {
+                                case .success(let ui):
+                                    Image(uiImage: ComicFilter.apply(ui, mode: colorFilter)).resizable().scaledToFit()
+                                case .failure:
+                                    Button {
+                                        retry()
+                                    } label: {
+                                        Color.gray.frame(height: 120)
+                                            .overlay(
+                                                VStack(spacing: 4) {
+                                                    Image(systemName: "arrow.clockwise")
+                                                    Text("加载失败，点击重试")
+                                                        .font(.caption2)
+                                                }
+                                                .foregroundStyle(.white)
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                case .empty:
+                                    ProgressView().frame(height: 120)
+                                }
+                            }
+                            .onTapGesture { viewerURL = url }
+                            .id(index)
+                        } else {
+                            Color.gray.frame(height: 120)
+                                .overlay(Image(systemName: "photo").foregroundStyle(.white))
+                                .id(index)
+                        }
+                    }
+                }
+            }
+            .background(Color.black)
+            .onAppear { scrollProxy = proxy }
+        }
+    }
+
+    /// B9 漫画：横向左右翻页。scrollIndex 在横向模式下作为当前页码；.tag(index) 打在每页根视图（CachedRemoteImage / Color）上，供 TabView selection 匹配。
+    private var horizontalPager: some View {
+        TabView(selection: $scrollIndex) {
+            ForEach(Array(imageURLs.enumerated()), id: \.offset) { index, url in
+                if let u = URL(string: url) {
+                    CachedRemoteImage(url: u) { phase, retry in
+                        switch phase {
+                        case .success(let ui):
+                            Image(uiImage: ComicFilter.apply(ui, mode: colorFilter)).resizable().scaledToFit().onTapGesture { viewerURL = url }
+                        case .failure:
+                            Button {
+                                retry()
+                            } label: {
+                                Color.gray.frame(height: 120)
+                                    .overlay(
+                                        VStack(spacing: 4) {
+                                            Image(systemName: "arrow.clockwise")
+                                            Text("加载失败，点击重试")
+                                                .font(.caption2)
+                                        }
+                                        .foregroundStyle(.white)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        case .empty:
+                            ProgressView().frame(maxWidth: .infinity, minHeight: 400)
+                        }
+                    }
+                    .tag(index)
+                } else {
+                    Color.gray.frame(height: 120).tag(index)
+                }
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .background(Color.black)
     }
 
     private func load() async {
@@ -246,9 +385,41 @@ struct MediaMangaView: View {
 
     private func goChapter(_ index: Int) {
         guard index >= 0 && index < chapters.count, index != currentIndex else { return }
+        stopAutoScroll()
+        // B9 漫画：切章横向应回到章首；stopAutoScroll 亦已复位 scrollIndex，此处显式声明
+        scrollIndex = 0
         Task {
             await loadImages(for: chapters[index], at: index)
         }
+    }
+
+    /// B9：开始自动滚动。先停旧任务，再逐张定时下滚，滚到章末自动停。
+    private func startAutoScroll() {
+        // B9 漫画：仅竖向（自动滚动）模式可启用
+        guard pageMode == 0 else { return }
+        stopAutoScroll()
+        autoScroll = true
+        autoScrollTask = Task { @MainActor in
+            while !Task.isCancelled && autoScroll {
+                try? await Task.sleep(nanoseconds: UInt64(autoScrollInterval * 1_000_000_000))
+                guard !Task.isCancelled, autoScroll else { break }
+                if scrollIndex < imageURLs.count - 1 {
+                    scrollIndex += 1
+                    withAnimation { scrollProxy?.scrollTo(scrollIndex, anchor: .top) }
+                } else {
+                    stopAutoScroll()
+                    return
+                }
+            }
+        }
+    }
+
+    /// B9：停止自动滚动并复位滚动下标。
+    private func stopAutoScroll() {
+        autoScroll = false
+        autoScrollTask?.cancel()
+        autoScrollTask = nil
+        scrollIndex = 0
     }
 
     /// 解析章节图片地址并加载：优先缓存，网络书缓存缺失时拉取章节内容（图片地址文本）兜底
@@ -382,42 +553,11 @@ private struct MangaTOCView: View {
     }
 }
 
-/// 视频（等价 Android VideoPlayerActivity，书源接线：播放首章）
+/// 视频（等价 Android VideoPlayerActivity；B15 后选集/简介交由 VideoBookPlayerView 处理）
 struct MediaVideoView: View {
-    @EnvironmentObject private var container: AppContainer
     let book: Book
-    @State private var url: String?
-    @State private var loaded = false
 
     var body: some View {
-        Group {
-            if let url, let videoURL = URL(string: url) {
-                VideoPlayer(player: AVPlayer(url: videoURL))
-                    .ignoresSafeArea()
-            } else {
-                VStack(spacing: 12) {
-                    if loaded {
-                        Image(systemName: "video.slash").font(.largeTitle).foregroundStyle(.secondary)
-                        Text("暂无视频地址").foregroundStyle(.secondary)
-                    } else {
-                        ProgressView("加载中…")
-                    }
-                }
-            }
-        }
-        .navigationTitle(book.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
-    }
-
-    private func load() async {
-        guard !loaded else { return }
-        loaded = true
-        var chapters = (try? container.books.chapters(bookUrl: book.bookUrl)) ?? []
-        if chapters.isEmpty, let source = try? container.sources.getSource(book.origin) {
-            chapters = (try? await WebBook.getChapterListAwait(
-                bookSource: source, book: book, context: container.webBookContext())) ?? []
-        }
-        url = chapters.first?.url
+        VideoBookPlayerView(book: book)
     }
 }

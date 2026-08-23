@@ -21,6 +21,11 @@ targets:
     platform: iOS
     sources:
       - path: App
+    entitlements:
+      path: App/Legado.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.io.legado.app
     info:
       path: App/Info.plist
       properties:
@@ -46,12 +51,17 @@ targets:
               - org.idpf.epub-container
         NSCameraUsageDescription: 用于扫描书源二维码进行导入
         NSLocalNetworkUsageDescription: 用于局域网 Web 服务（浏览器访问书架与书源编辑）
+        NSPhotoLibraryAddUsageDescription: 用于把内置浏览器中的图片保存到相册
+        UIBackgroundModes:
+          - audio
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
     dependencies:
       - package: LegadoCore
         product: LegadoCore
       - target: LegadoWidget
+        embed: true
+      - target: LegadoShare
         embed: true
     settings:
       base:
@@ -66,6 +76,14 @@ targets:
     platform: iOS
     sources:
       - path: Widget
+    dependencies:
+      - package: LegadoCore
+        product: LegadoCore
+    entitlements:
+      path: Widget/LegadoWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.io.legado.app
     info:
       path: Widget/Info.plist
       properties:
@@ -75,6 +93,31 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.legado.app.widget
+        TARGETED_DEVICE_FAMILY: "1,2"
+
+  LegadoShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Share
+    entitlements:
+      path: Share/LegadoShare.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.io.legado.app
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: 导入到阅读
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).ShareViewController"
+          NSExtensionActivationRule:
+            NSExtensionActivationSupportsText: true
+            NSExtensionActivationSupportsWebURLWithMaxCount: 1
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.legado.app.share
         TARGETED_DEVICE_FAMILY: "1,2"
 
   LegadoCoreTests:
@@ -113,6 +156,7 @@ schemes:
       targets:
         Legado: all
         LegadoWidget: all
+        LegadoShare: all
         LegadoUITests: [test]
     test:
       gatherCoverageData: true

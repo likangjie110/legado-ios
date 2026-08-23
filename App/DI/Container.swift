@@ -25,23 +25,37 @@ final class AppContainer: ObservableObject {
     // TTS
     let tts: TtsViewModel
 
+    /// 本地密码锁（P2）
+    let localPassword: LocalPassword
+
+    /// 登录 Cookie 读取盒（AppContainer 为 @MainActor，网络线程经此非隔离读取 cookies 表）
+    private let cookieBox: CookieProviderBox
+    /// WebDAV 自动备份执行器（启动即检查，默认关闭）
+    private var autoBackup: WebDavAutoBackup?
+    /// 书架自动刷新执行器（默认关闭）
+    private var shelfAutoRefresh: ShelfAutoRefresher?
+    /// 规则订阅自动更新执行器（默认关闭）
+    private var ruleSubAutoRefresh: RuleSubAutoRefresher?
+
     private init() {
         do {
-            let dir = try FileManager.default.url(
-                for: .applicationSupportDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: true
-            )
-            let dbURL = dir.appendingPathComponent("legado.db")
+            // 迁移旧库到 App Group 共享容器（Widget 共用；无容器环境回退 Application Support）
+            AppGroup.migrateLegacyDatabase()
+            let dbURL = AppGroup.sharedDatabaseURL()
+            let contentDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             // UI 测试确定性：-uitest-reset 启动参数清空数据库与章节缓存（每次全新状态）
             if ProcessInfo.processInfo.arguments.contains("-uitest-reset") {
-                try? FileManager.default.removeItem(at: dbURL)
-                try? FileManager.default.removeItem(at: dir.appendingPathComponent("legado"))
+                for suffix in ["", "-wal", "-shm"] {
+                    try? FileManager.default.removeItem(at: URL(fileURLWithPath: dbURL.path + suffix))
+                }
+                try? FileManager.default.removeItem(at: contentDir.appendingPathComponent("legado"))
                 UserDefaults.standard.removeObject(forKey: "hasSeenWelcome")
+                UserDefaults.standard.removeObject(forKey: "hasAgreedPrivacy")
                 UserDefaults.standard.removeObject(forKey: "search_concurrency")
                 UserDefaults.standard.removeObject(forKey: "reader_font_size")
                 UserDefaults.standard.removeObject(forKey: "reader_line_height")
+                UserDefaults.standard.removeObject(forKey: "app_language")
+                UserDefaults.standard.removeObject(forKey: "AppleLanguages")
             }
             database = try AppDatabase.open(at: dbURL.path)
         } catch {
@@ -58,8 +72,12 @@ final class AppContainer: ObservableObject {
         cache = CacheRepository(db: queue)
         system = SystemRepository(db: queue)
         httpClient = HttpClient()
+        httpClient.userAgentProvider = { UserDefaults.standard.string(forKey: "http_user_agent") }
+        HttpClient.setCustomHosts(CustomHosts(UserDefaults.standard.string(forKey: "custom_hosts") ?? ""))
         contentStore = ChapterContentStore()
         tts = TtsViewModel()
+        localPassword = LocalPassword()
+        cookieBox = CookieProviderBox(repo: cache)
         // 首次启动安装默认书源（搜索可用）与默认 TXT 目录规则（本地/远程导入可用）
         try? DefaultData.installDefaultSources(into: sources)
         try? DefaultData.installDefaultTxtTocRules(into: system)
@@ -87,6 +105,22 @@ final class AppContainer: ObservableObject {
         if ProcessInfo.processInfo.arguments.contains("-uitest-seed-badbook") {
             try? seedBadBookUITestData()
         }
+        // UI 测试确定性：-uitest-seed-source-group 预置带分组的书源（书源分组管理 UI 测试）
+        if ProcessInfo.processInfo.arguments.contains("-uitest-seed-source-group") {
+            try? seedSourceGroupUITestData()
+        }
+        // WebDAV 自动备份（配置默认关闭；启动后每分钟检查）
+        let backup = WebDavAutoBackup(container: self)
+        backup.start()
+        autoBackup = backup
+        // 书架自动刷新（配置默认关闭；启动后每分钟检查到期网络书）
+        let shelfRefresh = ShelfAutoRefresher(container: self)
+        shelfRefresh.start()
+        shelfAutoRefresh = shelfRefresh
+        // 规则订阅自动更新（配置默认关闭；启动后每分钟检查到期规则订阅）
+        let ruleSubRefresh = RuleSubAutoRefresher(container: self)
+        ruleSubRefresh.start()
+        ruleSubAutoRefresh = ruleSubRefresh
     }
 
     /// 预置"书源不存在"的书：打开阅读器应进入失败态（未找到书源），无网络依赖
@@ -100,6 +134,21 @@ final class AppContainer: ObservableObject {
         book.type = 0
         book.tocUrl = book.bookUrl
         try books.saveBook(book)
+    }
+
+    /// 预置带分组的书源（书源分组管理 UI 测试，零网络）
+    private func seedSourceGroupUITestData() throws {
+        let seed: [(String, String, String?)] = [
+            ("https://g1.example.com", "组A源1", "小说"),
+            ("https://g2.example.com", "组A源2", "小说"),
+            ("https://g3.example.com", "组B源", "漫画"),
+            ("https://g4.example.com", "无组源", nil),
+        ]
+        for (url, name, group) in seed {
+            var s = BookSource(bookSourceUrl: url, bookSourceName: name, bookSourceGroup: group)
+            s.searchUrl = "https://g.example.com/search"
+            try sources.saveSource(s)
+        }
     }
 
     /// 预置媒体书测试数据（音频/漫画/视频各一本，章节直接入库）
@@ -200,6 +249,7 @@ final class AppContainer: ObservableObject {
         var bookmark = Bookmark()
         bookmark.time = Int64(Date().timeIntervalSince1970 * 1000)
         bookmark.bookName = "UI测试书"
+        bookmark.bookUrl = "loc://uitest/reader"
         bookmark.chapterName = "第一章 测试"
         bookmark.chapterIndex = 0
         bookmark.content = "这是书签摘录内容"
@@ -280,10 +330,13 @@ final class AppContainer: ObservableObject {
         try books.saveChapters(chapters)
     }
 
-    /// WebBook 调用上下文（注入 webJs 执行器，webView/webJs 选项书源可用）
+    /// WebBook 调用上下文（注入 webJs 执行器与登录 Cookie 提供者，webView/webJs 选项书源可用）
     func webBookContext() -> WebBook.Context {
         var context = WebBook.Context(client: httpClient)
         context.webJsExecutor = WKWebViewJsExecutor()
+        context.cookieProvider = { [cookieBox] url in
+            cookieBox.cookie(for: url)
+        }
         return context
     }
 
@@ -292,6 +345,63 @@ final class AppContainer: ObservableObject {
         try? books.deleteBook(bookUrl)
         try? bookmarks.deleteBookmarks(bookUrl: bookUrl)
         try? contentStore.deleteBook(bookUrl: bookUrl)
+    }
+
+    /// B11 规则订阅应用（手动/自动更新共用）：抓取 URL → 按 type 解析 → 保存对应仓库。
+    /// 只改规则内容，不写 ruleSubs 订阅记录记录本身。
+    func applyRuleSub(url: String, type: Int64) async -> (applied: Int, error: String?) {
+        do {
+            let text = try await BookSourceImporter.fetchText(url: url, client: httpClient)
+            var applied = 0
+            switch type {
+            case 0: // 书源
+                for s in BookSourceImporter.parse(text) {
+                    try? sources.saveSource(s)
+                    applied += 1
+                }
+            case 1: // RSS 源
+                for s in RssSourceImporter.parse(text) {
+                    try? rss.saveSource(s)
+                    applied += 1
+                }
+            case 2: // 正文替换
+                for r in (try? JSONDecoder().decode([ReplaceRule].self, from: Data(text.utf8))) ?? [] {
+                    try? search.saveReplaceRule(r)
+                    applied += 1
+                }
+            default: // TXT 目录规则
+                for r in (try? JSONDecoder().decode([TxtTocRule].self, from: Data(text.utf8))) ?? [] {
+                    try? system.saveTxtTocRule(r)
+                    applied += 1
+                }
+            }
+            return (applied, nil)
+        } catch {
+            return (0, error.localizedDescription)
+        }
+    }
+
+    /// 通用导入（深链 / 剪贴板口令 / Web 端入口）：按内容自动识别类型并写入对应仓库。
+    @discardableResult
+    func importContent(_ text: String) -> (kind: ImportKind, count: Int, error: String?) {
+        ImportService(sources: sources, rss: rss, search: search, system: system).importText(text)
+    }
+
+    /// B5-3：消费 Share 扩展经 App Group 共享文件投递的内容（若有则导入并删除文件）。
+    /// 返回导入结果提示（无文件返回 nil）。
+    @discardableResult
+    func importShareFile() -> String? {
+        guard let dir = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: "group.io.legado.app") else { return nil }
+        let url = dir.appendingPathComponent("legado-share-import.txt")
+        guard let data = try? Data(contentsOf: url),
+              let text = String(data: data, encoding: .utf8),
+              !text.isEmpty else { return nil }
+        try? FileManager.default.removeItem(at: url)
+        let result = importContent(text)
+        return result.error == nil
+            ? "已导入 \(result.count) 个\(result.kind.displayName)"
+            : "导入失败：\(result.error ?? "")"
     }
 
     /// 导入本地文件为书籍（文件关联 / onOpenURL 用），成功返回书名
@@ -321,11 +431,14 @@ final class TtsViewModel: ObservableObject {
     @Published private(set) var currentIndex = 0
     @Published var rate: Float = UserDefaults.standard.object(forKey: "tts_rate") as? Float ?? 0.5
     @Published var pitch: Float = UserDefaults.standard.object(forKey: "tts_pitch") as? Float ?? 1.0
+    /// 定时停止剩余秒数（nil 未开启；P1-4）
+    @Published private(set) var timerRemaining: Int?
     /// 朗读队列自然结束回调（用于阅读器自动切章）
     var onFinished: (() -> Void)?
 
     private var controller: TtsController
     private var texts: [String] = []
+    private var timerTask: Task<Void, Never>?
 
     init(engine: (any TtsEngine)? = nil) {
         if let engine {
@@ -395,5 +508,68 @@ final class TtsViewModel: ObservableObject {
         controller.stop()
     }
 
+    /// 当前朗读段数
+    var segmentCount: Int { texts.count }
+
+    /// 下一段（越界无操作）
+    func nextSegment() {
+        controller.jump(to: currentIndex + 1)
+    }
+
+    /// 上一段（越界无操作）
+    func previousSegment() {
+        controller.jump(to: currentIndex - 1)
+    }
+
+    /// 开启定时停止（分钟），超时自动停止；0 取消（P1-4）
+    func startTimer(minutes: Int) {
+        controller.startTimer(minutes * 60)
+        updateRemaining()
+        startTicking()
+    }
+
+    func cancelTimer() {
+        controller.cancelTimer()
+        timerRemaining = nil
+        timerTask?.cancel()
+        timerTask = nil
+    }
+
+    /// 每秒检查定时并刷新剩余时间
+    private func startTicking() {
+        timerTask?.cancel()
+        timerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self else { return }
+                self.controller.tick()
+                self.updateRemaining()
+            }
+        }
+    }
+
+    private func updateRemaining() {
+        guard let deadline = controller.timerDeadline else {
+            timerRemaining = nil
+            return
+        }
+        let remain = Int(deadline.timeIntervalSince(Date()))
+        timerRemaining = max(remain, 0)
+    }
+
     var isActive: Bool { controller.isActive }
+}
+
+/// 非隔离的登录 Cookie 读取盒：网络线程从 cookies 表按书源 URL 读取 Cookie。
+/// （GRDB DatabaseQueue 线程安全；避免 @MainActor AppContainer 被跨线程访问）
+final class CookieProviderBox {
+    private let repo: CacheRepository
+
+    init(repo: CacheRepository) {
+        self.repo = repo
+    }
+
+    func cookie(for url: String) -> String? {
+        try? repo.getCookie(url: url)
+    }
 }

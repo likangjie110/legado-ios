@@ -155,10 +155,13 @@ final class FakeAudioPlayer: AudioPlayer {
     var onFinished: (() -> Void)?
     var playedURLs: [String] = []
     var isPlaying = false
+    private(set) var stopCount = 0
+    private(set) var rates: [Float] = []
     func play(url: URL) { playedURLs.append(url.absoluteString); isPlaying = true }
     func pause() { isPlaying = false }
     func resume() { isPlaying = true }
-    func stop() { isPlaying = false }
+    func stop() { stopCount += 1; isPlaying = false }
+    func setRate(_ rate: Float) { rates.append(rate) }
 }
 
 struct AudioPlaylistControllerTests {
@@ -184,6 +187,179 @@ struct AudioPlaylistControllerTests {
         #expect(controller.currentIndex == 0)
         controller.previous() // 循环
         #expect(controller.currentIndex == 2)
+    }
+
+    // MARK: - 定时停止（B15，注入时钟）
+
+    @Test func timerStopsAfterDeadline() {
+        var now = Date(timeIntervalSince1970: 1_000_000)
+        let player = FakeAudioPlayer()
+        let controller = AudioPlaylistController(player: player, clock: { now })
+        controller.setItems(["https://x/1.mp3", "https://x/2.mp3"])
+        controller.play()
+        #expect(controller.isPlaying)
+
+        controller.startTimer(10)
+        let baseline = player.stopCount
+        #expect(controller.timerDeadline != nil)
+
+        // 未到点：保持播放
+        now = now.addingTimeInterval(5)
+        controller.tick()
+        #expect(controller.isPlaying)
+        #expect(player.stopCount == baseline)
+        #expect(controller.timerDeadline != nil)
+
+        // 到点：自动停止并清除定时
+        now = now.addingTimeInterval(6)
+        controller.tick()
+        #expect(!controller.isPlaying)
+        #expect(player.stopCount == baseline + 1)
+        #expect(controller.timerDeadline == nil)
+    }
+
+    @Test func cancelTimerClearsDeadline() {
+        var now = Date(timeIntervalSince1970: 1_000_000)
+        let player = FakeAudioPlayer()
+        let controller = AudioPlaylistController(player: player, clock: { now })
+        controller.setItems(["https://x/1.mp3", "https://x/2.mp3"])
+        controller.play()
+
+        controller.startTimer(60)
+        controller.cancelTimer()
+        #expect(controller.timerDeadline == nil)
+        now = now.addingTimeInterval(120)
+        controller.tick() // 无定时不应有任何副作用
+        #expect(controller.isPlaying)
+    }
+
+    @Test func zeroOrNegativeTimerDisables() {
+        var now = Date(timeIntervalSince1970: 1_000_000)
+        let player = FakeAudioPlayer()
+        let controller = AudioPlaylistController(player: player, clock: { now })
+        controller.setItems(["https://x/1.mp3", "https://x/2.mp3"])
+        controller.play()
+
+        controller.startTimer(0)
+        #expect(controller.timerDeadline == nil)
+        controller.startTimer(-5)
+        #expect(controller.timerDeadline == nil)
+        now = now.addingTimeInterval(100)
+        controller.tick()
+        #expect(controller.isPlaying)
+    }
+
+    @Test func playPauseAndNextKeepTimer() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let player = FakeAudioPlayer()
+        let controller = AudioPlaylistController(player: player, clock: { now })
+        controller.setItems(["https://x/1.mp3", "https://x/2.mp3"])
+        controller.play()
+
+        controller.startTimer(60)
+        let deadline = controller.timerDeadline
+
+        controller.playPause()
+        controller.next()
+        #expect(controller.timerDeadline != nil)
+        #expect(controller.timerDeadline == deadline)
+    }
+
+    // MARK: - 倍速（B15）
+
+    @Test func setRateForwardsToPlayer() {
+        let player = FakeAudioPlayer()
+        let controller = AudioPlaylistController(player: player)
+        controller.setRate(1.5)
+        #expect(player.rates.last == 1.5)  // 转发到底层播放器
+        #expect(controller.rate == 1.5)
+    }
+
+    @Test func setRateClampsOutOfRange() {
+        let player = FakeAudioPlayer()
+        let controller = AudioPlaylistController(player: player)
+        controller.setRate(0.1)  // 低于下限 → 0.25
+        #expect(player.rates.last == 0.25)
+        #expect(controller.rate == 0.25)
+        controller.setRate(3.0)  // 高于上限 → 2.0
+        #expect(player.rates.last == 2.0)
+        #expect(controller.rate == 2.0)
+    }
+
+    @Test func setRateUpdatesControllerState() {
+        let player = FakeAudioPlayer()
+        let controller = AudioPlaylistController(player: player)
+        #expect(controller.rate == 1.0)  // 默认 1.0
+        controller.setRate(2.0)
+        #expect(controller.rate == 2.0)
+        controller.setRate(1.0)
+        #expect(controller.rate == 1.0)
+    }
+
+    // MARK: - 播放模式（B15：顺序 / 单曲循环 / 随机）
+
+    @Test func singleModeAutoPlayReplaysCurrent() {
+        let player = FakeAudioPlayer()
+        let controller = AudioPlaylistController(player: player)
+        controller.setItems(["https://x/1.mp3", "https://x/2.mp3"])
+        controller.setPlayMode(.single)
+        controller.play()
+        #expect(player.playedURLs.last == "https://x/1.mp3")
+        let count = player.playedURLs.count
+        player.onFinished?() // 自动播完：应重播当前，不前进
+        #expect(player.playedURLs.count == count + 1)
+        #expect(player.playedURLs.last == "https://x/1.mp3")
+        #expect(controller.currentIndex == 0)
+    }
+
+    @Test func singleModeManualNextStillAdvances() {
+        let player = FakeAudioPlayer()
+        let controller = AudioPlaylistController(player: player)
+        controller.setItems(["https://x/1.mp3", "https://x/2.mp3"])
+        controller.setPlayMode(.single)
+        controller.play()
+        controller.next() // 手动下一曲仍前进
+        #expect(controller.currentIndex == 1)
+        #expect(player.playedURLs.last == "https://x/2.mp3")
+    }
+
+    @Test func shufflePicksDifferentLegalIndex() {
+        let player = FakeAudioPlayer()
+        let controller = AudioPlaylistController(player: player)
+        controller.setItems(["https://x/1.mp3", "https://x/2.mp3", "https://x/3.mp3", "https://x/4.mp3"])
+        controller.setPlayMode(.shuffle)
+        controller.play()
+        var prev = controller.currentIndex
+        for _ in 0..<30 {
+            player.onFinished?()
+            let idx = controller.currentIndex
+            #expect(idx >= 0 && idx < controller.items.count) // 合法
+            #expect(idx != prev) // 与上一首不同
+            prev = idx
+        }
+    }
+
+    @Test func shuffleSingleItemStaysCurrent() {
+        let player = FakeAudioPlayer()
+        let controller = AudioPlaylistController(player: player)
+        controller.setItems(["https://x/solo.mp3"])
+        controller.setPlayMode(.shuffle)
+        controller.play()
+        player.onFinished?()
+        #expect(controller.currentIndex == 0)
+        #expect(player.playedURLs.last == "https://x/solo.mp3")
+    }
+
+    @Test func orderModeAdvancesSequentially() {
+        let player = FakeAudioPlayer()
+        let controller = AudioPlaylistController(player: player)
+        controller.setItems(["https://x/1.mp3", "https://x/2.mp3", "https://x/3.mp3"])
+        #expect(controller.playMode == .order) // 默认顺序
+        controller.play()
+        let start = controller.currentIndex
+        player.onFinished?()
+        #expect(controller.currentIndex == (start + 1) % controller.items.count)
+        #expect(player.playedURLs.last == "https://x/2.mp3")
     }
 }
 

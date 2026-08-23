@@ -1,6 +1,14 @@
 import SwiftUI
 
 /// “我的”：书源管理 / RSS / 数据管理 / Web 服务 / 备份 / TTS / WebDAV / 媒体
+///
+/// S4 i18n 迁移模式（本文件为首批示范）：
+/// - key = 中文原文：`Text("书源管理")` / `Label("书源管理", ...)` 的 key 即中文原文，
+///   SwiftUI 的 `Text`/`Label`/`Section`/`navigationTitle` 默认走本地化（`LocalizedStringKey`）。
+/// - zh-Hans.lproj/Localizable.strings：value = 中文原文（zh 下 UI 不变，XCUITest 中文 label 仍命中）。
+/// - en.lproj/Localizable.strings：value = English。
+/// - key 未命中时回退 key 本身（中文原文），未迁移文件不受影响。
+/// 其余视图（MyDataViews/ToolViews/Phase3Views/...）按此模式在 S4-2..N 逐文件迁移。
 struct SettingsView: View {
     var body: some View {
         NavigationStack {
@@ -94,6 +102,11 @@ struct SettingsView: View {
                         ConfigSettingsView()
                     } label: {
                         Label("配置中心", systemImage: "gearshape.2")
+                    }
+                    NavigationLink {
+                        LocalPasswordView()
+                    } label: {
+                        Label("本地密码", systemImage: "lock")
                     }
                     NavigationLink {
                         FileManageView()

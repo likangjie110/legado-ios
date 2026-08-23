@@ -10,6 +10,28 @@ public enum RssFetcher {
         return parse(text, origin: url)
     }
 
+    /// 抓取一页并解析，返回「文章列表 + 下一页 URL（标准 `<link rel="next">` / `<atom:link rel="next">`）」。
+    /// 自定义 `ruleNextPage` 规则解析留作后续（v1 只走标准格式）。
+    public static func fetchPage(url: String, client: HttpClient) async throws -> ([RssArticle], String?) {
+        let text = try await BookSourceImporter.fetchText(url: url, client: client)
+        let next = nextPageLink(from: text)
+        return (parse(text, origin: url), next)
+    }
+
+    /// 提取标准 feed 的下一页链接：`<atom:link rel="next" href>` 或 `<link rel="next" href>`（属性顺序不限）。
+    public static func nextPageLink(from xml: String) -> String? {
+        let patterns = [
+            "<atom:link\\b[^>]*rel=[\"']next[\"'][^>]*href=[\"']([^\"']+)[\"']",
+            "<link\\b[^>]*rel=[\"']next[\"'][^>]*href=[\"']([^\"']+)[\"']",
+            "<atom:link\\b[^>]*href=[\"']([^\"']+)[\"'][^>]*rel=[\"']next[\"']",
+            "<link\\b[^>]*href=[\"']([^\"']+)[\"'][^>]*rel=[\"']next[\"']",
+        ]
+        for pattern in patterns {
+            if let m = firstMatch(pattern, in: xml) { return decodeEntities(m) }
+        }
+        return nil
+    }
+
     /// 解析 RSS 2.0 / Atom 文本 → [RssArticle]
     public static func parse(_ xml: String, origin: String) -> [RssArticle] {
         let itemBlocks = extractBlocks(xml, tag: "item") + extractBlocks(xml, tag: "entry")
@@ -34,6 +56,17 @@ public enum RssFetcher {
     }
 
     // MARK: - 私有
+
+    /// 返回首个正则匹配的捕获组 1（无匹配返回 nil）
+    private static func firstMatch(_ pattern: String, in text: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        let ns = text as NSString
+        if let m = regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)),
+           m.numberOfRanges > 1 {
+            return ns.substring(with: m.range(at: 1))
+        }
+        return nil
+    }
 
     /// 提取指定标签的块（不含自闭合）
     private static func extractBlocks(_ xml: String, tag: String) -> [String] {

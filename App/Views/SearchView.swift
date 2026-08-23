@@ -1,12 +1,15 @@
 import SwiftUI
 import LegadoCore
 
-/// 书源搜索页（P2 接线）：搜索 → 结果列表 → 详情/加入书架/打开
+/// 书源搜索页（P2 接线）：搜索 → 聚合结果列表 → 详情/加入书架/打开
 /// P0-A：异步递增加载——每源完成立即追加结果，慢源不阻塞展示
+/// P3：同名同作者聚合 + 命中源数徽标（对齐 Android SearchModel.mergeItems）
 struct SearchView: View {
     @EnvironmentObject private var container: AppContainer
+    @EnvironmentObject private var router: AppRouter
     @State private var keyword = ""
     @State private var results: [SearchBook] = []
+    @State private var aggregated: [AggregatedSearchBook] = []
     @State private var keywords: [SearchKeyword] = []
     @State private var searching = false
     @State private var errorMessage: String?
@@ -20,6 +23,12 @@ struct SearchView: View {
     @State private var failedSourceNames: [String] = []
     @State private var searchSources: [BookSource] = []
     @AppStorage("search_concurrency") private var searchConcurrency = 6
+    @AppStorage("search_precision") private var precisionSearch = false
+    // B12：搜索范围（0 全部 / 1 按分组 / 2 按单源）
+    @AppStorage("search_scope") private var searchScope = 0
+    @AppStorage("search_scope_value") private var searchScopeValue = ""
+    /// 当前书架 URL 集合（响应式流维护，用于结果行/详情页的加入状态）
+    @State private var shelfUrls: Set<String> = []
 
     var body: some View {
         NavigationStack {
@@ -29,7 +38,7 @@ struct SearchView: View {
                         VStack(spacing: 8) {
                             ProgressView(value: Double(completedSources),
                                          total: Double(max(totalSources, 1)))
-                            Text("已完成 \(completedSources)/\(totalSources) 个书源 · 已找到 \(results.count) 本")
+                            Text("已完成 \(completedSources)/\(totalSources) 个书源 · \(aggregated.count) 部（\(results.count) 条）")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Button("取消搜索") { cancelSearch() }
@@ -79,17 +88,20 @@ struct SearchView: View {
                         }
                     }
                 }
-                Section("搜索结果（\(results.count)）") {
+                Section {
                     // P1-C：按类型分流——漫画（type==2）走网格封面流，文字书保持列表
-                    let comics = results.filter { $0.type == 2 }
-                    let textBooks = results.filter { $0.type != 2 }
+                    let comics = aggregated.filter { $0.type == 2 }
+                    let textBooks = aggregated.filter { $0.type != 2 }
                     if !textBooks.isEmpty {
-                        ForEach(textBooks, id: \.bookUrl) { item in
+                        ForEach(textBooks) { item in
                             NavigationLink {
-                                BookDetailView(item: item)
+                                BookDetailView(item: item.primary, alternateSources: item.sources)
                             } label: {
-                                SearchResultRow(item: item) {
-                                    addToShelf(item)
+                                SearchResultRow(
+                                    item: item,
+                                    isAdded: shelfUrls.contains(item.primary.bookUrl)
+                                ) {
+                                    toggleShelf(item.primary)
                                 }
                             }
                         }
@@ -98,9 +110,9 @@ struct SearchView: View {
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12),
                                             GridItem(.flexible(), spacing: 12),
                                             GridItem(.flexible())], spacing: 12) {
-                            ForEach(comics, id: \.bookUrl) { item in
+                            ForEach(comics) { item in
                                 NavigationLink {
-                                    BookDetailView(item: item)
+                                    BookDetailView(item: item.primary, alternateSources: item.sources)
                                 } label: {
                                     ComicGridCell(item: item)
                                 }
@@ -109,6 +121,8 @@ struct SearchView: View {
                         }
                         .padding(.vertical, 4)
                     }
+                } header: {
+                    Text("搜索结果（\(aggregated.count) 部）")
                 }
                 if let noticeMessage {
                     Section {
@@ -136,7 +150,7 @@ struct SearchView: View {
             .overlay {
                 // 搜索中进度在 Section 展示；无结果占位仅出现在非搜索、无错误时
                 if !searching && results.isEmpty && !keyword.isEmpty && errorMessage == nil {
-                    PlaceholderView(title: "无结果", systemImage: "magnifyingglass", message: "换个关键词试试")
+                    PlaceholderView(title: String(localized: "无结果"), systemImage: "magnifyingglass", message: String(localized: "换个关键词试试"))
                 }
             }
             .navigationTitle("搜索")
@@ -144,12 +158,20 @@ struct SearchView: View {
             .onSubmit(of: .search) { search() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        FullTextSearchView()
+                    Menu {
+                        Toggle("精准搜索", isOn: $precisionSearch)
+                        NavigationLink {
+                            FullTextSearchView()
+                        } label: {
+                            Label("全文搜索", systemImage: "doc.text.magnifyingglass")
+                        }
                     } label: {
-                        Image(systemName: "doc.text.magnifyingglass")
+                        Image(systemName: "ellipsis.circle")
                     }
-                    .accessibilityLabel("全文搜索")
+                    .accessibilityLabel("搜索选项")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    scopeMenu
                 }
             }
             .navigationDestination(for: Book.self) { book in
@@ -160,7 +182,81 @@ struct SearchView: View {
                     keywords = list
                 }
             }
+            .task {
+                for await books in container.books.flowBooks() {
+                    shelfUrls = Set(books.map(\.bookUrl))
+                }
+            }
+            .onAppear { consumePendingSearch() }
+            .onChange(of: router.pendingSearchText) { _ in consumePendingSearch() }
         }
+    }
+
+    private func reaggregate() {
+        let key = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        aggregated = SearchResultAggregator.aggregate(results, keyword: key, precision: precisionSearch)
+    }
+
+    /// B5-4：消费 `AppRouter.pendingSearchText`（深链 `legado://search?q=`）——预填关键词并触发搜索，一次性
+    private func consumePendingSearch() {
+        guard let text = router.pendingSearchText, !text.isEmpty else { return }
+        router.pendingSearchText = nil
+        keyword = text
+        search()
+    }
+
+    // MARK: - 搜索范围（B12）
+
+    private var enabledSourceList: [BookSource] {
+        (try? container.sources.allEnabledSources()) ?? []
+    }
+
+    private var distinctSourceGroups: [String] {
+        enabledSourceList.compactMap { $0.bookSourceGroup }
+            .filter { !$0.isEmpty }
+            .reduce(into: []) { r, g in if !r.contains(g) { r.append(g) } }
+            .sorted()
+    }
+
+    private var searchScopeLabel: String {
+        switch searchScope {
+        case 1: return String(localized: "分组·\(searchScopeValue)")
+        case 2: return String(localized: "书源·\(searchScopeValue)")
+        default: return String(localized: "全部")
+        }
+    }
+
+    private func applyScope(_ sources: [BookSource]) -> [BookSource] {
+        switch searchScope {
+        case 1: return sources.filter { ($0.bookSourceGroup ?? "") == searchScopeValue }
+        case 2: return sources.filter { $0.bookSourceUrl == searchScopeValue }
+        default: return sources
+        }
+    }
+
+    private var scopeMenu: some View {
+        Menu {
+            Button { searchScope = 0; searchScopeValue = "" } label: {
+                Label("全部书源", systemImage: searchScope == 0 ? "checkmark" : "")
+            }
+            Menu("按分组") {
+                ForEach(distinctSourceGroups, id: \.self) { g in
+                    Button { searchScope = 1; searchScopeValue = g } label: {
+                        Label(g, systemImage: searchScope == 1 && searchScopeValue == g ? "checkmark" : "")
+                    }
+                }
+            }
+            Menu("按书源") {
+                ForEach(enabledSourceList, id: \.bookSourceUrl) { s in
+                    Button { searchScope = 2; searchScopeValue = s.bookSourceUrl } label: {
+                        Label(s.bookSourceName, systemImage: searchScope == 2 && searchScopeValue == s.bookSourceUrl ? "checkmark" : "")
+                    }
+                }
+            }
+        } label: {
+            Label(searchScopeLabel, systemImage: "scope")
+        }
+        .accessibilityLabel("搜索范围")
     }
 
     private func search() {
@@ -173,13 +269,20 @@ struct SearchView: View {
         errorMessage = nil
         noticeMessage = nil
         results = []
+        aggregated = []
         completedSources = 0
         totalSources = 0
         failedSourceNames = []
 
         let enabled = (try? container.sources.allEnabledSources()) ?? []
         guard !enabled.isEmpty else {
-            errorMessage = "没有可用书源（请先导入书源）"
+            errorMessage = String(localized: "没有可用书源（请先导入书源）")
+            searching = false
+            return
+        }
+        let scoped = applyScope(enabled)
+        guard !scoped.isEmpty else {
+            errorMessage = String(localized: "\(searchScopeLabel)范围内没有可用书源")
             searching = false
             return
         }
@@ -188,22 +291,29 @@ struct SearchView: View {
         try? container.search.saveKeyword(SearchKeyword(word: key, usage: 1, lastUseTime: now))
 
         // P0-A：异步递增——每源完成即追加结果，慢源不阻塞展示
-        totalSources = enabled.count
-        searchSources = enabled
+        totalSources = scoped.count
+        searchSources = scoped
         let concurrency = max(1, min(searchConcurrency, 12))
+        let precision = precisionSearch
         let context = container.webBookContext()
         searchTask = Task {
             var seen = Set<String>()
             var failCount = 0
             let stream = await WebBookSearch.searchStream(
-                sources: enabled, key: key,
+                sources: scoped, key: key,
                 concurrency: concurrency,
                 context: context
             )
             for await r in stream {
                 if Task.isCancelled { break }
+                var batch: [SearchBook] = []
                 for book in r.books where seen.insert(book.bookUrl).inserted {
                     results.append(book)
+                    batch.append(book)
+                }
+                if !batch.isEmpty {
+                    aggregated = SearchResultAggregator.merge(
+                        existing: aggregated, newBooks: batch, keyword: key, precision: precision)
                 }
                 if r.error != nil {
                     failCount += 1
@@ -213,13 +323,13 @@ struct SearchView: View {
             }
             // 收尾（含取消后的状态归位）
             if Task.isCancelled {
-                noticeMessage = "搜索已取消"
+                noticeMessage = String(localized: "搜索已取消")
             } else if results.isEmpty {
                 errorMessage = failCount == 0
-                    ? "无结果"
-                    : "搜索失败：\(failCount)/\(totalSources) 个书源失败"
+                    ? String(localized: "无结果")
+                    : String(localized: "搜索失败：\(failCount)/\(totalSources) 个书源失败")
             } else if failCount > 0 {
-                noticeMessage = "\(failCount)/\(totalSources) 个书源失败，已跳过"
+                noticeMessage = String(localized: "\(failCount)/\(totalSources) 个书源失败，已跳过")
             }
             searching = false
         }
@@ -237,6 +347,7 @@ struct SearchView: View {
         failedSourceNames.removeAll { $0 == name }
         let key = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return }
+        let precision = precisionSearch
         let context = container.webBookContext()
         Task {
             var seen = Set(results.map(\.bookUrl))
@@ -244,8 +355,14 @@ struct SearchView: View {
                 sources: [source], key: key, concurrency: 1, context: context)
             for await r in stream {
                 if Task.isCancelled { break }
+                var batch: [SearchBook] = []
                 for book in r.books where seen.insert(book.bookUrl).inserted {
                     results.append(book)
+                    batch.append(book)
+                }
+                if !batch.isEmpty {
+                    aggregated = SearchResultAggregator.merge(
+                        existing: aggregated, newBooks: batch, keyword: key, precision: precision)
                 }
                 if r.error != nil {
                     failedSourceNames.append(r.sourceName)
@@ -254,8 +371,15 @@ struct SearchView: View {
         }
     }
 
-    /// 加入书架
-    private func addToShelf(_ item: SearchBook) {
+    /// 加入/移出书架（搜索结果行按钮，可在已加入状态再次点击移除）
+    private func toggleShelf(_ item: SearchBook) {
+        let url = item.bookUrl
+        if shelfUrls.contains(url) {
+            container.deleteBookCascading(url)
+            shelfUrls.remove(url)
+            Haptics.success()
+            return
+        }
         var book = Book()
         book.bookUrl = item.bookUrl
         book.name = item.name
@@ -270,35 +394,51 @@ struct SearchView: View {
         book.type = item.type
         book.tocUrl = item.tocUrl.isEmpty ? item.bookUrl : item.tocUrl
         try? container.books.saveBook(book)
+        shelfUrls.insert(url)
+        Haptics.success()
     }
 }
 
-/// 搜索结果行
+/// 搜索结果行（聚合：显示源数徽标）
 private struct SearchResultRow: View {
-    let item: SearchBook
-    let onAdd: () -> Void
-    @State private var added = false
+    let item: AggregatedSearchBook
+    let isAdded: Bool
+    let onToggle: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            BookCoverView(name: item.name, coverUrl: item.coverUrl)
+            BookCoverView(name: item.name, coverUrl: item.primary.coverUrl)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(item.name)
                         .font(.headline)
                         .lineLimit(1)
-                    if !item.originName.isEmpty {
-                        Text(item.originName)
+                    if item.originCount > 1 {
+                        Text("\(item.originCount)")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.accentColor))
+                            .accessibilityLabel("\(item.originCount) 个书源")
+                    } else if !item.primary.originName.isEmpty {
+                        Text(item.primary.originName)
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
                 }
-                Text(item.author.isEmpty ? "未知作者" : item.author)
+                Text(item.author.isEmpty ? String(localized: "未知作者") : item.author)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                if let last = item.latestChapterTitle, !last.isEmpty {
+                if item.originCount > 1 {
+                    Text(item.sources.map(\.originName).filter { !$0.isEmpty }.prefix(3).joined(separator: " · ")
+                         + (item.originCount > 3 ? String(localized: " 等") : ""))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                } else if let last = item.primary.latestChapterTitle, !last.isEmpty {
                     Text(last)
                         .font(.caption)
                         .foregroundStyle(.tertiary)
@@ -306,31 +446,39 @@ private struct SearchResultRow: View {
                 }
             }
             Spacer()
-            Button(added ? "已加入" : "加入书架") {
-                added = true
+            Button(isAdded ? String(localized: "已在书架") : String(localized: "加入书架")) {
                 Haptics.success()
-                onAdd()
+                onToggle()
             }
             .buttonStyle(.bordered)
             .font(.caption)
-            .disabled(added)
         }
         .padding(.vertical, 2)
     }
 }
 
-/// 漫画搜索结果网格单元（P1-C）：大封面 + 书名 + 来源
+/// 漫画搜索结果网格单元（P1-C）：大封面 + 书名 + 源数
 private struct ComicGridCell: View {
-    let item: SearchBook
+    let item: AggregatedSearchBook
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            cover
+            ZStack(alignment: .topTrailing) {
+                cover
+                if item.originCount > 1 {
+                    Text("\(item.originCount)")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(4)
+                        .background(Circle().fill(Color.accentColor))
+                        .padding(4)
+                }
+            }
             Text(item.name)
                 .font(.caption)
                 .lineLimit(1)
-            if !item.originName.isEmpty {
-                Text(item.originName)
+            if !item.primary.originName.isEmpty {
+                Text(item.primary.originName)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
@@ -341,7 +489,7 @@ private struct ComicGridCell: View {
 
     @ViewBuilder
     private var cover: some View {
-        if let coverUrl = item.coverUrl, !coverUrl.isEmpty, let url = URL(string: coverUrl) {
+        if let coverUrl = item.primary.coverUrl, !coverUrl.isEmpty, let url = URL(string: coverUrl) {
             CachedRemoteImage(url: url) { phase, _ in
                 switch phase {
                 case .success(let ui):

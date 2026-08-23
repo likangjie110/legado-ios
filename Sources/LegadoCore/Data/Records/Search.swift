@@ -136,7 +136,8 @@ public struct ReplaceRule: Codable, Equatable, FetchableRecord, MutablePersistab
 }
 
 /// 书签（对应 Android `Bookmark` / `bookmarks` 表，主键 time）。
-public struct Bookmark: Codable, Equatable, FetchableRecord, MutablePersistableRecord {
+public struct Bookmark: Codable, Equatable, FetchableRecord, MutablePersistableRecord, Identifiable {
+    public var id: Int64 { time }
     public var time: Int64
     /// 所属书籍 URL（v2 迁移新增列；删除书籍时按此精确级联清理）
     public var bookUrl: String?

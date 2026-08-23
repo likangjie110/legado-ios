@@ -20,6 +20,8 @@ struct BookCoverView: View {
     let coverUrl: String?
     var width: CGFloat = 48
     var height: CGFloat = 64
+    /// 封面占位是否显示书名首字（P2 设置中心可关）
+    @AppStorage("cover_show_name") private var showName = true
 
     var body: some View {
         Group {
@@ -48,11 +50,13 @@ struct BookCoverView: View {
     private var fallback: some View {
         RoundedRectangle(cornerRadius: 4)
             .fill(Color.accentColor.opacity(0.15))
-            .overlay(
-                Text(String(name.prefix(1)))
-                    .font(.headline)
-                    .foregroundStyle(Color.accentColor)
-            )
+            .overlay {
+                if showName {
+                    Text(String(name.prefix(1)))
+                        .font(.headline)
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
     }
 }
 

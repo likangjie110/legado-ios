@@ -133,7 +133,7 @@ struct NetworkImportView: View {
                                 Text(s.bookSourceName)
                                     .lineLimit(1)
                                 Spacer()
-                                Text(existingUrls.contains(s.bookSourceUrl) ? "更新" : "新增")
+                                Text(existingUrls.contains(s.bookSourceUrl) ? String(localized: "更新") : String(localized: "新增"))
                                     .font(.caption2)
                                     .foregroundStyle(existingUrls.contains(s.bookSourceUrl) ? .secondary : Color.accentColor)
                             }
@@ -162,7 +162,7 @@ struct NetworkImportView: View {
     private func importURL(_ url: String) {
         let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
         guard BookSourceImporter.isImportURL(trimmed) else {
-            errorMessage = "请输入 http/https 开头的地址"
+            errorMessage = String(localized: "请输入 http/https 开头的地址")
             return
         }
         errorMessage = nil
@@ -211,7 +211,7 @@ struct NetworkImportView: View {
             }
             await MainActor.run {
                 autoImporting = false
-                errorMessage = "所有地址均失败：\(lastError ?? "未知错误")"
+                errorMessage = String(format: NSLocalizedString("所有地址均失败：%@", comment: ""), lastError ?? String(localized: "未知错误"))
             }
         }
     }
@@ -219,7 +219,7 @@ struct NetworkImportView: View {
     /// 展示解析结果预览（MainActor）
     private func presentPreview(_ parsed: [BookSource]) {
         guard !parsed.isEmpty else {
-            errorMessage = "未解析到有效书源"
+            errorMessage = String(localized: "未解析到有效书源")
             return
         }
         existingUrls = Set((try? container.sources.allSources())?.map(\.bookSourceUrl) ?? [])
@@ -312,11 +312,11 @@ struct QRCodeImportView: View {
         .task(id: photoItem) {
             guard let item = photoItem, !didImport else { return }
             guard let data = try? await item.loadTransferable(type: Data.self) else {
-                errorMessage = "读取图片失败"
+                errorMessage = String(localized: "读取图片失败")
                 return
             }
             guard let payload = Self.decodeQR(from: data) else {
-                errorMessage = "图片中未识别到二维码"
+                errorMessage = String(localized: "图片中未识别到二维码")
                 return
             }
             handleScanned(payload)

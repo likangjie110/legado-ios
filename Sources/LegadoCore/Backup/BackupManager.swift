@@ -28,8 +28,19 @@ public enum BackupManager {
         return try encoder.encode(payload)
     }
 
-    /// 导入备份（按主键 upsert），返回导入的书籍数
+    /// 恢复时可跳过（不导入）的备份类别。
+    public enum RestoreCategory: String, CaseIterable, Hashable {
+        case books, chapters, bookSources, bookGroups
+    }
+
+    /// 导入备份（按主键 upsert），返回导入的书籍数。
     public static func importBackup(data: Data, database: AppDatabase) throws -> Int {
+        try importBackup(data: data, database: database, ignore: [])
+    }
+
+    /// 导入备份（按主键 upsert），返回导入的书籍数。
+    /// - Parameter ignore: 其中出现的类别不导入；默认空集合 = 导入全部（向后兼容）。
+    public static func importBackup(data: Data, database: AppDatabase, ignore: Set<RestoreCategory> = []) throws -> Int {
         struct BackupPayload: Decodable {
             var books: [Book]
             var chapters: [Chapter]
@@ -38,19 +49,27 @@ public enum BackupManager {
         }
         let payload = try JSONDecoder().decode(BackupPayload.self, from: data)
         try database.dbQueue.write { db in
-            for group in payload.bookGroups {
-                try group.grdbUpsert(db)
+            if !ignore.contains(.bookGroups) {
+                for group in payload.bookGroups {
+                    try group.grdbUpsert(db)
+                }
             }
-            for source in payload.bookSources {
-                try source.grdbUpsert(db)
+            if !ignore.contains(.bookSources) {
+                for source in payload.bookSources {
+                    try source.grdbUpsert(db)
+                }
             }
-            for book in payload.books {
-                try book.grdbUpsert(db)
+            if !ignore.contains(.books) {
+                for book in payload.books {
+                    try book.grdbUpsert(db)
+                }
             }
-            for chapter in payload.chapters {
-                try chapter.grdbInsert(db, onConflict: .replace)
+            if !ignore.contains(.chapters) {
+                for chapter in payload.chapters {
+                    try chapter.grdbInsert(db, onConflict: .replace)
+                }
             }
         }
-        return payload.books.count
+        return ignore.contains(.books) ? 0 : payload.books.count
     }
 }

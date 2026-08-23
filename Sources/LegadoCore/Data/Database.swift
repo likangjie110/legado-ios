@@ -10,10 +10,16 @@ public final class AppDatabase: @unchecked Sendable {
     public let dbQueue: DatabaseQueue
 
     /// 打开（或创建）位于指定路径的数据库，并执行迁移。
+    /// 使用 WAL 模式 + busy timeout：主 App 与 Widget 跨进程共享同一库文件。
+    /// 注意：journal_mode 不能在事务内修改，须用 inDatabase（无隐式事务）。
     public static func open(at path: String) throws -> AppDatabase {
         var config = Configuration()
         config.foreignKeysEnabled = true // 等价 Room 默认外键约束
         let dbQueue = try DatabaseQueue(path: path, configuration: config)
+        try dbQueue.inDatabase { db in
+            _ = try Row.fetchOne(db, sql: "PRAGMA journal_mode=WAL")
+            try db.execute(sql: "PRAGMA busy_timeout=5000")
+        }
         return try AppDatabase(dbQueue)
     }
 

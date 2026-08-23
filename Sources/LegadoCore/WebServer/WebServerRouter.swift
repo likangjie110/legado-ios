@@ -52,11 +52,28 @@ public final class WebServerRouter {
     public struct ApiHandlers {
         public var getBookshelf: (() -> [Any])?
         public var getBookSources: (() -> [Any])?
+        public var getBookSource: ((String) -> [String: Any])?
         public var saveBookSource: ((String) -> Bool)?
+        public var saveBookSources: ((String) -> Bool)?
+        public var deleteBookSources: (([String]) -> Bool)?
         public var getReadConfig: (() -> [String: Any])?
+        public var saveReadConfig: ((String) -> Bool)?
         public var saveBookProgress: (([String: String]) -> Bool)?
+        public var saveBook: ((String) -> Bool)?
+        public var deleteBook: ((String) -> Bool)?
         public var getChapterList: ((String) -> [Any])?
         public var getBookContent: (([String: String]) -> String)?
+        public var refreshToc: ((String) -> Bool)?
+        public var addLocalBook: ((String) -> Bool)?
+        public var getRssSources: (() -> [Any])?
+        public var saveRssSources: ((String) -> Bool)?
+        public var deleteRssSources: (([String]) -> Bool)?
+        public var getReplaceRules: (() -> [Any])?
+        public var saveReplaceRule: ((String) -> Bool)?
+        public var deleteReplaceRule: (([String: String]) -> Bool)?
+        public var testReplaceRule: (([String: String]) -> String)?
+        /// 图片代理：/cover 与 /image（按 URL 拉取图片字节）
+        public var imageProxy: ((String) -> Data?)?
 
         public init() {}
     }
@@ -82,19 +99,30 @@ public final class WebServerRouter {
             return WebResponse.json(api.getBookshelf?() ?? [])
         case ("GET", "/getBookSources"):
             return WebResponse.json(api.getBookSources?() ?? [])
+        case ("GET", "/getBookSource"):
+            return WebResponse.json(api.getBookSource?(request.query["url"] ?? "") ?? [:])
         case ("POST", "/saveBookSource"):
             let body = String(data: request.body, encoding: .utf8) ?? ""
             return WebResponse.json(["success": api.saveBookSource?(body) ?? false])
+        case ("POST", "/saveBookSources"):
+            let body = String(data: request.body, encoding: .utf8) ?? ""
+            return WebResponse.json(["success": api.saveBookSources?(body) ?? false])
+        case ("POST", "/deleteBookSources"):
+            let body = String(data: request.body, encoding: .utf8) ?? ""
+            return WebResponse.json(["success": api.deleteBookSources?(Self.jsonStringArray(body)) ?? false])
         case ("GET", "/getReadConfig"):
             return WebResponse.json(api.getReadConfig?() ?? [:])
+        case ("POST", "/saveReadConfig"):
+            let body = String(data: request.body, encoding: .utf8) ?? ""
+            return WebResponse.json(["success": api.saveReadConfig?(body) ?? false])
         case ("POST", "/saveBookProgress"):
             let body = String(data: request.body, encoding: .utf8) ?? ""
-            var dict: [String: String] = [:]
-            if let data = body.data(using: .utf8),
-               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                for (k, v) in obj { dict[k] = "\(v)" }
-            }
-            return WebResponse.json(["success": api.saveBookProgress?(dict) ?? false])
+            return WebResponse.json(["success": api.saveBookProgress?(Self.jsonDict(body)) ?? false])
+        case ("POST", "/saveBook"):
+            let body = String(data: request.body, encoding: .utf8) ?? ""
+            return WebResponse.json(["success": api.saveBook?(body) ?? false])
+        case ("POST", "/deleteBook"):
+            return WebResponse.json(["success": api.deleteBook?(request.query["bookUrl"] ?? "") ?? false])
         case ("GET", "/getChapterList"):
             let bookUrl = request.query["bookUrl"] ?? request.query["url"] ?? ""
             return WebResponse.json(api.getChapterList?(bookUrl) ?? [])
@@ -102,9 +130,57 @@ public final class WebServerRouter {
             let bookUrl = request.query["bookUrl"] ?? ""
             let chapterIndex = request.query["chapterIndex"] ?? "0"
             return WebResponse.text(api.getBookContent?(["bookUrl": bookUrl, "chapterIndex": chapterIndex]) ?? "")
+        case ("GET", "/refreshToc"):
+            return WebResponse.json(["success": api.refreshToc?(request.query["bookUrl"] ?? "") ?? false])
+        case ("POST", "/addLocalBook"):
+            let body = String(data: request.body, encoding: .utf8) ?? ""
+            return WebResponse.json(["success": api.addLocalBook?(body.trimmingCharacters(in: .whitespacesAndNewlines)) ?? false])
+        case ("GET", "/getRssSources"):
+            return WebResponse.json(api.getRssSources?() ?? [])
+        case ("POST", "/saveRssSources"):
+            let body = String(data: request.body, encoding: .utf8) ?? ""
+            return WebResponse.json(["success": api.saveRssSources?(body) ?? false])
+        case ("POST", "/deleteRssSources"):
+            let body = String(data: request.body, encoding: .utf8) ?? ""
+            return WebResponse.json(["success": api.deleteRssSources?(Self.jsonStringArray(body)) ?? false])
+        case ("GET", "/getReplaceRules"):
+            return WebResponse.json(api.getReplaceRules?() ?? [])
+        case ("POST", "/saveReplaceRule"):
+            let body = String(data: request.body, encoding: .utf8) ?? ""
+            return WebResponse.json(["success": api.saveReplaceRule?(body) ?? false])
+        case ("POST", "/deleteReplaceRule"):
+            let body = String(data: request.body, encoding: .utf8) ?? ""
+            return WebResponse.json(["success": api.deleteReplaceRule?(Self.jsonDict(body)) ?? false])
+        case ("POST", "/testReplaceRule"):
+            let body = String(data: request.body, encoding: .utf8) ?? ""
+            return WebResponse.text(api.testReplaceRule?(Self.jsonDict(body)) ?? "")
+        case ("GET", "/cover"), ("GET", "/image"):
+            let url = request.query["url"] ?? request.query["src"] ?? ""
+            guard !url.isEmpty else { return WebResponse(status: 404, body: Data()) }
+            if let data = api.imageProxy?(url), !data.isEmpty {
+                return WebResponse(status: 200, headers: ["Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400"],
+                                   body: data)
+            }
+            return WebResponse(status: 404, body: Data())
         default:
             return WebResponse.notFound()
         }
+    }
+
+    /// POST body → [String: String]（宽容：对象值字符串化）
+    static func jsonDict(_ body: String) -> [String: String] {
+        guard let data = body.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
+        var dict: [String: String] = [:]
+        for (k, v) in obj { dict[k] = "\(v)" }
+        return dict
+    }
+
+    /// POST body → [String]（删除接口）
+    static func jsonStringArray(_ body: String) -> [String] {
+        guard let data = body.data(using: .utf8),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [String] else { return [] }
+        return arr
     }
 
     // MARK: - 静态文件

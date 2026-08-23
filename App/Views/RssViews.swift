@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 import LegadoCore
 
 // MARK: - RSS 源管理
@@ -113,45 +114,42 @@ struct RssSourcesView: View {
 
 // MARK: - RSS 文章列表
 
-/// 订阅源文章列表（等价 Android RssArticleList，含刷新）
+/// 订阅源文章列表（P1-3：分类 chips + 布局切换 + 分页刷新；按 sort 分类存储）
 struct RssArticlesView: View {
     @EnvironmentObject private var container: AppContainer
     let source: RssSource
     @State private var articles: [RssArticle] = []
     @State private var refreshing = false
     @State private var message: String?
+    /// 分类（sortUrl 解析；第一分类 sort="" 用源 URL）
+    @State private var categories: [RssSortResolver.Category] = []
+    @State private var selectedIndex = 0
+    /// 布局：0 列表 / 2 双列 / 4 三列（对齐 Android articleStyle 0/2/4）
+    @State private var style: Int64 = 0
+    /// B3：分页加载（标准 feed `<link rel="next">`）
+    @State private var nextPageURL: String?
+    @State private var loadingMore = false
+
+    private var selectedSort: String {
+        selectedIndex == 0 ? "" : (categories[safe: selectedIndex]?.name ?? "")
+    }
 
     var body: some View {
-        List {
-            ForEach(articles, id: \.link) { article in
-                NavigationLink {
-                    RssArticleReaderView(source: source, article: article)
-                } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(article.title)
-                            .font(.body)
-                            .lineLimit(1)
-                        HStack(spacing: 8) {
-                            if let date = article.pubDate, !date.isEmpty {
-                                Text(date).font(.caption2).foregroundStyle(.secondary)
-                            }
-                            if article.read {
-                                Text("已读").font(.caption2).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-            }
-            if let message {
-                Section { Text(message).font(.footnote).foregroundStyle(.secondary) }
+        Group {
+            if style >= 2 {
+                gridList
+            } else {
+                list
             }
         }
-        .navigationTitle(source.sourceName.isEmpty ? "RSS 文章" : source.sourceName)
+        .safeAreaInset(edge: .top) { categoryChips }
+        .navigationTitle(source.sourceName.isEmpty ? String(localized: "RSS 文章") : source.sourceName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                layoutMenu
                 Button {
-                    refresh()
+                    refreshCurrent()
                 } label: {
                     if refreshing {
                         ProgressView()
@@ -164,28 +162,218 @@ struct RssArticlesView: View {
             }
         }
         .task {
-            for await list in container.rss.flowArticles(origin: source.sourceUrl, sort: "") {
+            categories = RssSortResolver.resolve(sortUrl: source.sortUrl, sourceUrl: source.sourceUrl)
+            style = [0, 2, 4].contains(source.articleStyle) ? source.articleStyle : 0
+        }
+        .task(id: selectedSort) {
+            for await list in container.rss.flowArticles(origin: source.sourceUrl, sort: selectedSort) {
                 articles = list
             }
         }
     }
 
-    private func refresh() {
+    private var list: some View {
+        List {
+            ForEach(articles, id: \.link) { article in
+                NavigationLink {
+                    RssArticleReaderView(source: source, article: article)
+                } label: {
+                    articleRow(article)
+                }
+            }
+            if let message {
+                Section { Text(message).font(.footnote).foregroundStyle(.secondary) }
+            }
+            if nextPageURL != nil {
+                Section {
+                    loadMoreRow
+                }
+                .listRowBackground(Color.clear)
+            }
+        }
+    }
+
+    /// B3：加载更多行（列表/网格共用）
+    private var loadMoreRow: some View {
+        Button {
+            Task { await loadMore() }
+        } label: {
+            HStack {
+                Spacer()
+                if loadingMore {
+                    ProgressView()
+                } else {
+                    Text("加载更多")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.vertical, 6)
+        }
+        .buttonStyle(.plain)
+        .disabled(loadingMore)
+        .accessibilityLabel(loadingMore ? String(localized: "加载中") : String(localized: "加载更多"))
+    }
+
+    private var gridList: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 12),
+                            count: style == 4 ? 3 : 2)
+        return ScrollView {
+            LazyVGrid(columns: columns, spacing: 14) {
+                ForEach(articles, id: \.link) { article in
+                    NavigationLink {
+                        RssArticleReaderView(source: source, article: article)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(article.title)
+                                .font(.subheadline)
+                                .lineLimit(3)
+                                .foregroundStyle(article.read ? .secondary : .primary)
+                            if let date = article.pubDate, !date.isEmpty {
+                                Text(date)
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                }
+                if nextPageURL != nil {
+                    loadMoreRow
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+        }
+    }
+
+    private func articleRow(_ article: RssArticle) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(article.title)
+                .font(.body)
+                .lineLimit(1)
+            HStack(spacing: 8) {
+                if let date = article.pubDate, !date.isEmpty {
+                    Text(date).font(.caption2).foregroundStyle(.secondary)
+                }
+                if article.read {
+                    Text("已读").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    /// 分类 chips（横向滚动；点击切换并拉取该分类）
+    private var categoryChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(categories.enumerated()), id: \.element.id) { index, category in
+                    Button {
+                        selectCategory(index)
+                    } label: {
+                        Text(category.name)
+                            .font(.subheadline)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(index == selectedIndex ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.12),
+                                        in: Capsule())
+                            .foregroundStyle(index == selectedIndex ? Color.accentColor : .primary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+        }
+        .background(.bar)
+    }
+
+    /// 布局切换（写回源 articleStyle）
+    private var layoutMenu: some View {
+        Menu {
+            Button {
+                setStyle(0)
+            } label: {
+                Label("列表", systemImage: style == 0 ? "checkmark" : "list.bullet")
+            }
+            Button {
+                setStyle(2)
+            } label: {
+                Label("双列", systemImage: style == 2 ? "checkmark" : "square.grid.2x2")
+            }
+            Button {
+                setStyle(4)
+            } label: {
+                Label("三列", systemImage: style == 4 ? "checkmark" : "square.grid.3x3")
+            }
+        } label: {
+            Image(systemName: "square.grid.2x2")
+        }
+        .accessibilityLabel("布局")
+    }
+
+    private func selectCategory(_ index: Int) {
+        guard index != selectedIndex else { return }
+        selectedIndex = index
+        // 新分类无缓存 → 立即拉取；已有缓存则仅切换展示
+        Task { await fetchCategory(url: categories[index].url) }
+    }
+
+    private func setStyle(_ s: Int64) {
+        style = s
+        var src = source
+        src.articleStyle = s
+        try? container.rss.saveSource(src)
+    }
+
+    private func refreshCurrent() {
+        Task { await fetchCategory(url: categories[safe: selectedIndex]?.url ?? source.sourceUrl) }
+    }
+
+    private func fetchCategory(url: String) async {
         guard !refreshing else { return }
         refreshing = true
         message = nil
-        Task {
-            do {
-                let list = try await RssFetcher.fetch(url: source.sourceUrl, client: container.httpClient)
-                for var article in list {
-                    article.origin = source.sourceUrl
-                    try? container.rss.saveArticle(article)
-                }
-                message = list.isEmpty ? "未解析到文章" : "已更新 \(list.count) 篇文章"
-            } catch {
-                message = "刷新失败: \(error.localizedDescription)"
+        loadingMore = false
+        nextPageURL = nil
+        defer { refreshing = false }
+        do {
+            let (list, next) = try await RssFetcher.fetchPage(url: url, client: container.httpClient)
+            try? container.rss.deleteArticles(origin: source.sourceUrl, sort: selectedSort)
+            for var article in list {
+                article.origin = source.sourceUrl
+                article.sort = selectedSort
+                try? container.rss.saveArticle(article)
             }
-            refreshing = false
+            nextPageURL = next
+            message = list.isEmpty ? String(localized: "未解析到文章") : String(format: NSLocalizedString("已更新 %lld 篇文章", comment: ""), list.count)
+        } catch {
+            message = String(format: NSLocalizedString("刷新失败: %@", comment: ""), error.localizedDescription)
+            nextPageURL = nil
+        }
+    }
+
+    /// B3：加载下一页并追加（标准 feed `<link rel="next">`）
+    private func loadMore() async {
+        guard let url = nextPageURL, !loadingMore else { return }
+        loadingMore = true
+        defer { loadingMore = false }
+        do {
+            let (list, next) = try await RssFetcher.fetchPage(url: url, client: container.httpClient)
+            for var article in list {
+                article.origin = source.sourceUrl
+                article.sort = selectedSort
+                try? container.rss.saveArticle(article)
+            }
+            nextPageURL = next
+        } catch {
+            nextPageURL = nil
+            message = String(format: NSLocalizedString("加载更多失败: %@", comment: ""), error.localizedDescription)
         }
     }
 }
@@ -213,8 +401,8 @@ struct RssArticleReaderView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
                 Text(article.title)
                     .font(.title3)
                     .bold()
@@ -222,12 +410,11 @@ struct RssArticleReaderView: View {
                     Text(date).font(.caption).foregroundStyle(.secondary)
                 }
                 Divider()
-                Text(article.content ?? article.description ?? "")
-                    .font(.body)
-                    .textSelection(.enabled)
             }
-            .padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            // P1-3：WebView 渲染正文（注入源 style）
+            RSSArticleWebView(html: renderedHTML)
         }
         .navigationTitle("文章")
         .navigationBarTitleDisplayMode(.inline)
@@ -239,7 +426,7 @@ struct RssArticleReaderView: View {
                     Image(systemName: isStarred ? "star.fill" : "star")
                         .foregroundStyle(isStarred ? .yellow : .primary)
                 }
-                .accessibilityLabel(isStarred ? "取消收藏" : "收藏")
+                .accessibilityLabel(isStarred ? String(localized: "取消收藏") : String(localized: "收藏"))
             }
         }
         .onAppear {
@@ -251,6 +438,25 @@ struct RssArticleReaderView: View {
                 break
             }
         }
+    }
+
+    /// 正文 HTML：转义纯文本 + 分段 + 源 style（RssFetcher v1 输出为纯文本）
+    private var renderedHTML: String {
+        let text = article.content ?? article.description ?? ""
+        let body = Self.escapeHTML(text).replacingOccurrences(of: "\n", with: "<br>")
+        let style = source.style ?? ""
+        return """
+        <html><head><meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <style>body{font-family:-apple-system,system-ui;font-size:17px;line-height:1.7;padding:14px 16px;color:#1a1a1a;word-break:break-word;margin:0}\(style)</style>
+        </head><body>\(body)</body></html>
+        """
+    }
+
+    private static func escapeHTML(_ s: String) -> String {
+        s.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
     }
 
     private func toggleStar() {
@@ -310,5 +516,40 @@ struct RssFavoritesView: View {
                 stars = list
             }
         }
+    }
+}
+
+// MARK: - RSS 正文 WebView（P1-3）
+
+/// WKWebView 包装：渲染 RSS 正文 HTML（html 变化时重新加载）。
+private struct RSSArticleWebView: UIViewRepresentable {
+    let html: String
+
+    func makeUIView(context: Context) -> WKWebView {
+        let view = WKWebView()
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        return view
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        if context.coordinator.lastHTML != html {
+            context.coordinator.lastHTML = html
+            uiView.loadHTMLString(html, baseURL: nil)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator {
+        var lastHTML: String?
+    }
+}
+
+private extension Array {
+    /// 越界安全下标（分类切换等场景）
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
     }
 }

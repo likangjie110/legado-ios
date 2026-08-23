@@ -1,24 +1,48 @@
 import SwiftUI
+import AVFoundation
 import LegadoCore
 
-/// 单页视图
+/// 单页视图（SwiftUI Text 渲染，长按系统复制）
 struct ReaderPageView: View {
     let text: String
     let theme: ReaderTheme
     let fontSize: CGFloat
     let lineHeight: CGFloat
+    let horizontalInset: CGFloat
+    let paragraphSpacing: CGFloat
+    let fontDesign: Int
 
     var body: some View {
-        ScrollView {
-            Text(text)
-                .font(.system(size: fontSize))
-                .lineSpacing(fontSize * (lineHeight - 1))
-                .foregroundColor(theme.textColor)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 24)
+        Text(attributedText)
+            .foregroundColor(theme.textColor)
+            .textSelection(.enabled)
+            .padding(.horizontal, horizontalInset)
+            .padding(.vertical, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.background)
+    }
+
+    private var attributedText: AttributedString {
+        let ns = NSMutableAttributedString(string: text)
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = fontSize * (lineHeight - 1)
+        style.paragraphSpacing = paragraphSpacing
+        let range = NSRange(location: 0, length: ns.length)
+        ns.addAttribute(.font, value: uiFont, range: range)
+        ns.addAttribute(.paragraphStyle, value: style, range: range)
+        return AttributedString(ns)
+    }
+
+    private var uiFont: UIFont {
+        let base = UIFont.systemFont(ofSize: fontSize)
+        switch fontDesign {
+        case 1:
+            return UIFont(descriptor: base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor, size: fontSize)
+        case 2:
+            return UIFont(descriptor: base.fontDescriptor.withDesign(.monospaced) ?? base.fontDescriptor, size: fontSize)
+        default:
+            return base
         }
-        .background(theme.background)
     }
 }
 
@@ -38,11 +62,32 @@ struct ReaderView: View {
     var initialPage = 0
     /// P2-F：翻页回调（容器用于保存页内位置 durChapterPos）
     var onPageChange: ((Int) -> Void)?
-    var tts: TtsViewModel?
+    @ObservedObject var tts: TtsViewModel
     var onPrevChapter: (() -> Void)?
     var onNextChapter: (() -> Void)?
     var onOpenTOC: (() -> Void)?
     var onDownload: (() -> Void)?
+    /// 替换净化开关状态与切换（nil 时不显示菜单项）
+    var replaceEnabled = true
+    var onToggleReplace: (() -> Void)?
+    /// 下载全书（nil 时不显示菜单项）
+    var onDownloadAll: (() -> Void)?
+    /// 换源（nil 时不显示菜单项，本地书不提供）
+    var onChangeSource: (() -> Void)?
+    /// 全书章节进度（进度条 chapter 模式）
+    var chapterIndex = 0
+    var chapterCount = 1
+    var onJumpChapter: ((Int) -> Void)?
+    /// 全书页进度（进度条 page 模式）：当前章之前的累计页数 + 全书总页数
+    var globalPageOffset = 0
+    var totalBookPages = 1
+    var onJumpToGlobalPage: ((Int) -> Void)?
+    /// 当前章分页数变化回传（容器维护全书页进度）
+    var onPageCountChange: ((Int) -> Void)?
+    /// 滚动模式：已拼接章节正文（空则回退单章 content）
+    var scrollFeedText = ""
+    /// 滚动模式：滚动到 feed 末尾时请求加载下一章
+    var onFeedEnd: (() -> Void)?
 
     @State private var fontSize: CGFloat = {
         let v = UserDefaults.standard.double(forKey: "reader_font_size")
@@ -59,13 +104,99 @@ struct ReaderView: View {
     @State private var showSettings = false
     /// 底部控件条（页码/上一章下一章）占用高度 + 安全区：分页时从页高扣除，避免遮挡正文
     @State private var bottomReserved: CGFloat = 70
+    /// 0 横向翻页 / 1 上下滚动（整章）
+    @AppStorage("reader_page_mode") private var pageMode = 0
+    /// 翻页动画：0 滑动 / 1 覆盖
+    @AppStorage("reader_page_animation") private var pageAnimationRaw = 0
+    /// 0 页进度 / 1 章进度
+    @AppStorage("reader_progress_mode") private var progressModeRaw = 0
+    /// 0 三列 / 1 九宫格
+    @AppStorage("reader_tap_layout") private var tapLayoutRaw = 0
+    /// 自动翻页间隔（秒）
+    @AppStorage("reader_auto_page_interval") private var autoPageInterval = ReaderAutoPager.defaultIntervalSeconds
+    /// 音量键翻页（默认关闭，避免改变既有阅读行为）
+    @AppStorage("reader_volume_page_turn") private var volumePageTurn = false
+    /// 0 原文 / 1 繁→简 / 2 简→繁
+    @AppStorage("reader_chinese_mode") private var chineseModeRaw = 0
+    /// 左下角显示全书进度百分比（番茄式常驻进度）
+    @AppStorage("reader_show_global_progress") private var showGlobalProgress = true
+    /// 页边距（横向内边距）
+    @AppStorage("reader_page_margin") private var pageMargin = 20.0
+    /// 段落间距
+    @AppStorage("reader_paragraph_spacing") private var paragraphSpacing = 0.0
+    /// 字体设计：0 默认 / 1 衬线 / 2 等宽
+    @AppStorage("reader_font_design") private var fontDesignRaw = 0
+    /// 菜单/进度条显隐（点击中区切换）
+    @State private var showChrome = false
+    /// TabView 身份键：内容变化时强制重建翻页容器，避免首页空白（UIPageViewController 动态内容缺陷）
+    @State private var pagerKey = 0
+    @State private var progressSlider: Double = 0
+    @State private var isDraggingProgress = false
+    /// 自动翻页
+    @State private var isAutoPaging = false
+    @State private var autoPageTask: Task<Void, Never>?
+    /// 阅读亮度（底部菜单快捷调节）
+    @State private var brightness: CGFloat = {
+        UIScreen.main.brightness
+    }()
+    /// 音量键翻页：把输出音量变化离散化为上下事件。用引用类型观察器（@State 留住引用），KVO 回调分发主线程。
+    @State private var volumeKey = VolumeKeyObserver()
+    /// 覆盖翻页方向（前进 = 从右向左覆盖）
+    @State private var pageTurnForward = true
 
     private var theme: ReaderTheme { ReaderTheme.all[themeIndex] }
+    private var isScrollMode: Bool { pageMode == 1 }
+    private var isCoverMode: Bool { pageAnimationRaw == 1 && !isScrollMode }
+    private var isNoAnimationMode: Bool { pageAnimationRaw == 2 && !isScrollMode }
+    private var chineseMode: ChineseConvertMode {
+        ChineseConvertMode(rawValue: chineseModeRaw) ?? .none
+    }
+    /// 应用繁简后的正文
+    private var displayContent: String {
+        ChineseConverter.convert(content, mode: chineseMode)
+    }
+    private var displayTitle: String {
+        ChineseConverter.convert(title, mode: chineseMode)
+    }
+    private var progressMode: ReaderProgressMode {
+        ReaderProgressMode(rawValue: progressModeRaw) ?? .page
+    }
+    private var tapLayout: ReaderTapZone.Layout {
+        tapLayoutRaw == 1 ? .grid3x3 : .columns3
+    }
+
+    /// 阅读字体（按字体设计返回 SwiftUI Font；避免 `.fontDesign` 的 iOS 16.1 门槛）
+    private var readerFont: Font {
+        let base = UIFont.systemFont(ofSize: fontSize)
+        switch fontDesignRaw {
+        case 1:
+            return Font(UIFont(descriptor: base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor,
+                               size: fontSize))
+        case 2:
+            return Font(UIFont(descriptor: base.fontDescriptor.withDesign(.monospaced) ?? base.fontDescriptor,
+                               size: fontSize))
+        case 3:
+            return Font(UIFont(name: "Songti SC", size: fontSize) ?? UIFont.systemFont(ofSize: fontSize))
+        case 4:
+            return Font(UIFont(name: "Kaiti SC", size: fontSize) ?? UIFont.systemFont(ofSize: fontSize))
+        default:
+            return Font.system(size: fontSize)
+        }
+    }
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
                 theme.background.ignoresSafeArea()
+                // P2：羊皮纸/护眼绿叠加极淡纸张噪点，模拟实体书质感
+                if themeIndex == 1 || themeIndex == 2 {
+                    Image(uiImage: ReaderTheme.paperNoise)
+                        .resizable(resizingMode: .tile)
+                        .opacity(0.06)
+                        .blendMode(.multiply)
+                        .allowsHitTesting(false)
+                        .ignoresSafeArea()
+                }
                 if let contentError {
                     // 正文加载失败：独立错误态（不占正文流），可重试
                     VStack(spacing: 12) {
@@ -82,6 +213,50 @@ struct ReaderView: View {
                                 .buttonStyle(.borderedProminent)
                         }
                     }
+                } else if content.isEmpty && !loadingContent {
+                    VStack(spacing: 8) {
+                        Image(systemName: "text.book.closed")
+                            .font(.title)
+                            .foregroundStyle(.secondary)
+                        Text("暂无内容")
+                            .foregroundStyle(.secondary)
+                    }
+                } else if isScrollMode {
+                    // 上下滚动：整章（或 feed 拼接多章）一次展示，章末自动加载下一章
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(scrollFeedText.isEmpty ? displayContent : scrollFeedText)
+                                .font(readerFont)
+                                .lineSpacing(fontSize * (lineHeight - 1))
+                                .foregroundColor(theme.textColor)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                                .padding(.horizontal, pageMargin)
+                                .padding(.vertical, 24)
+                            if !(scrollFeedText.isEmpty ? displayContent : scrollFeedText).isEmpty {
+                                HStack(spacing: 8) {
+                                    ProgressView()
+                                        .tint(theme.textColor)
+                                    Text("加载下一章…")
+                                        .font(.caption)
+                                        .foregroundStyle(theme.textColor.opacity(0.6))
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .onAppear { onFeedEnd?() }
+                            }
+                        }
+                    }
+                    .background(theme.background)
+                    .overlay {
+                        if loadingContent {
+                            ZStack {
+                                theme.background.opacity(0.55)
+                                ProgressView("加载中…")
+                                    .tint(theme.textColor)
+                            }
+                        }
+                    }
                 } else if pages.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "text.book.closed")
@@ -90,19 +265,34 @@ struct ReaderView: View {
                         Text("暂无内容")
                             .foregroundStyle(.secondary)
                     }
+                } else if isCoverMode || isNoAnimationMode {
+                    coverPager
+                        .overlay {
+                            if loadingContent {
+                                ZStack {
+                                    theme.background.opacity(0.55)
+                                    ProgressView("加载中…")
+                                        .tint(theme.textColor)
+                                }
+                            }
+                        }
                 } else {
                     TabView(selection: $currentPage) {
                         ForEach(pages.indices, id: \.self) { i in
                             ReaderPageView(
-                                text: PageLayoutEngine.slice(content, page: pages[i]),
+                                text: PageLayoutEngine.slice(displayContent, page: pages[i]),
                                 theme: theme,
                                 fontSize: fontSize,
-                                lineHeight: lineHeight
+                                lineHeight: lineHeight,
+                                horizontalInset: pageMargin,
+                                paragraphSpacing: paragraphSpacing,
+                                fontDesign: fontDesignRaw
                             )
                             .tag(i)
                         }
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
+                    .id(pagerKey)
                     .overlay {
                         // P1-11：切章加载遮罩（旧正文保留在下方，避免闪空）
                         if loadingContent {
@@ -115,53 +305,118 @@ struct ReaderView: View {
                     }
                 }
             }
-            .overlay(alignment: .bottom) {
-                // P1-9：页码指示 + 显式上一章/下一章（半透明，不挡正文交互）
-                if contentError == nil && !pages.isEmpty {
-                    HStack(spacing: 20) {
-                        if onPrevChapter != nil {
-                            Button {
-                                onPrevChapter?()
-                            } label: {
-                                Image(systemName: "chevron.left")
-                                    .font(.caption)
-                                    .foregroundStyle(theme.textColor.opacity(0.55))
-                                    .padding(6)
-                                    .background(theme.background.opacity(0.65), in: Circle())
-                            }
-                            .accessibilityLabel("上一章")
+            .overlay {
+                // 点击区：始终接管正文点击；chrome 展开时点正文先收起（底部控件在其上层，不受影响）
+                if contentError == nil {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .gesture(
+                            SpatialTapGesture()
+                                .onEnded { event in
+                                    let action = ReaderTapZone.action(
+                                        point: event.location,
+                                        in: geo.size,
+                                        layout: tapLayout
+                                    )
+                                    handleTap(action)
+                                }
+                        )
+                        .accessibilityLabel("阅读点击区")
+                }
+            }
+            .overlay(alignment: .top) {
+                VStack(spacing: 6) {
+                    if isAutoPaging {
+                        HStack(spacing: 6) {
+                            Image(systemName: "play.fill")
+                                .font(.caption2)
+                            Text("自动翻页 \(Int(ReaderAutoPager.clampInterval(autoPageInterval)))s")
+                                .font(.caption2.weight(.medium))
+                            Button("停止") { stopAutoPage() }
+                                .font(.caption2.weight(.semibold))
                         }
-                        Text("\(currentPage + 1) / \(pages.count)")
-                            .font(.caption2)
-                            .foregroundStyle(theme.textColor.opacity(0.45))
-                        if onNextChapter != nil {
-                            Button {
-                                onNextChapter?()
-                            } label: {
-                                Image(systemName: "chevron.right")
-                                    .font(.caption)
-                                    .foregroundStyle(theme.textColor.opacity(0.55))
-                                    .padding(6)
-                                    .background(theme.background.opacity(0.65), in: Circle())
-                            }
-                            .accessibilityLabel("下一章")
-                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color.accentColor.opacity(0.9), in: Capsule())
+                        .accessibilityLabel("自动翻页进行中")
                     }
-                    .padding(.bottom, 8)
+                    if tts.isActive {
+                        HStack(spacing: 8) {
+                            Button("上一段") { tts.previousSegment() }
+                                .font(.caption2.weight(.semibold))
+                                .accessibilityLabel("上一段")
+                            Text("朗读 \(tts.currentIndex + 1)/\(max(tts.segmentCount, 1))")
+                                .font(.caption2.weight(.medium))
+                            Button("下一段") { tts.nextSegment() }
+                                .font(.caption2.weight(.semibold))
+                                .accessibilityLabel("下一段")
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color.black.opacity(0.6), in: Capsule())
+                    }
+                }
+                .padding(.top, 8)
+            }
+            .overlay(alignment: .bottom) {
+                if showChrome, contentError == nil, (!pages.isEmpty || (isScrollMode && !content.isEmpty)) {
+                    readerChromeBar
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .padding(.bottom, 8)
+                        .animation(.easeInOut(duration: 0.2), value: showChrome)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if showGlobalProgress, !showChrome, !isScrollMode,
+                   contentError == nil, !pages.isEmpty {
+                    Text(String(format: NSLocalizedString("全书 %lld%%", comment: ""), globalProgressPercent))
+                        .font(.caption2)
+                        .foregroundStyle(theme.textColor.opacity(0.4))
+                        .padding(.leading, 16)
+                        .padding(.bottom, 8)
+                        .accessibilityLabel("全书进度百分比")
                 }
             }
             .onAppear {
                 pageSize = geo.size
-                bottomReserved = 36 + geo.safeAreaInsets.bottom
+                updateBottomReserved(safeBottom: geo.safeAreaInsets.bottom)
                 recompute()
                 // P2-F：恢复页内位置
                 currentPage = min(initialPage, max(pages.count - 1, 0))
+                syncProgressSlider()
+                onPageCountChange?(pages.count)
                 applyKeepAwake()
+                setupVolumeKeyPaging()
+            }
+            .onDisappear {
+                teardownVolumeKeyPaging()
+            }
+            .onChange(of: volumePageTurn) { on in
+                volumeKey.isEnabled = on
             }
             .onChange(of: content) { _ in
                 // P2-F：修复切章后分页不重算——新章内容到达时重算并回到本章起始页
                 recompute()
                 currentPage = min(initialPage, max(pages.count - 1, 0))
+                pagerKey += 1
+            }
+            .onChange(of: chineseModeRaw) { _ in
+                recompute()
+                pagerKey += 1
+            }
+            .onChange(of: paragraphSpacing) { _ in
+                recompute()
+                pagerKey += 1
+            }
+            .onChange(of: fontDesignRaw) { _ in
+                recompute()
+                pagerKey += 1
+            }
+            .onChange(of: initialPage) { page in
+                // 书签同章跳页
+                currentPage = min(page, max(pages.count - 1, 0))
             }
             .onChange(of: fontSize) { _ in
                 UserDefaults.standard.set(Double(fontSize), forKey: "reader_font_size")
@@ -173,37 +428,62 @@ struct ReaderView: View {
             }
             .onChange(of: geo.size) { size in
                 pageSize = size
-                bottomReserved = 36 + geo.safeAreaInsets.bottom
+                updateBottomReserved(safeBottom: geo.safeAreaInsets.bottom)
                 recompute()
             }
             .onChange(of: currentPage) { page in
                 onPageChange?(page)
+                if !isDraggingProgress { syncProgressSlider() }
+            }
+            .onChange(of: showChrome) { _ in
+                updateBottomReserved(safeBottom: geo.safeAreaInsets.bottom)
+                recompute()
+                pagerKey += 1
+            }
+            .onChange(of: chapterIndex) { _ in
+                if !isDraggingProgress { syncProgressSlider() }
+            }
+            .onChange(of: pages.count) { _ in
+                onPageCountChange?(pages.count)
+                if !isDraggingProgress { syncProgressSlider() }
+            }
+            .onChange(of: progressModeRaw) { _ in
+                if !isDraggingProgress { syncProgressSlider() }
+            }
+            .onChange(of: globalPageOffset) { _ in
+                if !isDraggingProgress { syncProgressSlider() }
+            }
+            .onChange(of: totalBookPages) { _ in
+                if !isDraggingProgress { syncProgressSlider() }
             }
         }
-        .navigationTitle(title)
+        .navigationTitle(displayTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if onOpenTOC != nil {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        onOpenTOC?()
-                    } label: {
-                        Image(systemName: "list.bullet")
-                    }
-                    .accessibilityLabel("目录")
-                }
-            }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if tts != nil {
-                    Button {
-                        tts?.toggle()
-                    } label: {
-                        Image(systemName: tts?.state == .playing ? "pause.circle" : "speaker.wave.2")
-                    }
-                    .accessibilityLabel("朗读")
-                }
-                // 遗留2：低频操作收进"更多"菜单，避免窄屏工具栏拥挤
+            if showChrome {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                // 顶部仅保留低频「更多」菜单；目录/听书/自动/书签/Aa 均下放底部图标栏
                 Menu {
+                    Button {
+                        toggleAutoPage()
+                    } label: {
+                        Label(isAutoPaging ? String(localized: "停止自动翻页") : String(localized: "开始自动翻页"),
+                              systemImage: isAutoPaging ? "pause.circle" : "play.circle")
+                    }
+                    if onChangeSource != nil {
+                        Button {
+                            onChangeSource?()
+                        } label: {
+                            Label("换源", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                    }
+                    if onDownloadAll != nil {
+                        Button {
+                            onDownloadAll?()
+                        } label: {
+                            Label("下载全书", systemImage: "arrow.down.circle")
+                        }
+                    }
                     if onDownload != nil {
                         Button {
                             onDownload?()
@@ -211,45 +491,77 @@ struct ReaderView: View {
                             Label("下载本章", systemImage: "arrow.down.circle")
                         }
                     }
+                    if onToggleReplace != nil {
+                        Button {
+                            onToggleReplace?()
+                        } label: {
+                            Label(replaceEnabled ? String(localized: "关闭替换净化") : String(localized: "开启替换净化"),
+                                  systemImage: replaceEnabled ? "checkmark.circle.fill" : "checkmark.circle")
+                        }
+                    }
                     if onToggleBookmark != nil {
                         Button {
                             onToggleBookmark?()
                         } label: {
-                            Label(isBookmarked ? "移除书签" : "添加书签",
+                            Label(isBookmarked ? String(localized: "移除书签") : String(localized: "添加书签"),
                                   systemImage: isBookmarked ? "bookmark.fill" : "bookmark")
                         }
                     }
                     Button {
                         themeIndex = themeIndex == 3 ? 0 : 3
                     } label: {
-                        Label(themeIndex == 3 ? "日间模式" : "夜间模式",
+                        Label(themeIndex == 3 ? String(localized: "日间模式") : String(localized: "夜间模式"),
                               systemImage: themeIndex == 3 ? "sun.max" : "moon")
+                    }
+                    ForEach(ChineseConvertMode.allCases, id: \.rawValue) { mode in
+                        Button {
+                            chineseModeRaw = mode.rawValue
+                        } label: {
+                            Label("繁简 · \(NSLocalizedString(mode.displayName, comment: ""))",
+                                  systemImage: chineseModeRaw == mode.rawValue ? "checkmark" : "character.textbox")
+                        }
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
                 .accessibilityLabel("更多")
-                Button {
-                    showSettings = true
-                } label: {
-                    Image(systemName: "textformat.size")
                 }
-                .accessibilityLabel("阅读设置")
             }
         }
         .sheet(isPresented: $showSettings) {
             ReaderSettingsView(fontSize: $fontSize, lineHeight: $lineHeight, themeIndex: $themeIndex)
         }
+        .onChange(of: pageMode) { _ in
+            recompute()
+            if !isScrollMode {
+                currentPage = min(initialPage, max(pages.count - 1, 0))
+                pagerKey += 1
+            } else {
+                currentPage = 0
+                onPageChange?(0)
+            }
+        }
         .onDisappear {
+            stopAutoPage()
             // P2-F：离开阅读器恢复系统熄屏策略
             UIApplication.shared.isIdleTimerDisabled = false
         }
         .gesture(
             DragGesture()
                 .onEnded { value in
-                    // 章节首/末页边缘横向滑动切换章节。
-                    // 注意：不能用 pages.count > 1 作前提——单页章节也需要能切章（P0-3）。
+                    // 手动滑动时暂停自动翻页
+                    if isAutoPaging, abs(value.translation.width) > 40 {
+                        stopAutoPage()
+                    }
+                    // 横向模式：章节首/末页边缘横向滑动切换章节。
+                    // 滚动模式：左右滑仍可切章（避免与上下滚冲突，阈值略高）。
                     guard let onPrevChapter, let onNextChapter else { return }
+                    if isScrollMode {
+                        if value.translation.width > 120 { onPrevChapter() }
+                        else if value.translation.width < -120 { onNextChapter() }
+                        return
+                    }
+                    // 注意：不能用 pages.count > 1 作前提——单页章节也需要能切章（P0-3）。
                     if value.translation.width > 100, currentPage <= 0 {
                         onPrevChapter()
                     } else if value.translation.width < -100, currentPage >= pages.count - 1 {
@@ -260,15 +572,310 @@ struct ReaderView: View {
     }
 
     private func recompute() {
+        guard !isScrollMode else {
+            pages = []
+            return
+        }
         let settings = ReaderPageSettings(
             fontSize: fontSize,
             lineHeight: lineHeight,
             pageWidth: pageSize.width,
             // P2 修复：页高扣除底部控件条 + 安全区，正文不被遮挡
-            pageHeight: max(pageSize.height - bottomReserved, 1)
+            pageHeight: max(pageSize.height - bottomReserved, 1),
+            horizontalInset: pageMargin,
+            paragraphSpacing: paragraphSpacing,
+            fontDesign: fontDesignRaw
         )
-        pages = PageLayoutEngine.paginate(text: content, settings: settings)
+        // 分页在转换后文本上，保证页界与显示一致
+        pages = PageLayoutEngine.paginate(text: displayContent, settings: settings)
         currentPage = min(currentPage, max(pages.count - 1, 0))
+    }
+
+    private var progressLabel: String {
+        if isScrollMode {
+            return String(localized: "\(chapterIndex + 1)/\(max(chapterCount, 1)) 章 · 滚动")
+        }
+        switch progressMode {
+        case .page:
+            return String(localized: "\(globalPageOffset + currentPage + 1)/\(max(totalBookPages, 1)) 页")
+        case .chapter:
+            return String(localized: "\(chapterIndex + 1)/\(max(chapterCount, 1)) 章 · \(currentPage + 1)/\(max(pages.count, 1))")
+        }
+    }
+
+    /// 全书进度百分比（左下角常驻，番茄式）
+    private var globalProgressPercent: Int {
+        let value = ReaderProgress.sliderValue(
+            page: globalPageOffset + currentPage,
+            pageCount: max(totalBookPages, 1)
+        )
+        return Int((value * 100).rounded())
+    }
+
+    /// 覆盖/无动画翻页：当前页替换（v1，不做 3D 卷页）
+    private var coverPager: some View {
+        ZStack {
+            if !pages.isEmpty {
+                ReaderPageView(
+                    text: PageLayoutEngine.slice(displayContent, page: pages[currentPage]),
+                    theme: theme,
+                    fontSize: fontSize,
+                    lineHeight: lineHeight,
+                    horizontalInset: pageMargin,
+                    paragraphSpacing: paragraphSpacing,
+                    fontDesign: fontDesignRaw
+                )
+                .id(currentPage)
+                .transition(pagerTransition)
+            }
+        }
+        .animation(pageAnimationRaw == 2 ? nil : .easeInOut(duration: 0.22), value: currentPage)
+    }
+
+    private var pagerTransition: AnyTransition {
+        if pageAnimationRaw == 2 {
+            return .identity
+        }
+        return .asymmetric(
+            insertion: .move(edge: pageTurnForward ? .trailing : .leading),
+            removal: .identity
+        )
+    }
+
+    /// 展开的底部菜单：进度 + 模式/亮度 + 图标栏（目录/Aa/听书/书签/自动/关闭）
+    private var readerChromeBar: some View {
+        VStack(spacing: 10) {
+            // 进度行：上一章 | 进度标签 + 滑杆 | 下一章
+            HStack(spacing: 12) {
+                if onPrevChapter != nil {
+                    Button { onPrevChapter?() } label: {
+                        Image(systemName: "chevron.left")
+                            .foregroundStyle(theme.textColor.opacity(0.8))
+                    }
+                    .accessibilityLabel("上一章")
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(progressLabel)
+                        .font(.caption2)
+                        .foregroundStyle(theme.textColor.opacity(0.7))
+                    Slider(
+                        value: Binding(
+                            get: { progressSlider },
+                            set: { newVal in
+                                progressSlider = newVal
+                                applyProgressSlider(newVal, commit: false)
+                            }
+                        ),
+                        in: 0...1,
+                        onEditingChanged: { editing in
+                            isDraggingProgress = editing
+                            if !editing {
+                                applyProgressSlider(progressSlider, commit: true)
+                            }
+                        }
+                    )
+                    .tint(ReaderTheme.tomatoRed)
+                    .accessibilityLabel(progressMode == .chapter ? String(localized: "章节进度") : String(localized: "页进度"))
+                }
+                if onNextChapter != nil {
+                    Button { onNextChapter?() } label: {
+                        Image(systemName: "chevron.right")
+                            .foregroundStyle(theme.textColor.opacity(0.8))
+                    }
+                    .accessibilityLabel("下一章")
+                }
+            }
+            // 模式行：按页/按章 + 亮度
+            HStack(spacing: 12) {
+                Picker("进度", selection: $progressModeRaw) {
+                    Text("按页").tag(0)
+                    Text("按章").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 160)
+                Spacer()
+                Image(systemName: "sun.min")
+                    .font(.caption)
+                    .foregroundStyle(theme.textColor.opacity(0.7))
+                Slider(value: $brightness, in: 0.2...1.0)
+                    .frame(maxWidth: 120)
+                    .tint(ReaderTheme.tomatoRed)
+                    .onChange(of: brightness) { value in
+                        UIScreen.main.brightness = value
+                    }
+                    .accessibilityLabel("亮度")
+            }
+            // 图标行：目录 | Aa | 听书 | 书签 | 自动 | 关闭
+            HStack(spacing: 4) {
+                if onOpenTOC != nil {
+                    chromeButton(String(localized: "目录"), systemImage: "list.bullet") { onOpenTOC?() }
+                }
+                chromeButton("Aa", systemImage: "textformat.size") { showSettings = true }
+                chromeButton(String(localized: "听书"), systemImage: tts.state == .playing ? "pause.circle" : "speaker.wave.2") { toggleTTS() }
+                if onToggleBookmark != nil {
+                    chromeButton(String(localized: "书签"), systemImage: isBookmarked ? "bookmark.fill" : "bookmark") { onToggleBookmark?() }
+                }
+                chromeButton(isAutoPaging ? String(localized: "停自动") : String(localized: "自动"), systemImage: isAutoPaging ? "pause.fill" : "play.fill") { toggleAutoPage() }
+                Spacer()
+                chromeButton(String(localized: "关闭"), systemImage: "xmark") { showChrome = false }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 12)
+    }
+
+    /// 底部图标按钮（图标 + 文字）
+    private func chromeButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 17))
+                Text(title)
+                    .font(.caption2)
+            }
+            .foregroundStyle(theme.textColor.opacity(0.8))
+            .frame(maxWidth: .infinity)
+        }
+        .accessibilityLabel(title)
+    }
+
+    private func handleTap(_ action: ReaderTapAction) {
+        // chrome 展开时：点正文任意位置先收起，避免误翻页
+        if showChrome {
+            showChrome = false
+            return
+        }
+        // 手动点翻页时停止自动翻页
+        if action == .prevPage || action == .nextPage || action == .prevChapter || action == .nextChapter {
+            if isAutoPaging { stopAutoPage() }
+        }
+        switch action {
+        case .toggleMenu:
+            showChrome = true
+        case .prevPage:
+            turnPage(forward: false)
+        case .nextPage:
+            turnPage(forward: true)
+        case .prevChapter:
+            onPrevChapter?()
+        case .nextChapter:
+            onNextChapter?()
+        case .none:
+            break
+        }
+    }
+
+    /// 音量键翻页：KVO 观察输出音量，离散化后交给 VolumePageTurner 防抖并翻页。
+    private func setupVolumeKeyPaging() {
+        volumeKey.isEnabled = volumePageTurn
+        volumeKey.onDirection = { dir in self.turnPage(forward: dir == .forward) }
+        volumeKey.start()
+    }
+
+    private func teardownVolumeKeyPaging() {
+        volumeKey.stop()
+    }
+
+    private func turnPage(forward: Bool) {
+        if isScrollMode {
+            if forward { onNextChapter?() } else { onPrevChapter?() }
+            return
+        }
+        pageTurnForward = forward
+        if forward {
+            if currentPage < pages.count - 1 {
+                currentPage += 1
+            } else {
+                onNextChapter?()
+            }
+        } else {
+            if currentPage > 0 {
+                currentPage -= 1
+            } else {
+                onPrevChapter?()
+            }
+        }
+    }
+
+    /// 听书：未开始时用当前可见正文起播，已开始则暂停/继续
+    private func toggleTTS() {
+        if tts.isActive {
+            tts.toggle()
+        } else {
+            tts.speak(displayContent)
+        }
+    }
+
+    private func toggleAutoPage() {
+        if isAutoPaging {
+            stopAutoPage()
+        } else {
+            startAutoPage()
+        }
+    }
+
+    private func startAutoPage() {
+        stopAutoPage()
+        isAutoPaging = true
+        // 自动翻页时保持常亮
+        UIApplication.shared.isIdleTimerDisabled = true
+        let interval = ReaderAutoPager.clampInterval(autoPageInterval)
+        autoPageInterval = interval
+        autoPageTask = Task { @MainActor in
+            var lastFire: Date?
+            while !Task.isCancelled, isAutoPaging {
+                let now = Date()
+                if ReaderAutoPager.shouldTurn(
+                    now: now, lastFire: lastFire, intervalSeconds: interval,
+                    isRunning: true, isPaused: false
+                ) {
+                    turnPage(forward: true)
+                    lastFire = now
+                }
+                try? await Task.sleep(nanoseconds: 200_000_000) // 200ms 轮询
+            }
+        }
+        Haptics.success()
+    }
+
+    private func stopAutoPage() {
+        isAutoPaging = false
+        autoPageTask?.cancel()
+        autoPageTask = nil
+        applyKeepAwake()
+    }
+
+    private func syncProgressSlider() {
+        switch progressMode {
+        case .page:
+            let global = globalPageOffset + currentPage
+            progressSlider = ReaderProgress.sliderValue(page: global, pageCount: max(totalBookPages, 1))
+        case .chapter:
+            progressSlider = ReaderProgress.sliderValue(chapter: chapterIndex, chapterCount: max(chapterCount, 1))
+        }
+    }
+
+    private func applyProgressSlider(_ value: Double, commit: Bool) {
+        switch progressMode {
+        case .page:
+            guard commit else { return }
+            let global = ReaderProgress.pageIndex(slider: value, pageCount: max(totalBookPages, 1))
+            if global != globalPageOffset + currentPage {
+                onJumpToGlobalPage?(global)
+            }
+        case .chapter:
+            guard commit else { return }
+            let idx = ReaderProgress.chapterIndex(slider: value, chapterCount: max(chapterCount, 1))
+            if idx != chapterIndex {
+                onJumpChapter?(idx)
+            }
+        }
+    }
+
+    private func updateBottomReserved(safeBottom: CGFloat) {
+        bottomReserved = (showChrome ? 110 : 0) + safeBottom
     }
 
     /// P2-F：按"阅读时保持屏幕常亮"设置应用/恢复熄屏策略
@@ -286,6 +893,18 @@ struct ReaderSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     // P2-F：亮度与防熄屏（全局，非 Binding）
     @AppStorage("reader_keep_awake") private var keepAwake = false
+    @AppStorage("reader_page_mode") private var pageMode = 0
+    @AppStorage("reader_page_animation") private var pageAnimationRaw = 0
+    @AppStorage("reader_progress_mode") private var progressModeRaw = 0
+    @AppStorage("reader_tap_layout") private var tapLayoutRaw = 0
+    @AppStorage("reader_auto_page_interval") private var autoPageInterval = ReaderAutoPager.defaultIntervalSeconds
+    @AppStorage("reader_volume_page_turn") private var volumePageTurn = false
+    @AppStorage("reader_orientation") private var readerOrientation = 0
+    @AppStorage("reader_chinese_mode") private var chineseModeRaw = 0
+    @AppStorage("reader_show_global_progress") private var showGlobalProgress = true
+    @AppStorage("reader_page_margin") private var pageMargin = 20.0
+    @AppStorage("reader_paragraph_spacing") private var paragraphSpacing = 0.0
+    @AppStorage("reader_font_design") private var fontDesignRaw = 0
     @State private var brightness: CGFloat = {
         UIScreen.main.brightness
     }()
@@ -296,7 +915,7 @@ struct ReaderSettingsView: View {
                 Section("字号 \(Int(fontSize))") {
                     // P2-F：快捷预设
                     HStack(spacing: 12) {
-                        ForEach([(14, "小"), (18, "中"), (22, "大"), (26, "特大")], id: \.0) { size, label in
+                        ForEach([(14, String(localized: "小")), (18, String(localized: "中")), (22, String(localized: "大")), (26, String(localized: "特大"))], id: \.0) { size, label in
                             Button {
                                 fontSize = CGFloat(size)
                             } label: {
@@ -330,6 +949,120 @@ struct ReaderSettingsView: View {
                         Text("松")
                     }
                 }
+                Section("页边距 \(Int(pageMargin))") {
+                    Slider(value: $pageMargin, in: 10...40, step: 2) {
+                        Text("页边距")
+                    } minimumValueLabel: {
+                        Text("窄")
+                    } maximumValueLabel: {
+                        Text("宽")
+                    }
+                }
+                Section("段距 \(Int(paragraphSpacing))") {
+                    Slider(value: $paragraphSpacing, in: 0...20, step: 1) {
+                        Text("段距")
+                    } minimumValueLabel: {
+                        Text("紧凑")
+                    } maximumValueLabel: {
+                        Text("宽松")
+                    }
+                }
+                Section("字体") {
+                    Picker("字体", selection: $fontDesignRaw) {
+                        Text("默认").tag(0)
+                        Text("衬线").tag(1)
+                        Text("等宽").tag(2)
+                        Text("宋体").tag(3)
+                        Text("楷体").tag(4)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Section("翻页模式") {
+                    Picker("翻页", selection: $pageMode) {
+                        Text("横向翻页").tag(0)
+                        Text("上下滚动").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityLabel("翻页模式")
+                    Toggle("音量键翻页", isOn: $volumePageTurn)
+                }
+                Section("方向") {
+                    Picker("方向", selection: $readerOrientation) {
+                        Text("自动").tag(0)
+                        Text("竖屏").tag(1)
+                        Text("横屏左").tag(2)
+                        Text("横屏右").tag(3)
+                        Text("竖屏+横屏左").tag(4)
+                        Text("竖屏+横屏右").tag(5)
+                    }
+                    .accessibilityLabel("阅读方向")
+                }
+                Section("翻页动画") {
+                    Picker("动画", selection: $pageAnimationRaw) {
+                        Text("滑动").tag(0)
+                        Text("覆盖").tag(1)
+                        Text("无动画").tag(2)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityLabel("翻页动画")
+                }
+                Section("进度条") {
+                    Picker("进度", selection: $progressModeRaw) {
+                        Text("按页").tag(0)
+                        Text("按章").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Section("点击区域") {
+                    Picker("布局", selection: $tapLayoutRaw) {
+                        Text("左中右三列").tag(0)
+                        Text("九宫格").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    Text("左：上一页 · 中：菜单/进度 · 右：下一页")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Section("繁简转换") {
+                    Picker("繁简", selection: $chineseModeRaw) {
+                        ForEach(ChineseConvertMode.allCases, id: \.rawValue) { mode in
+                            Text(NSLocalizedString(mode.displayName, comment: "")).tag(mode.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityLabel("繁简转换")
+                }
+                Section("自动翻页间隔 \(Int(ReaderAutoPager.clampInterval(autoPageInterval))) 秒") {
+                    HStack(spacing: 8) {
+                        ForEach(ReaderAutoPager.presets, id: \.self) { sec in
+                            Button {
+                                autoPageInterval = sec
+                            } label: {
+                                Text("\(Int(sec))s")
+                                    .font(.caption)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(
+                                        Int(autoPageInterval) == Int(sec)
+                                            ? Color.accentColor.opacity(0.2) : Color.clear,
+                                        in: Capsule()
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    Slider(
+                        value: Binding(
+                            get: { ReaderAutoPager.clampInterval(autoPageInterval) },
+                            set: { autoPageInterval = ReaderAutoPager.clampInterval($0) }
+                        ),
+                        in: ReaderAutoPager.minIntervalSeconds...ReaderAutoPager.maxIntervalSeconds,
+                        step: 1
+                    )
+                    Text("阅读页点 ▶ 开始；手动翻页或滑动会停止")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
                 Section("主题") {
                     HStack(spacing: 16) {
                         ForEach(ReaderTheme.all) { t in
@@ -351,7 +1084,7 @@ struct ReaderSettingsView: View {
                     .padding(.vertical, 4)
                 }
                 // P2-F：亮度与防熄屏
-                Section("亮度 \(Int(brightness * 100))%") {
+                Section(String(format: NSLocalizedString("亮度 %lld%%", comment: ""), Int(brightness * 100))) {
                     Slider(value: $brightness, in: 0.2...1.0) {
                         Text("亮度")
                     } minimumValueLabel: {
@@ -364,6 +1097,7 @@ struct ReaderSettingsView: View {
                     }
                 }
                 Section {
+                    Toggle("左下角显示全书进度", isOn: $showGlobalProgress)
                     Toggle("阅读时保持屏幕常亮", isOn: $keepAwake)
                         .onChange(of: keepAwake) { on in
                             UIApplication.shared.isIdleTimerDisabled = on
@@ -381,5 +1115,42 @@ struct ReaderSettingsView: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// 音量键翻页观察器（引用类型，SwiftUI 用 `@State` 留住引用）。
+/// 用 KVO 观察 `AVAudioSession.outputVolume`（版本安全，不依赖 iOS 16.4 的新通知符号），
+/// 把连续音量变化离散化为上下事件，交给 `VolumePageTurner` 防抖后回调方向。
+final class VolumeKeyObserver {
+    var onDirection: ((VolumeTurnDirection) -> Void)?
+    private let turner = VolumePageTurner()
+    private var observation: NSKeyValueObservation?
+    private var lastVolume: Float = AVAudioSession.sharedInstance().outputVolume
+
+    var isEnabled = false {
+        didSet { turner.isEnabled = isEnabled }
+    }
+
+    func start() {
+        lastVolume = AVAudioSession.sharedInstance().outputVolume
+        turner.isEnabled = isEnabled
+        observation = AVAudioSession.sharedInstance().observe(\.outputVolume) { [weak self] session, _ in
+            DispatchQueue.main.async { self?.volumeChanged(session.outputVolume) }
+        }
+    }
+
+    func stop() {
+        observation?.invalidate()
+        observation = nil
+    }
+
+    private func volumeChanged(_ current: Float) {
+        guard isEnabled else { return }
+        let delta = current - lastVolume
+        guard abs(delta) >= 0.02 else { return }
+        lastVolume = current
+        if let dir = turner.onVolumeChange(isUp: delta > 0) {
+            onDirection?(dir)
+        }
     }
 }

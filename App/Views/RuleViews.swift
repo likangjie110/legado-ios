@@ -48,6 +48,12 @@ struct TxtTocRulesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                Button("导入默认") {
+                    importDefaults()
+                }
+                .accessibilityLabel("导入默认规则")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button("添加") {
                     editing = nil
                     showEditor = true
@@ -69,6 +75,19 @@ struct TxtTocRulesView: View {
         var r = rule
         r.enable = enabled
         try? container.system.saveTxtTocRule(r)
+    }
+
+    /// 一键导入内置默认 TXT 目录规则（按名称去重）
+    private func importDefaults() {
+        do {
+            let added = try DefaultData.importTxtTocDefaultRules(into: container.system)
+            rules = (try? container.system.allTxtTocRules()) ?? []
+            Haptics.success()
+            // 无 toast 机制则静默；导入结果体现在列表条数
+            _ = added
+        } catch {
+            // 静默失败，不打断
+        }
     }
 }
 
@@ -100,7 +119,7 @@ struct TxtTocRuleEditorView: View {
                     Toggle("启用", isOn: $enable)
                 }
             }
-            .navigationTitle(rule == nil ? "添加规则" : "编辑规则")
+            .navigationTitle(rule == nil ? String(localized: "添加规则") : String(localized: "编辑规则"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -181,6 +200,12 @@ struct DictRulesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                Button("导入默认") {
+                    importDefaults()
+                }
+                .accessibilityLabel("导入默认词典")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button("添加") {
                     editing = nil
                     showEditor = true
@@ -202,6 +227,18 @@ struct DictRulesView: View {
         var r = rule
         r.enabled = enabled
         try? container.system.saveDictRule(r)
+    }
+
+    /// 一键导入内置默认词典规则（按名称去重；用户点击「导入默认」即显式接受 best-effort 默认源）
+    private func importDefaults() {
+        do {
+            let added = try DefaultData.importDefaultDictRules(into: container.system)
+            rules = (try? container.system.allDictRules()) ?? []
+            Haptics.success()
+            _ = added
+        } catch {
+            // 静默失败，不打断
+        }
     }
 }
 
@@ -231,7 +268,7 @@ struct DictRuleEditorView: View {
                     Toggle("启用", isOn: $enabled)
                 }
             }
-            .navigationTitle(rule == nil ? "添加规则" : "编辑规则")
+            .navigationTitle(rule == nil ? String(localized: "添加规则") : String(localized: "编辑规则"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

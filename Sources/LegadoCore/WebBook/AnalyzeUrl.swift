@@ -248,6 +248,11 @@ public final class AnalyzeUrl {
         return value
     }
 
+    /// 追加请求头（登录 Cookie 注入等；覆盖同名已有值）。
+    public func addHeader(_ field: String, _ value: String) {
+        headerMap[field] = value
+    }
+
     public func get(_ key: String) -> String {
         if let v = variables[key], !v.isEmpty { return v }
         return source?.get(key) ?? ""

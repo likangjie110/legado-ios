@@ -194,6 +194,20 @@ Web 服务器经**真实 NWListener + URLSession 集成测试**（HTTP API + 静
   1. **TestFlight 实际发布**：需 Apple Developer 账号 + 签名证书（步骤见 docs/release.md）
   2. **Widget 显示最近阅读**：需 App Group 共享数据库（当前为入口 Widget）
 
+- **差距基线**：完整的「功能未合并 + UI 逻辑不一致」清单见 **[docs/gap-analysis.md](gap-analysis.md)**（P0–P2 分级，2026-08-09 盘点）。实施工作包后回填状态并同步本文档。
+- **P0 完成（2026-08-10）**：替换净化接入阅读正文、阅读记录写入、长按选词/查词/朗读选中、书签/全文搜索/阅读记录跳转、整本下载入口（详见 gap-analysis.md 第 9 节实施记录）。
+- **P1-1 完成（2026-08-10）**：书架分组切换/分组管理、6 种排序、列表/网格布局切换（详见 gap-analysis.md 第 9 节实施记录）。
+- **P1-2 完成（2026-08-10）**：书源检测（六类校验）、7 种排序、快捷筛选、批量操作、JSON 导出、编辑字段补齐、登录 Cookie 持久化（详见 gap-analysis.md 第 9 节实施记录）。
+- **P1-3 + P1-4 完成（2026-08-10）**：RSS 分类 Tab/布局切换/WebView 正文；TTS 后台模式 + 定时停止（详见 gap-analysis.md 第 9 节实施记录）。
+- **P2 第 1 批完成（2026-08-10）**：导出书籍 TXT、书签导出（JSON/Markdown）、Web 服务 API 补齐 15 端点（详见 gap-analysis.md 第 9 节实施记录）。
+- **P2 第 2 批完成（2026-08-10）**：深链协议扩展（`legado://import` 全类型自动识别）+ 剪贴板 `#L:` 口令导入（详见 gap-analysis.md 第 9 节实施记录）。
+- **P2 第 3 批完成（2026-08-10）**：WebDAV 自动备份（间隔/保留策略/设置页配置，详见 gap-analysis.md 第 9 节实施记录）。
+- **P2 第 4 批完成（2026-08-10）**：本地密码锁（SHA256 + 启动锁屏）、导出 EPUB v1（详见 gap-analysis.md 第 9 节实施记录）。
+- **P2 第 5 批完成（2026-08-10）**：设置中心 v1（主题强调色/封面占位/Web 端口，详见 gap-analysis.md 第 9 节实施记录）。
+- **P2 第 6 批完成（2026-08-10）**：Web 服务 /cover /image 图片代理 + 深链 theme/readConfig 类型（详见 gap-analysis.md 第 9 节实施记录）。
+- **P2 第 7 批完成（2026-08-10）**：Widget 增强——App Group 共享数据库（WAL 跨进程）+ 最近阅读显示 + `legado://read` 深链开书（详见 gap-analysis.md 第 9 节实施记录）。
+- **P2 第 8 批完成（2026-08-10）**：隐私协议首启、About 更新日志、深链 addToBookshelf（详见 gap-analysis.md 第 9 节实施记录）。
+
 - **P1**：analyzeRule 规则引擎（SwiftSoup/JSONPath/XPath/Regex）+ JavaScriptCore 书源 JS 引擎 + `java` 桥
 - **P2**：书源搜索/发现/书籍详情/书架（Kingfisher、UserDefaults）
 - **P3**：阅读器 + TXT/EPUB/UMD 解析 + 本地文件导入

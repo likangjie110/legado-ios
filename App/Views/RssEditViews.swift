@@ -32,18 +32,18 @@ struct RssSourceEditView: View {
                     Toggle("启用", isOn: $enabled)
                 }
                 Section("规则") {
-                    ruleEditor("文章列表规则", $ruleArticles)
-                    ruleEditor("标题规则", $ruleTitle)
-                    ruleEditor("链接规则", $ruleLink)
-                    ruleEditor("正文规则", $ruleContent)
-                    ruleEditor("下一页规则", $ruleNextPage)
+                    ruleEditor(String(localized: "文章列表规则"), $ruleArticles)
+                    ruleEditor(String(localized: "标题规则"), $ruleTitle)
+                    ruleEditor(String(localized: "链接规则"), $ruleLink)
+                    ruleEditor(String(localized: "正文规则"), $ruleContent)
+                    ruleEditor(String(localized: "下一页规则"), $ruleNextPage)
                 }
                 Section {
                     TextField("搜索 URL（可选）", text: $searchUrl)
                         .textInputAutocapitalization(.never)
                 }
             }
-            .navigationTitle(source == nil ? "添加 RSS 源" : "编辑 RSS 源")
+            .navigationTitle(source == nil ? String(localized: "添加 RSS 源") : String(localized: "编辑 RSS 源"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -145,7 +145,7 @@ struct RssSourceDebugView: View {
                 .disabled(running || rule.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             Section("结果") {
-                Text(result.isEmpty ? "（空）" : result)
+                Text(result.isEmpty ? String(localized: "（空）") : result)
                     .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
             }
@@ -166,7 +166,7 @@ struct RssSourceDebugView: View {
             let bridge = DefaultJavaSourceBridge(key: source.sourceUrl, client: container.httpClient)
             let engine = LegadoScriptEngine(bridge: bridge)
             let analyzeRule = AnalyzeRule(variables: [:], source: bridge, engine: engine)
-            analyzeRule.setContent(content.isEmpty ? "<html><body>测试</body></html>" : content,
+            analyzeRule.setContent(content.isEmpty ? "<html><body>\(String(localized: "测试"))</body></html>" : content,
                                    baseUrl: source.sourceUrl)
             let value = analyzeRule.getString(rule)
             await MainActor.run {

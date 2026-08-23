@@ -6,6 +6,9 @@ struct LegadoApp: App {
     /// 应用级依赖容器（打开数据库、提供 Repository）
     @StateObject private var container: AppContainer
     @StateObject private var router: AppRouter
+    @Environment(\.scenePhase) private var scenePhase
+    /// B8：动态界面方向（AppDelegate 适配）
+    @UIApplicationDelegateAdaptor(LegadoAppDelegate.self) private var appDelegate
 
     init() {
         AudioSessionManager.configure()
@@ -20,6 +23,12 @@ struct LegadoApp: App {
                 .environmentObject(router)
                 .onOpenURL { url in
                     handleOpenURL(url)
+                }
+                .onChange(of: scenePhase) { phase in
+                    if phase == .active, let msg = container.importShareFile() {
+                        router.importMessage = msg
+                        router.selectedTab = 3
+                    }
                 }
         }
     }

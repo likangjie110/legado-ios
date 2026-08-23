@@ -3,16 +3,19 @@ import LegadoCore
 
 // MARK: - 书籍信息编辑（等价 Android BookInfoEditActivity）
 
-/// 书籍元数据编辑：书名/作者/简介/标签
+/// 书籍元数据编辑：书名/作者/简介/类型 + 分组归属（P1-1）
 struct BookEditView: View {
     let book: Book
     let onSave: (Book) -> Void
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var container: AppContainer
 
     @State private var name = ""
     @State private var author = ""
     @State private var kind = ""
     @State private var intro = ""
+    @State private var groups: [BookGroup] = []
+    @State private var selectedGroupIds: Set<Int64> = []
 
     var body: some View {
         NavigationStack {
@@ -25,6 +28,22 @@ struct BookEditView: View {
                 Section("简介") {
                     TextEditor(text: $intro)
                         .frame(minHeight: 120)
+                }
+                if !groups.isEmpty {
+                    Section("分组") {
+                        ForEach(groups, id: \.groupId) { group in
+                            Toggle(group.groupName, isOn: Binding(
+                                get: { selectedGroupIds.contains(group.groupId) },
+                                set: { on in
+                                    if on {
+                                        selectedGroupIds.insert(group.groupId)
+                                    } else {
+                                        selectedGroupIds.remove(group.groupId)
+                                    }
+                                }
+                            ))
+                        }
+                    }
                 }
             }
             .navigationTitle("编辑书籍")
@@ -45,6 +64,10 @@ struct BookEditView: View {
             author = book.author
             kind = book.kind ?? ""
             intro = book.intro ?? ""
+            groups = (try? container.sources.allGroups())?.filter { $0.groupId > 0 } ?? []
+            selectedGroupIds = Set(groups.map(\.groupId).filter {
+                (book.group & BookshelfGroup.groupBit($0)) != 0
+            })
         }
     }
 
@@ -54,6 +77,12 @@ struct BookEditView: View {
         b.author = author.trimmingCharacters(in: .whitespacesAndNewlines)
         b.kind = kind.isEmpty ? nil : kind
         b.intro = intro.isEmpty ? nil : intro
+        // 分组位掩码：仅保留已选分组（未显示的旧位清掉）
+        var mask: Int64 = 0
+        for groupId in selectedGroupIds where groupId > 0 {
+            mask |= BookshelfGroup.groupBit(groupId)
+        }
+        b.group = mask
         onSave(b)
         dismiss()
     }
@@ -87,7 +116,7 @@ struct BookshelfManageView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button(editing ? "完成" : "选择") {
+                Button(editing ? String(localized: "完成") : String(localized: "选择")) {
                     editing.toggle()
                     selection = []
                 }
@@ -179,9 +208,9 @@ struct RemoteImportView: View {
                         bookUrl: imported.book.bookUrl, chapterUrl: chapter.url,
                         content: i < imported.contents.count ? imported.contents[i] : "")
                 }
-                message = "已导入《\(imported.book.name)》\(imported.chapters.count) 章"
+                message = String(format: NSLocalizedString("已导入《%@》%lld 章", comment: ""), imported.book.name, imported.chapters.count)
             } catch {
-                message = "导入失败: \(error.localizedDescription)"
+                message = String(format: NSLocalizedString("导入失败: %@", comment: ""), error.localizedDescription)
             }
             importing = false
         }

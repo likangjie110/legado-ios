@@ -19,6 +19,30 @@ public struct BookmarkRepository {
         }
     }
 
+    /// 某本书书签（一次性查询，目录 sheet 用）
+    public func bookmarks(bookName: String, bookAuthor: String) throws -> [Bookmark] {
+        try db.read { db in
+            try Bookmark
+                .filter(Column("bookName") == bookName && Column("bookAuthor") == bookAuthor)
+                .order(Column("chapterIndex").asc, Column("time").desc)
+                .fetchAll(db)
+        }
+    }
+
+    /// 优先按 bookUrl，回退 name+author
+    public func bookmarks(bookUrl: String?, bookName: String, bookAuthor: String) throws -> [Bookmark] {
+        if let bookUrl, !bookUrl.isEmpty {
+            let byUrl: [Bookmark] = try db.read { db in
+                try Bookmark
+                    .filter(Column("bookUrl") == bookUrl)
+                    .order(Column("chapterIndex").asc, Column("time").desc)
+                    .fetchAll(db)
+            }
+            if !byUrl.isEmpty { return byUrl }
+        }
+        return try bookmarks(bookName: bookName, bookAuthor: bookAuthor)
+    }
+
     /// 全部书签（响应式，等价 Android AllBookmarkActivity）
     public func flowAllBookmarks() -> AsyncStream<[Bookmark]> {
         db.stream { db in

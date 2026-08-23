@@ -53,6 +53,7 @@ struct BackupRestoreView: View {
     @State private var showImporter = false
     @State private var message: String?
     @State private var password = ""
+    @State private var restoreIgnore: Set<BackupManager.RestoreCategory> = []
 
     var body: some View {
         List {
@@ -72,6 +73,28 @@ struct BackupRestoreView: View {
                 Text("导入")
             } footer: {
                 Text("支持导入 legado-E 导出的 .zip 备份（含 AES 加密文件）。")
+            }
+            Section {
+                Toggle("书", isOn: Binding(
+                    get: { restoreIgnore.contains(.books) },
+                    set: { toggleIgnore(.books, on: $0) }
+                ))
+                Toggle("章节", isOn: Binding(
+                    get: { restoreIgnore.contains(.chapters) },
+                    set: { toggleIgnore(.chapters, on: $0) }
+                ))
+                Toggle("书源", isOn: Binding(
+                    get: { restoreIgnore.contains(.bookSources) },
+                    set: { toggleIgnore(.bookSources, on: $0) }
+                ))
+                Toggle("分组", isOn: Binding(
+                    get: { restoreIgnore.contains(.bookGroups) },
+                    set: { toggleIgnore(.bookGroups, on: $0) }
+                ))
+            } header: {
+                Text("恢复忽略清单")
+            } footer: {
+                Text("勾选的类别在导入 JSON 备份时将被跳过（不影响 Android zip 导入）。")
             }
             if let message {
                 Section {
@@ -98,9 +121,9 @@ struct BackupRestoreView: View {
             let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
             let url = dir.appendingPathComponent("legado-backup-\(Int(Date().timeIntervalSince1970)).json")
             try data.write(to: url)
-            message = "已导出到 Documents/\(url.lastPathComponent)"
+            message = String(localized: "已导出到 Documents/\(url.lastPathComponent)")
         } catch {
-            message = "导出失败: \(error.localizedDescription)"
+            message = String(localized: "导出失败: \(error.localizedDescription)")
         }
     }
 
@@ -111,22 +134,30 @@ struct BackupRestoreView: View {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             guard let data = try? Data(contentsOf: url) else {
-                message = "读取文件失败"
+                message = String(localized: "读取文件失败")
                 return
             }
             do {
                 if url.pathExtension.lowercased() == "zip" {
                     let r = try AndroidBackupImporter.importZip(data: data, password: password, database: container.database)
-                    message = "已导入 Android 备份：书籍 \(r.books) · 书源 \(r.bookSources) · 分组 \(r.bookGroups)"
+                    message = String(localized: "已导入 Android 备份：书籍 \(r.books) · 书源 \(r.bookSources) · 分组 \(r.bookGroups)")
                 } else {
-                    let count = try BackupManager.importBackup(data: data, database: container.database)
-                    message = "已恢复 \(count) 本书"
+                    let count = try BackupManager.importBackup(data: data, database: container.database, ignore: restoreIgnore)
+                    message = String(localized: "已恢复 \(count) 本书")
                 }
             } catch {
-                message = "导入失败: \(error.localizedDescription)"
+                message = String(localized: "导入失败: \(error.localizedDescription)")
             }
         case .failure(let error):
             message = error.localizedDescription
+        }
+    }
+
+    private func toggleIgnore(_ category: BackupManager.RestoreCategory, on: Bool) {
+        if on {
+            restoreIgnore.insert(category)
+        } else {
+            restoreIgnore.remove(category)
         }
     }
 }
@@ -166,6 +197,31 @@ struct TtsSettingsView: View {
                     }
                 }
             }
+            Section {
+                if let remain = container.tts.timerRemaining {
+                    LabeledContent("剩余时间") {
+                        Text("\(remain / 60) 分 \(remain % 60) 秒")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                HStack(spacing: 8) {
+                    ForEach([10, 15, 30, 60, 90, 180], id: \.self) { minutes in
+                        Button("\(minutes)") {
+                            container.tts.startTimer(minutes: minutes)
+                        }
+                        .buttonStyle(.bordered)
+                        .font(.caption)
+                    }
+                }
+                Button("关闭定时", role: .destructive) {
+                    container.tts.cancelTimer()
+                }
+                .disabled(container.tts.timerRemaining == nil)
+            } header: {
+                Text("定时停止")
+            } footer: {
+                Text("定时到点后自动停止朗读（分钟）。")
+            }
         }
         .navigationTitle("TTS 设置")
         .navigationBarTitleDisplayMode(.inline)
@@ -175,18 +231,25 @@ struct TtsSettingsView: View {
     }
 }
 
-/// WebDAV 配置与备份同步
+/// WebDAV 配置与备份同步（P2：含自动备份配置）
 struct WebDavSettingsView: View {
     @EnvironmentObject private var container: AppContainer
     @AppStorage("webdav_url") private var baseURL = ""
     @AppStorage("webdav_user") private var username = ""
     @AppStorage("webdav_pass") private var password = ""
     @State private var message: String?
+    @State private var autoBackup = WebDavBackupConfig()
+    @AppStorage("webdav_keep_latest") private var keepLatestOnly = false
+    @State private var existingKeep = 5
 
     private var client: WebDavClient? {
         guard !baseURL.isEmpty else { return nil }
         return WebDavClient(config: WebDavConfig(baseURL: baseURL, username: username, password: password),
                             client: container.httpClient)
+    }
+
+    private var scheduler: WebDavBackupScheduler {
+        WebDavBackupScheduler()
     }
 
     var body: some View {
@@ -202,6 +265,22 @@ struct WebDavSettingsView: View {
             Section("操作") {
                 Button("测试连接") { test() }
                 Button("上传备份") { upload() }
+                Button("同步阅读进度") { syncProgress() }
+            }
+            Section {
+                Toggle("自动备份", isOn: $autoBackup.enabled)
+                Stepper(value: $autoBackup.intervalHours, in: 1...168) {
+                    Text("间隔 \(autoBackup.intervalHours) 小时")
+                }
+                Stepper(value: $autoBackup.keepLatest, in: 1...50) {
+                    Text("保留最近 \(autoBackup.keepLatest) 份")
+                }
+                .disabled(keepLatestOnly)
+                Toggle("仅保留最新备份", isOn: $keepLatestOnly)
+            } header: {
+                Text("自动备份")
+            } footer: {
+                Text("到点自动导出 JSON 到 /legado-backup/，并按保留份数清理旧备份（配置随保存生效）。")
             }
             if let message {
                 Section {
@@ -211,19 +290,37 @@ struct WebDavSettingsView: View {
         }
         .navigationTitle("WebDAV")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            autoBackup = scheduler.config
+            if keepLatestOnly {
+                existingKeep = max(autoBackup.keepLatest, 5)
+                autoBackup.keepLatest = 1
+            }
+        }
+        .onChange(of: autoBackup) { config in
+            scheduler.config = config
+        }
+        .onChange(of: keepLatestOnly) { only in
+            if only {
+                existingKeep = autoBackup.keepLatest
+                autoBackup.keepLatest = 1
+            } else {
+                autoBackup.keepLatest = existingKeep
+            }
+        }
     }
 
     private func test() {
         Task {
             guard let client else {
-                message = "请先填写服务器地址"
+                message = String(localized: "请先填写服务器地址")
                 return
             }
             do {
                 let items = try await client.list("/")
-                message = "连接成功，根目录 \(items.count) 个条目"
+                message = String(localized: "连接成功，根目录 \(items.count) 个条目")
             } catch {
-                message = "连接失败: \(error.localizedDescription)"
+                message = String(localized: "连接失败: \(error.localizedDescription)")
             }
         }
     }
@@ -231,16 +328,46 @@ struct WebDavSettingsView: View {
     private func upload() {
         Task {
             guard let client else {
-                message = "请先填写服务器地址"
+                message = String(localized: "请先填写服务器地址")
                 return
             }
             do {
                 try await client.mkdir("/legado-backup/")
                 let data = try BackupManager.export(database: container.database)
-                try await client.put("/legado-backup/legado-\(Int(Date().timeIntervalSince1970)).json", data: data)
-                message = "备份已上传"
+                try await client.put("/legado-backup/legado-\(Int(Date().timeIntervalSince1970 * 1000)).json", data: data)
+                scheduler.markRun() // 手动备份同样记录时间，避免与自动备份撞期
+                message = String(localized: "备份已上传")
             } catch {
-                message = "上传失败: \(error.localizedDescription)"
+                message = String(localized: "上传失败: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func syncProgress() {
+        Task {
+            guard let client else {
+                await MainActor.run { message = String(localized: "请先填写服务器地址") }
+                return
+            }
+            do {
+                let data: Data
+                do {
+                    data = try await client.get("/legado-backup/legado-progress.json")
+                } catch let webdavError as WebDavClient.WebDavError {
+                    // 404（含目录/文件不存在）视为远端无进度文件
+                    if case .http(let code) = webdavError, code == 404 {
+                        await MainActor.run { message = String(localized: "远端无进度文件") }
+                        return
+                    }
+                    throw webdavError
+                }
+                let remote = try JSONDecoder().decode([ProgressEntry].self, from: data)
+                let local = ProgressSync.entries(from: (try? container.books.allBooks()) ?? [])
+                let merged = ProgressSync.merge(local: local, remote: remote)
+                try ProgressSync.apply(merged, into: container.books)
+                await MainActor.run { message = String(localized: "已同步 \(merged.count) 条进度") }
+            } catch {
+                await MainActor.run { message = String(localized: "同步失败: \(error.localizedDescription)") }
             }
         }
     }

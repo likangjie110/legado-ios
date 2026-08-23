@@ -183,6 +183,35 @@ xcrun simctl spawn "iPhone 17" launchctl list | grep legado
 
 打开 `Legado.xcodeproj`，选 `Legado` scheme + 一个模拟器，Cmd+R 运行即可。Cmd+U 跑测试目前会遇到 6.2 提到的链接问题。
 
+### 6.5 UI 测试（必须）
+
+**项目规范：任何 UI/布局/路由/渲染数据改动，必须用 XCUITest 验证后才能算完成；只 build 不算 UI 验证。没有现成用例时要新增一个。**
+
+UI 测试目标 `LegadoUITests` 可以单独跑（不受 6.2 的 `LegadoCoreTests` 链接问题影响）：
+
+```bash
+# 跑单个 UI 用例
+xcodebuild test \
+  -project Legado.xcodeproj \
+  -scheme Legado \
+  -destination 'platform=iOS Simulator,id=<设备UDID>' \
+  -only-testing:LegadoUITests/LegadoUITests/<用例名>
+
+# 跑多个
+xcodebuild test -project Legado.xcodeproj -scheme Legado \
+  -destination 'platform=iOS Simulator,id=<设备UDID>' \
+  -only-testing:LegadoUITests/LegadoUITests/用例A \
+  -only-testing:LegadoUITests/LegadoUITests/用例B
+```
+
+约定：
+
+- 每个 UI 测试以 `-uitest-reset`（清库与章节缓存）启动，保证状态确定；本地阅读器用例加 `-uitest-seed-reader` 预置本地书，零网络。
+- UI 断言优先走无障碍标识（`accessibilityLabel`），列表懒加载元素用 `scrollUntilFound`/`tapWhenHittable`。
+- 纯视觉类回归（如首页空白、图标栏）不能只看 `staticTexts.exists`——无障碍树看不出「渲染空白」，需要加像素级断言（参考 `contentTextPixelRatio()`）或用模拟器截图 OCR 复核。
+
+设备 UDID 用 `xcrun simctl list devices available` 查询。
+
 ## 7. 常见问题
 
 - **`swift build`/`swift test` 首次很慢或失败**：一般是在解析依赖，需要能访问 github.com；网络恢复后重跑通常就好，解析过的会缓存在 `.build/` 里。

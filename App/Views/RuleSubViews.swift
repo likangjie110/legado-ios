@@ -8,21 +8,25 @@ struct RuleSubsView: View {
     @EnvironmentObject private var container: AppContainer
     @State private var subs: [RuleSub] = []
     @State private var showAdd = false
+    @AppStorage("rulesub_auto_update") private var autoUpdateAll = false
 
     var body: some View {
         List {
-            Section("规则订阅（\(subs.count)）") {
-                ForEach(subs, id: \.id) { sub in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(sub.name.isEmpty ? sub.url : sub.name).font(.body).lineLimit(1)
-                        Text(sub.url).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
+            Section {
+                Toggle("启用自动更新", isOn: $autoUpdateAll)
+            } header: {
+                Text("规则订阅（\(subs.count)）")
+            }
+            Section {
+                ForEach(subs.indices, id: \.self) { i in
+                    RuleSubRow(sub: $subs[i])
                 }
                 .onDelete { offsets in
-                    for i in offsets {
+                    for i in offsets.sorted(by: >) {
                         if let id = subs[i].id {
                             try? container.system.deleteRuleSub(id: id)
                         }
+                        subs.remove(at: i)
                     }
                 }
             }
@@ -57,7 +61,13 @@ struct RuleSubAddView: View {
     @State private var type = 0
     @State private var fetching = false
     @State private var message: String?
-    private let typeNames = ["书源", "RSS 源", "正文替换", "TXT 目录规则"]
+    @AppStorage("rule_sub_add_auto_update") private var autoUpdate = false
+    private let typeNames = [
+        String(localized: "书源"),
+        String(localized: "RSS 源"),
+        String(localized: "正文替换"),
+        String(localized: "TXT 目录规则"),
+    ]
 
     var body: some View {
         NavigationStack {
@@ -72,6 +82,7 @@ struct RuleSubAddView: View {
                             Text(t).tag(i)
                         }
                     }
+                    Toggle("自动更新", isOn: $autoUpdate)
                 }
                 Section {
                     Button {
@@ -104,45 +115,47 @@ struct RuleSubAddView: View {
         fetching = true
         message = nil
         Task {
-            do {
-                let text = try await BookSourceImporter.fetchText(url: urlText, client: container.httpClient)
-                var applied = 0
-                switch type {
-                case 0: // 书源
-                    for s in BookSourceImporter.parse(text) {
-                        try? container.sources.saveSource(s)
-                        applied += 1
-                    }
-                case 1: // RSS 源
-                    for s in RssSourceImporter.parse(text) {
-                        try? container.rss.saveSource(s)
-                        applied += 1
-                    }
-                case 2: // 正文替换
-                    for r in (try? JSONDecoder().decode([ReplaceRule].self, from: Data(text.utf8))) ?? [] {
-                        try? container.search.saveReplaceRule(r)
-                        applied += 1
-                    }
-                default: // TXT 目录规则
-                    for r in (try? JSONDecoder().decode([TxtTocRule].self, from: Data(text.utf8))) ?? [] {
-                        try? container.system.saveTxtTocRule(r)
-                        applied += 1
-                    }
-                }
-                // 保存订阅记录
+            let result = await container.applyRuleSub(url: urlText, type: Int64(type))
+            if let error = result.error {
+                message = String(format: NSLocalizedString("拉取失败: %@", comment: ""), error)
+            } else {
+                // 保存订阅记录（视图层构造；自动更新不写订阅记录，只改内容）
                 var sub = RuleSub()
                 sub.name = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? urlText : name
                 sub.url = urlText
                 sub.type = Int64(type)
                 sub.customOrder = Int64(Date().timeIntervalSince1970)
-                sub.update = true
+                sub.autoUpdate = autoUpdate
                 onSave(sub)
-                message = "已应用 \(applied) 条规则"
-            } catch {
-                message = "拉取失败: \(error.localizedDescription)"
+                message = String(format: NSLocalizedString("已应用 %lld 条规则", comment: ""), result.applied)
             }
             fetching = false
         }
+    }
+}
+
+/// 规则订阅单行：名称/地址 + 「自动更新」开关 + 更新间隔（小时）。
+/// 开关/间隔变更即写回 `ruleSubs`（saveRuleSub）。
+struct RuleSubRow: View {
+    @EnvironmentObject private var container: AppContainer
+    @Binding var sub: RuleSub
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(sub.name.isEmpty ? sub.url : sub.name).font(.body).lineLimit(1)
+            Text(sub.url).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Toggle("自动更新", isOn: $sub.autoUpdate)
+                .onChange(of: sub.autoUpdate) { _ in persist() }
+            Stepper(value: $sub.updateInterval, in: 0...720) {
+                Text(sub.updateInterval > 0 ? String(format: NSLocalizedString("更新间隔：%lld 小时", comment: ""), sub.updateInterval) : String(format: NSLocalizedString("更新间隔：默认（24 小时）", comment: "")))
+            }
+            .onChange(of: sub.updateInterval) { _ in persist() }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func persist() {
+        try? container.system.saveRuleSub(sub)
     }
 }
 
@@ -208,6 +221,6 @@ struct CodeEditView: View {
         source.jsLib = jsLib.isEmpty ? nil : jsLib
         source.ruleContent = ruleContent.isEmpty ? nil : ruleContent
         try? container.sources.saveSource(source)
-        message = "已保存 \(source.bookSourceName) 的代码"
+        message = String(format: NSLocalizedString("已保存 %@ 的代码", comment: ""), source.bookSourceName)
     }
 }

@@ -58,7 +58,7 @@ public final class AVSpeechTtsEngine: NSObject, TtsEngine, AVSpeechSynthesizerDe
 }
 
 /// TTS 队列控制器：文本序列逐段朗读，自动推进。
-/// 纯逻辑可测（配合 FakeTtsEngine）。
+/// 纯逻辑可测（配合 FakeTtsEngine；定时停止可注入时钟）。
 public final class TtsController {
     public enum State: Equatable {
         case idle, playing, paused
@@ -74,10 +74,14 @@ public final class TtsController {
     public var volume: Float = 1.0
 
     private let engine: any TtsEngine
+    private let clock: () -> Date
     private var texts: [String] = []
+    /// 定时停止截止时刻（nil 未开启）
+    public private(set) var timerDeadline: Date?
 
-    public init(engine: any TtsEngine) {
+    public init(engine: any TtsEngine, clock: @escaping () -> Date = { Date() }) {
         self.engine = engine
+        self.clock = clock
         engine.onFinished = { [weak self] in
             self?.speakNext()
         }
@@ -114,6 +118,43 @@ public final class TtsController {
     }
 
     public var isActive: Bool { state != .idle }
+
+    /// 朗读段数（App 层显示「第 x/y 段」）
+    public var segmentCount: Int { texts.count }
+
+    /// 跳转到指定段并朗读（上一段/下一段；抑制 stop 触发 speakNext）
+    public func jump(to index: Int) {
+        guard !texts.isEmpty else { return }
+        let target = min(max(index, 0), texts.count - 1)
+        currentIndex = target
+        let finished = engine.onFinished
+        engine.onFinished = nil
+        engine.stop()
+        engine.onFinished = finished
+        state = .playing
+        notify()
+        speakCurrent()
+    }
+
+    // MARK: - 定时停止（P1-4）
+
+    /// 开启定时停止：从当前时刻起 `seconds` 秒后自动停止（≤0 视为取消）。
+    public func startTimer(_ seconds: Int) {
+        timerDeadline = seconds > 0 ? clock().addingTimeInterval(TimeInterval(seconds)) : nil
+    }
+
+    public func cancelTimer() {
+        timerDeadline = nil
+    }
+
+    /// 检查定时（App 层每秒调用）；到点自动停止并清除定时。
+    public func tick(now: Date? = nil) {
+        guard let deadline = timerDeadline else { return }
+        let current = now ?? clock()
+        guard current >= deadline else { return }
+        timerDeadline = nil
+        stop()
+    }
 
     // MARK: - 私有
 

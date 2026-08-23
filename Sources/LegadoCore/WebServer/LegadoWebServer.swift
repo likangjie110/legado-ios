@@ -4,21 +4,31 @@ import Network
 /// 局域网 Web 服务器（等价 Android NanoHTTPD + WebSocketServer）。
 ///
 /// - HTTP/1.1：静态文件（内置 Vue3 web/ 前端）+ JSON API（走 WebServerRouter）
-/// - WebSocket：`/searchBook?key=…` 搜索流式回包（逐本书 JSON 帧）
+/// - WebSocket：`/searchBook?key=…` 搜索流式回包；`/bookSourceDebug`、`/rssSourceDebug` 源列表流式回包
 public final class LegadoWebServer {
     private var listener: NWListener?
     private let router: WebServerRouter
     private let searchProvider: ((String) -> [SearchBook])?
+    private let bookSourceProvider: (() -> [BookSource])?
+    private let rssSourceProvider: (() -> [RssSource])?
 
     public let port: UInt16
     public private(set) var isRunning = false
     /// 实际绑定端口（port 传 0 时由系统分配）
     public private(set) var boundPort: UInt16 = 0
 
-    public init(port: UInt16 = 8080, router: WebServerRouter, searchProvider: ((String) -> [SearchBook])? = nil) {
+    public init(
+        port: UInt16 = 8080,
+        router: WebServerRouter,
+        bookSourceProvider: (() -> [BookSource])? = nil,
+        rssSourceProvider: (() -> [RssSource])? = nil,
+        searchProvider: ((String) -> [SearchBook])? = nil
+    ) {
         self.port = port
         self.router = router
         self.searchProvider = searchProvider
+        self.bookSourceProvider = bookSourceProvider
+        self.rssSourceProvider = rssSourceProvider
     }
 
     public func start() throws {
@@ -167,7 +177,54 @@ public final class LegadoWebServer {
             "Upgrade: websocket\r\nConnection: Upgrade\r\n" +
             "Sec-WebSocket-Accept: \(accept)\r\n\r\n"
         conn.send(content: Data(header.utf8), completion: .contentProcessed { [weak self] _ in
-            self?.runSearch(conn, key: request.query["key"] ?? "")
+            switch request.path {
+            case "/rssSourceDebug":
+                self?.runRssSourceDebug(conn)
+            case "/bookSourceDebug":
+                self?.runBookSourceDebug(conn)
+            default:
+                self?.runSearch(conn, key: request.query["key"] ?? "")
+            }
+        })
+    }
+
+    private func runBookSourceDebug(_ conn: NWConnection) {
+        let items = bookSourceProvider?() ?? []
+        for s in items {
+            let dict: [String: Any] = [
+                "bookSourceUrl": s.bookSourceUrl,
+                "bookSourceName": s.bookSourceName,
+                "bookSourceGroup": s.bookSourceGroup ?? "",
+                "enabled": s.enabled,
+                "enabledExplore": s.enabledExplore,
+                "lastUpdateTime": s.lastUpdateTime,
+                "respondTime": s.respondTime,
+            ]
+            if let data = try? JSONSerialization.data(withJSONObject: dict) {
+                conn.send(content: WebSocketFrame(opcode: 1, payload: data).encode(),
+                          completion: .contentProcessed { _ in })
+            }
+        }
+        conn.send(content: WebSocketFrame(opcode: 8, payload: Data()).encode(), completion: .contentProcessed { _ in
+            conn.cancel()
+        })
+    }
+
+    private func runRssSourceDebug(_ conn: NWConnection) {
+        let items = rssSourceProvider?() ?? []
+        for s in items {
+            let dict: [String: Any] = [
+                "sourceUrl": s.sourceUrl,
+                "sourceName": s.sourceName,
+                "sourceGroup": s.sourceGroup ?? "",
+            ]
+            if let data = try? JSONSerialization.data(withJSONObject: dict) {
+                conn.send(content: WebSocketFrame(opcode: 1, payload: data).encode(),
+                          completion: .contentProcessed { _ in })
+            }
+        }
+        conn.send(content: WebSocketFrame(opcode: 8, payload: Data()).encode(), completion: .contentProcessed { _ in
+            conn.cancel()
         })
     }
 

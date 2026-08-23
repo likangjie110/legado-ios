@@ -40,6 +40,9 @@ public final class HttpClient {
     private let session: URLSession
     /// 默认会话的 TLS 委托（URLSession 不持有 delegate，需强引用）
     private let tlsDelegate: TrustAllURLSessionDelegate?
+    /// 全局 User-Agent 提供者（App 层注入，读 UserDefaults）。
+    /// 仅当请求头未显式指定 “User-Agent” 时注入；书源规则自带 UA 时以源内为准。
+    public var userAgentProvider: (() -> String?)?
 
     public init(session: URLSession? = nil) {
         if let session {
@@ -49,8 +52,16 @@ public final class HttpClient {
             let delegate = TrustAllURLSessionDelegate()
             self.tlsDelegate = delegate
             let config = URLSessionConfiguration.default
+            // 运行期自定义 Hosts：仅拦截命中 host 的请求（canInit false 时走默认路径）。
+            config.protocolClasses = [CustomHostsURLProtocol.self]
             self.session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         }
+    }
+
+    /// 设置运行期自定义 Hosts（写 `CustomHostsURLProtocol` 全局映射，线程安全）。
+    /// 不注入 session（走默认会话）的请求会被 `CustomHostsURLProtocol` 拦截并改写。
+    public static func setCustomHosts(_ hosts: CustomHosts) {
+        CustomHostsURLProtocol.hosts = hosts
     }
 
     public enum Method: String {
@@ -86,6 +97,7 @@ public final class HttpClient {
         for (k, v) in headers {
             request.setValue(v, forHTTPHeaderField: k)
         }
+        applyUserAgentIfMissing(&request)
         if method == .post {
             if let body {
                 if isForm {
@@ -126,6 +138,7 @@ public final class HttpClient {
         for (k, v) in headers {
             request.setValue(v, forHTTPHeaderField: k)
         }
+        applyUserAgentIfMissing(&request)
         let (data, response) = try await session.data(for: request)
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
@@ -148,8 +161,17 @@ public final class HttpClient {
         for (k, v) in headers {
             request.setValue(v, forHTTPHeaderField: k)
         }
+        applyUserAgentIfMissing(&request)
         let (respData, response) = try await session.data(for: request)
         return (respData, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    /// 请求缺省 UA：未显式指定 “User-Agent” 且提供者有非空值时注入。
+    private func applyUserAgentIfMissing(_ request: inout URLRequest) {
+        if request.value(forHTTPHeaderField: "User-Agent") == nil,
+           let ua = userAgentProvider?(), !ua.isEmpty {
+            request.setValue(ua, forHTTPHeaderField: "User-Agent")
+        }
     }
 
     /// 容忍非 ASCII URL（URL(string:) 失败时按 queryAllowed 编码，等价 OkHttp 自动编码）

@@ -220,6 +220,27 @@ struct TtsControllerTests {
         #expect(controller.currentIndex == 1)
     }
 
+    @Test func jumpToSegment() {
+        let engine = FakeTtsEngine()
+        let controller = TtsController(engine: engine)
+        controller.start(["a", "b", "c"])
+        #expect(controller.segmentCount == 3)
+        controller.jump(to: 2)
+        #expect(controller.currentIndex == 2)
+        #expect(controller.state == .playing)
+        #expect(engine.spoken == ["a", "c"])
+    }
+
+    @Test func jumpClampsIndex() {
+        let engine = FakeTtsEngine()
+        let controller = TtsController(engine: engine)
+        controller.start(["a", "b"])
+        controller.jump(to: 99)
+        #expect(controller.currentIndex == 1)
+        controller.jump(to: -3)
+        #expect(controller.currentIndex == 0)
+    }
+
     @Test func pauseResumeStop() {
         let engine = FakeTtsEngine()
         let controller = TtsController(engine: engine)
@@ -242,5 +263,46 @@ struct TtsControllerTests {
         controller.start(["a"])
         engine.onFinished?()
         #expect(states == [.playing, .idle])
+    }
+
+    // MARK: - 定时停止（P1-4，注入时钟）
+
+    @Test func timerStopsAfterDeadline() {
+        var now = Date(timeIntervalSince1970: 1_000_000)
+        let engine = FakeTtsEngine()
+        let controller = TtsController(engine: engine, clock: { now })
+        controller.start(["一段", "二段"])
+        controller.startTimer(60)
+        #expect(controller.timerDeadline != nil)
+
+        // 未到点：保持播放
+        now = now.addingTimeInterval(59)
+        controller.tick()
+        #expect(controller.state == .playing)
+
+        // 到点：自动停止并清除定时
+        now = now.addingTimeInterval(2)
+        controller.tick()
+        #expect(controller.state == .idle)
+        #expect(engine.stopped)
+        #expect(controller.timerDeadline == nil)
+    }
+
+    @Test func cancelTimerClearsDeadline() {
+        let controller = TtsController(engine: FakeTtsEngine(), clock: { Date() })
+        controller.start(["一段"])
+        controller.startTimer(60)
+        controller.cancelTimer()
+        #expect(controller.timerDeadline == nil)
+        controller.tick() // 无定时不应有任何副作用
+        #expect(controller.state == .playing)
+    }
+
+    @Test func zeroOrNegativeTimerDisables() {
+        let controller = TtsController(engine: FakeTtsEngine(), clock: { Date() })
+        controller.startTimer(0)
+        #expect(controller.timerDeadline == nil)
+        controller.startTimer(-5)
+        #expect(controller.timerDeadline == nil)
     }
 }

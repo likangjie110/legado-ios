@@ -32,7 +32,9 @@ let package = Package(
             ],
             resources: [
                 .copy("Resources/web"),          // Vue 前端目录（保留目录名）
-                .process("Resources/schema-v1.sql")
+                .process("Resources/schema-v1.sql"),
+                .process("Resources/chinese-s2t.json"),
+                .process("Resources/chinese-t2s.json")
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v5)

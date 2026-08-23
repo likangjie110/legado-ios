@@ -66,6 +66,13 @@ public struct SearchRepository {
         }
     }
 
+    /// 全部替换规则（同步，Web 服务等场景）
+    public func allReplaceRules() throws -> [ReplaceRule] {
+        try db.read { db in
+            try ReplaceRule.order(Column("sortOrder"), Column("id")).fetchAll(db)
+        }
+    }
+
     public func enabledReplaceRules() throws -> [ReplaceRule] {
         try db.read { db in
             try ReplaceRule

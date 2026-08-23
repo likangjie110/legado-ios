@@ -1,12 +1,45 @@
 import SwiftUI
+import WidgetKit
 import LegadoCore
 
 /// 阅读器容器：章节加载（本地/网络）、正文获取、目录、进度保存、TTS 接线
 struct ReaderContainerView: View {
     @EnvironmentObject private var container: AppContainer
-    let book: Book
+    /// 当前书籍（换源后可变）
+    @State private var book: Book
+    /// 进入时定位的章节（书签/全文搜索跳转用；nil 时用书内进度 durChapterIndex）
+    let initialChapterIndex: Int64?
+    /// 替换净化开关（init 时从 book.readConfig 读取；切换后立即重载正文）
+    @State private var replaceEnabled: Bool
+    /// 阅读时长统计（进入时启动、切章/离开结算）
+    @State private var readTracker: ReadRecordTracker?
+    /// 下载全书进度与结果提示
+    @State private var downloadAllProgress: (done: Int, total: Int)?
+    @State private var downloadMessage: String?
+    /// 启用中的替换规则（懒加载缓存；toggle 时失效重取）
+    @State private var cachedReplaceRules: [ReplaceRule]?
+    /// 换源 sheet
+    @State private var showChangeSource = false
+    /// 滚动模式续读 feed：已拼接的章节正文
+    @State private var scrollFeed: [String] = []
+    @State private var scrollFeedLoading = false
+
+    private var isScrollMode: Bool {
+        UserDefaults.standard.integer(forKey: "reader_page_mode") == 1
+    }
+    private var scrollFeedText: String {
+        scrollFeed.joined(separator: "\n\n")
+    }
+
+    init(book: Book, initialChapterIndex: Int64? = nil) {
+        _book = State(initialValue: book)
+        self.initialChapterIndex = initialChapterIndex
+        _replaceEnabled = State(initialValue: book.useReplaceRule)
+    }
 
     @State private var chapters: [Chapter] = []
+    /// 各章分页数（已加载章节记录实际值；0 表示未知，用当前章估算）
+    @State private var chapterPageCounts: [Int] = []
     @State private var chapterContent = ""
     @State private var currentIndex = 0
     @State private var loading = true
@@ -18,6 +51,10 @@ struct ReaderContainerView: View {
     @State private var loadingContent = false
     /// 当前章书签（time 非 nil 表示已添加；切章复位）
     @State private var bookmarkTime: Int64?
+    /// B7：添加书签时弹编辑框（待编辑的新书签；保存才入库）
+    @State private var addBookmark: Bookmark?
+    /// B8：横竖屏锁定（0 自动 / 1..5 见 LegadoOrientation.mask）
+    @AppStorage("reader_orientation") private var readerOrientation = 0
     @State private var isBookmarked = false
     /// P2-F：页内位置（当前页码）与本章起始页（进入恢复用）
     @State private var currentPage = 0
@@ -25,6 +62,43 @@ struct ReaderContainerView: View {
 
     private var currentChapter: Chapter? {
         chapters.indices.contains(currentIndex) ? chapters[currentIndex] : nil
+    }
+
+    /// 未知章节页数的估算值（以当前章实际页数为代表；无数据时按 1 页）
+    private var estimatedPageCount: Int {
+        let known = chapterPageCounts.indices.contains(currentIndex) ? chapterPageCounts[currentIndex] : 0
+        return max(known, 1)
+    }
+
+    private func pageCount(for index: Int) -> Int {
+        guard chapterPageCounts.indices.contains(index) else { return estimatedPageCount }
+        let count = chapterPageCounts[index]
+        return count > 0 ? count : estimatedPageCount
+    }
+
+    private var totalBookPages: Int {
+        chapters.indices.reduce(0) { $0 + pageCount(for: $1) }
+    }
+
+    private var globalPageOffset: Int {
+        chapters.indices.filter { $0 < currentIndex }.reduce(0) { $0 + pageCount(for: $1) }
+    }
+
+    /// 全书页索引 → (章节, 章内页)：按已加载实际页数 + 未知章估算页数定位
+    private func jumpToGlobalPage(_ global: Int) {
+        guard !chapters.isEmpty else { return }
+        var acc = 0
+        for index in chapters.indices {
+            let count = pageCount(for: index)
+            if global < acc + count {
+                goChapter(index, page: max(global - acc, 0))
+                return
+            }
+            acc += count
+        }
+        if let last = chapters.indices.last {
+            goChapter(last, page: max(pageCount(for: last) - 1, 0))
+        }
     }
 
     var body: some View {
@@ -59,7 +133,7 @@ struct ReaderContainerView: View {
                     }
                 }
             } else if chapters.isEmpty {
-                PlaceholderView(title: "暂无章节", systemImage: "list.bullet", message: "无法获取目录")
+                PlaceholderView(title: String(localized: "暂无章节"), systemImage: "list.bullet", message: String(localized: "无法获取目录"))
                     .overlay(alignment: .bottom) {
                         VStack(spacing: 8) {
                             if !isOnShelf {
@@ -73,7 +147,7 @@ struct ReaderContainerView: View {
                     }
             } else {
                 ReaderView(
-                    title: currentChapter?.title ?? book.name,
+                    title: processedTitle(currentChapter?.title ?? book.name),
                     content: chapterContent,
                     contentError: contentError,
                     onRetryContent: { retryContent() },
@@ -86,12 +160,42 @@ struct ReaderContainerView: View {
                     onPrevChapter: { goChapter(currentIndex - 1) },
                     onNextChapter: { goChapter(currentIndex + 1) },
                     onOpenTOC: { showTOC = true },
-                    onDownload: book.origin.hasPrefix("loc_") ? nil : { downloadCurrentChapter() }
+                    onDownload: book.origin.hasPrefix("loc_") ? nil : { downloadCurrentChapter() },
+                    replaceEnabled: replaceEnabled,
+                    onToggleReplace: { toggleReplace() },
+                    onDownloadAll: book.origin.hasPrefix("loc_") ? nil : { downloadAllBook() },
+                    onChangeSource: book.origin.hasPrefix("loc_") ? nil : { showChangeSource = true },
+                    chapterIndex: currentIndex,
+                    chapterCount: max(chapters.count, 1),
+                    onJumpChapter: { goChapter($0) },
+                    globalPageOffset: globalPageOffset,
+                    totalBookPages: max(totalBookPages, 1),
+                    onJumpToGlobalPage: { jumpToGlobalPage($0) },
+                    onPageCountChange: { count in
+                        if chapterPageCounts.indices.contains(currentIndex) {
+                            chapterPageCounts[currentIndex] = count
+                        }
+                    },
+                    scrollFeedText: scrollFeedText,
+                    onFeedEnd: { loadNextIntoFeed() }
                 )
             }
         }
         .navigationTitle(book.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .sheet(item: $addBookmark) { bm in
+            NavigationStack {
+                BookmarkEditView(bookmark: bm, allowDelete: false) { saved in
+                    saveNewBookmark(saved)
+                    addBookmark = nil
+                } onDelete: {
+                    addBookmark = nil
+                }
+            }
+        }
+        .onAppear { LegadoOrientation.current = LegadoOrientation.mask(for: readerOrientation) }
+        .onDisappear { LegadoOrientation.current = .allButUpsideDown }
         .task {
             container.tts.onFinished = { [weak container] in
                 guard let container else { return }
@@ -101,15 +205,75 @@ struct ReaderContainerView: View {
             }
             await load()
         }
+        // P0：阅读时长统计——进入启动，每 30s 结算一次（离开自动取消）
+        .task {
+            let tracker = ReadRecordTracker(repo: container.system)
+            tracker.start(bookName: book.name)
+            readTracker = tracker
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                tracker.flush()
+            }
+        }
         .onDisappear {
             container.tts.onFinished = nil
+            readTracker?.stop()
             saveProgress() // P2-F：离开阅读器保存页内位置
         }
         .sheet(isPresented: $showTOC) {
-            TOCView(chapters: chapters, currentIndex: currentIndex) { index in
+            TOCView(
+                chapters: chapters,
+                currentIndex: currentIndex,
+                book: book,
+                bookmarks: (try? container.bookmarks.bookmarks(
+                    bookUrl: book.bookUrl, bookName: book.name, bookAuthor: book.author)) ?? []
+            ) { index in
                 goChapter(index)
+            } onSelectBookmark: { bm in
+                let page = Int(bm.chapterPos)
+                let idx = Int(bm.chapterIndex)
+                if chapters.indices.contains(idx) {
+                    goChapter(idx, page: page)
+                } else if let found = chapters.firstIndex(where: { $0.title == bm.chapterName }) {
+                    goChapter(found, page: page)
+                }
+            } onSaveBookmark: { updated in
+                try? container.bookmarks.saveBookmark(updated)
+                if bookmarkTime == updated.time {
+                    bookmarkTime = updated.time
+                }
+            } onDeleteBookmark: { time in
+                try? container.bookmarks.deleteBookmark(time: time)
+                if bookmarkTime == time {
+                    bookmarkTime = nil
+                    isBookmarked = false
+                }
             }
         }
+        .sheet(isPresented: $showChangeSource) {
+            ChangeSourceView(book: book) { next in
+                applyChangedSource(next)
+            }
+            .environmentObject(container)
+        }
+        .overlay {
+            // P0：下载全书进度遮罩
+            if let downloadAllProgress {
+                ZStack {
+                    Color.black.opacity(0.35).ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        ProgressView("下载 \(downloadAllProgress.done)/\(downloadAllProgress.total) 章")
+                            .tint(.white)
+                        Text("已跳过已缓存章节")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.8))
+                    }
+                    .padding(24)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                }
+            }
+        }
+        .toast(downloadMessage)
     }
 
     // MARK: - 数据流
@@ -135,21 +299,34 @@ struct ReaderContainerView: View {
                     loadError = error.localizedDescription
                 }
             } else {
-                loadError = "未找到书源 \(book.origin)"
+                loadError = String(localized: "未找到书源 \(book.origin)")
             }
         }
-        currentIndex = min(Int(book.durChapterIndex), max(chapters.count - 1, 0))
+        currentIndex = min(Int(initialChapterIndex ?? book.durChapterIndex), max(chapters.count - 1, 0))
         // P2-F：恢复上次页内位置（ReaderView 用 initialPage 定位）
         initialPage = Int(book.durChapterPos)
-        loading = false
+        chapterPageCounts = Array(repeating: 0, count: chapters.count)
+        // 修复网络书首次打开首页空白：正文就绪后再结束 loading，避免 ReaderView 先以空内容出现、
+        // 网络正文晚到后动态插入 TabView 触发 UIPageViewController 首屏懒加载缺陷。
         if !chapters.isEmpty {
             await loadContent()
         }
+        loading = false
+        // B13：打开书/重新加载后刷新 Widget「最近阅读」
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     private func loadContent() async {
         defer { loadingContent = false }
         guard let chapter = currentChapter else { return }
+        chapterContent = await fetchChapterText(chapter) ?? ""
+        if chapterContent.isEmpty && contentError == nil {
+            contentError = nil
+        }
+    }
+
+    /// 取章节正文（本地文件 / 缓存 / 网络），替换净化后返回；失败置 contentError。
+    private func fetchChapterText(_ chapter: Chapter) async -> String? {
         if book.origin == "loc_book" {
             // 本地 TXT：按字节偏移从文件读取（大文件友好）
             if let fileURL = URL(string: book.bookUrl) {
@@ -157,38 +334,116 @@ struct ReaderContainerView: View {
                     url: fileURL, charset: book.charset,
                     startByte: chapter.start ?? 0, endByte: chapter.end ?? 0
                 )
-                chapterContent = text.isEmpty ? "（本章暂无内容）" : text
+                return processed(text.isEmpty ? String(localized: "（本章暂无内容）") : text)
             }
-            return
+            return String(localized: "（本章暂无内容）")
         }
         // 内容缓存（本地 EPUB 导入时写入；网络书首次读取后写入）
         if let cached = container.contentStore.load(bookUrl: book.bookUrl, chapterUrl: chapter.url) {
-            chapterContent = cached
-            return
+            return processed(cached)
         }
         if book.origin.hasPrefix("loc_") {
-            chapterContent = "（本章暂无内容）"
+            return String(localized: "（本章暂无内容）")
+        }
+        guard let source = try? container.sources.getSource(book.origin) else {
+            contentError = String(localized: "未找到书源 \(book.origin)")
+            return nil
+        }
+        do {
+            let content = try await WebBook.getContentAwait(
+                bookSource: source, book: book, chapter: chapter,
+                context: container.webBookContext()
+            )
+            contentError = nil
+            // 缓存原始正文（替换净化属于展示层，不影响缓存）
+            try? container.contentStore.save(
+                bookUrl: book.bookUrl, chapterUrl: chapter.url, content: content
+            )
+            prefetchNextChapter() // P2-F：预取下一章，连续阅读不卡顿
+            return processed(content)
+        } catch {
+            contentError = String(localized: "正文加载失败: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    /// 滚动模式：章末自动加载下一章拼入 feed（对齐 Android 滚动模式章末滑入下一章）
+    private func loadNextIntoFeed() {
+        guard isScrollMode, !scrollFeedLoading,
+              currentIndex + 1 < chapters.count else { return }
+        let next = chapters[currentIndex + 1]
+        scrollFeedLoading = true
+        Task {
+            let text = await fetchChapterText(next)
+            if let text {
+                if scrollFeed.isEmpty {
+                    scrollFeed = [chapterContent]
+                }
+                scrollFeed.append(text)
+                currentIndex += 1
+                saveProgress()
+            }
+            scrollFeedLoading = false
+        }
+    }
+
+    /// 启用中的替换规则（懒加载缓存，避免 body 频繁 DB 读）
+    private func currentReplaceRules() -> [ReplaceRule] {
+        if let cachedReplaceRules { return cachedReplaceRules }
+        let rules = (try? container.search.enabledReplaceRules()) ?? []
+        cachedReplaceRules = rules
+        return rules
+    }
+
+    /// 应用替换净化到正文（按书开关 + 启用中的规则；scopeContent）
+    private func processed(_ raw: String) -> String {
+        guard replaceEnabled else { return raw }
+        let rules = currentReplaceRules()
+        guard !rules.isEmpty else { return raw }
+        return ContentProcessor.apply(raw, rules: rules, isTitle: false, book: book)
+    }
+
+    /// 应用替换净化到章节标题（scopeTitle）
+    private func processedTitle(_ raw: String) -> String {
+        guard replaceEnabled else { return raw }
+        let rules = currentReplaceRules()
+        guard !rules.isEmpty else { return raw }
+        return ContentProcessor.apply(raw, rules: rules, isTitle: true, book: book)
+    }
+
+    /// P0：切换替换净化开关（写 book.readConfig 并重载当前章）
+    private func toggleReplace() {
+        var b = book
+        b.setUseReplaceRule(!replaceEnabled)
+        replaceEnabled.toggle()
+        cachedReplaceRules = nil
+        try? container.books.saveBook(b)
+        contentError = nil
+        Task { await loadContent() }
+    }
+
+    /// P0：下载全书（跳过已有缓存），进度遮罩 + 结果 toast
+    private func downloadAllBook() {
+        guard !book.origin.hasPrefix("loc_") else {
+            downloadMessage = String(localized: "本地书无需下载")
             return
         }
-        if let source = try? container.sources.getSource(book.origin) {
+        guard downloadAllProgress == nil,
+              let source = try? container.sources.getSource(book.origin) else { return }
+        let downloader = ChapterDownloader(contentStore: container.contentStore, context: container.webBookContext())
+        Task {
             do {
-                let content = try await WebBook.getContentAwait(
-                    bookSource: source, book: book, chapter: chapter,
-                    context: container.webBookContext()
-                )
-                chapterContent = content
-                contentError = nil
-                try? container.contentStore.save(
-                    bookUrl: book.bookUrl, chapterUrl: chapter.url, content: content
-                )
-                prefetchNextChapter() // P2-F：预取下一章，连续阅读不卡顿
+                let count = try await downloader.downloadAll(
+                    book: book, source: source, chapters: chapters
+                ) { done, total in
+                    DispatchQueue.main.async { downloadAllProgress = (done, total) }
+                }
+                downloadAllProgress = nil
+                downloadMessage = String(localized: "已下载 \(count) 章")
             } catch {
-                chapterContent = ""
-                contentError = "正文加载失败: \(error.localizedDescription)"
+                downloadAllProgress = nil
+                downloadMessage = String(localized: "下载失败: \(error.localizedDescription)")
             }
-        } else {
-            chapterContent = ""
-            contentError = "未找到书源 \(book.origin)"
         }
     }
 
@@ -223,14 +478,22 @@ struct ReaderContainerView: View {
                 chapterContent = content
                 contentError = nil
             } catch {
-                contentError = "下载失败: \(error.localizedDescription)"
+                contentError = String(localized: "下载失败: \(error.localizedDescription)")
             }
         }
     }
 
-    private func goChapter(_ index: Int) {
+    private func goChapter(_ index: Int, page: Int? = nil) {
         guard index >= 0 && index < chapters.count else { return }
-        guard index != currentIndex else { return }
+        let targetPage = page ?? 0
+        if index == currentIndex {
+            // 同章仅跳页（书签定位）
+            if let page {
+                initialPage = page
+                currentPage = page
+            }
+            return
+        }
         saveProgress() // P2-F：切章前保存旧章进度（含页内位置）
         currentIndex = index
         // P1-11：保留旧正文直到新章加载完成（ReaderView 显示遮罩），避免闪"暂无内容"
@@ -238,12 +501,12 @@ struct ReaderContainerView: View {
         bookmarkTime = nil
         isBookmarked = false
         loadingContent = true
-        currentPage = 0
-        initialPage = 0
+        currentPage = targetPage
+        initialPage = targetPage
         Task { await loadContent() }
     }
 
-    /// 添加/移除当前章书签（P1-10）
+    /// 添加/移除当前章书签（B7：新增走编辑框，保存才入库）
     private func toggleBookmark() {
         guard let chapter = currentChapter else { return }
         if let bookmarkTime {
@@ -262,11 +525,16 @@ struct ReaderContainerView: View {
             bm.chapterName = chapter.title
             bm.bookText = chapterContent
             bm.content = String(chapterContent.prefix(60))
-            try? container.bookmarks.saveBookmark(bm)
-            bookmarkTime = bm.time
-            isBookmarked = true
-            Haptics.success()
+            addBookmark = bm
         }
+    }
+
+    /// B7：保存新书签（编辑框「保存」）
+    private func saveNewBookmark(_ saved: Bookmark) {
+        try? container.bookmarks.saveBookmark(saved)
+        bookmarkTime = saved.time
+        isBookmarked = true
+        Haptics.success()
     }
 
     /// 目录加载失败后重试（P0-1：失败态可重试，不再死胡同）
@@ -275,7 +543,28 @@ struct ReaderContainerView: View {
         contentError = nil
         loading = true
         chapters = []
+        chapterPageCounts = []
         chapterContent = ""
+        Task { await load() }
+    }
+
+    /// 换源成功：替换当前书并整本重载
+    private func applyChangedSource(_ next: Book) {
+        book = next
+        replaceEnabled = next.useReplaceRule
+        cachedReplaceRules = nil
+        currentIndex = 0
+        initialPage = 0
+        currentPage = 0
+        chapters = []
+        chapterPageCounts = []
+        chapterContent = ""
+        contentError = nil
+        loadError = nil
+        loading = true
+        bookmarkTime = nil
+        isBookmarked = false
+        downloadMessage = String(localized: "已切换到 \(next.originName.isEmpty ? next.origin : next.originName)")
         Task { await load() }
     }
 
@@ -299,75 +588,271 @@ struct ReaderContainerView: View {
     /// 保存阅读进度（等价 Android book.save()）；P2-F：含页内位置
     private func saveProgress() {
         guard let chapter = currentChapter else { return }
+        readTracker?.flush() // P0：切章/离开时结算阅读时长
         var b = book
         b.durChapterIndex = Int64(currentIndex)
         b.durChapterTitle = chapter.title
         b.durChapterPos = Int64(currentPage)
         try? container.books.saveBook(b)
+        // B13：阅读进度落库（切章/离开时）刷新 Widget「最近阅读」
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
-    /// P2-F：预取下一章正文写入缓存（网络书、缓存缺失时）
+    /// P2-F + S3：预取接下来 N 章正文写入缓存（网络书、缓存缺失时），N 由 `pre_download_chapter_count` 控制。
     private func prefetchNextChapter() {
-        guard !book.origin.hasPrefix("loc_"), currentIndex + 1 < chapters.count else { return }
-        let next = chapters[currentIndex + 1]
-        guard container.contentStore.load(bookUrl: book.bookUrl, chapterUrl: next.url) == nil else { return }
+        guard !book.origin.hasPrefix("loc_") else { return }
+        let stored = UserDefaults.standard.integer(forKey: "pre_download_chapter_count")
+        let count = stored > 0 ? stored : PreDownloadPolicy.defaultCount
+        let indices = PreDownloadPolicy.nextIndices(
+            currentIndex: currentIndex, chapterCount: chapters.count, count: count)
+        for index in indices {
+            let chapter = chapters[index]
+            guard container.contentStore.load(bookUrl: book.bookUrl, chapterUrl: chapter.url) == nil else { continue }
+            prefetch(chapter)
+        }
+    }
+
+    /// S3：拉下载并写缓存单章正文
+    private func prefetch(_ chapter: Chapter) {
         Task {
             guard let source = try? container.sources.getSource(book.origin) else { return }
             if let content = try? await WebBook.getContentAwait(
-                bookSource: source, book: book, chapter: next,
+                bookSource: source, book: book, chapter: chapter,
                 context: container.webBookContext()) {
-                try? container.contentStore.save(bookUrl: book.bookUrl, chapterUrl: next.url, content: content)
+                try? container.contentStore.save(bookUrl: book.bookUrl, chapterUrl: chapter.url, content: content)
             }
         }
     }
 }
 
-/// 目录弹层
+/// 目录弹层：章节/书签双 Tab + 搜索过滤 + 反转目录
 private struct TOCView: View {
     let chapters: [Chapter]
     let currentIndex: Int
+    let book: Book
+    let bookmarks: [Bookmark]
     let onSelect: (Int) -> Void
+    var onSelectBookmark: ((Bookmark) -> Void)?
+    /// 书签编辑/删除回写（容器持久化）
+    var onSaveBookmark: ((Bookmark) -> Void)?
+    var onDeleteBookmark: ((Int64) -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var scrollTarget: Int?
+    @State private var keyword = ""
+    @State private var tab = 0 // 0 章节 / 1 书签
+    @State private var reversed = false
+    /// 书签列表内部快照（编辑/删除后更新）
+    @State private var bookmarkState: [Bookmark] = []
+    /// 正在编辑的书签
+    @State private var editingBookmark: Bookmark?
+
+    private var chapterItems: [(index: Int, chapter: Chapter)] {
+        let filtered = ChapterListFilter.filter(chapters, keyword: keyword)
+        return reversed ? ChapterListFilter.reversed(filtered) : filtered
+    }
+
+    private var bookmarkItems: [Bookmark] {
+        ChapterListFilter.filterBookmarks(bookmarkState, keyword: keyword)
+    }
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
-                List(Array(chapters.enumerated()), id: \.offset) { index, chapter in
-                    Button {
-                        onSelect(index)
-                        dismiss()
-                    } label: {
-                        HStack {
-                            Text(chapter.title)
-                                .foregroundStyle(index == currentIndex ? Color.accentColor : .primary)
-                            Spacer()
-                            if index == currentIndex {
-                                Image(systemName: "bookmark.fill")
-                                    .foregroundStyle(Color.accentColor)
-                            }
-                        }
-                    }
-                    .id(index)
+            VStack(spacing: 0) {
+                Picker("目录", selection: $tab) {
+                    Text("章节（\(chapters.count)）").tag(0)
+                    Text("书签（\(bookmarkState.count)）").tag(1)
                 }
-                .onAppear {
-                    scrollTarget = currentIndex
-                }
-                .onChange(of: scrollTarget) { target in
-                    if let target {
-                        withAnimation { proxy.scrollTo(target, anchor: .center) }
-                    }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+
+                if tab == 0 {
+                    chapterList
+                } else {
+                    bookmarkList
                 }
             }
             .navigationTitle("目录")
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $keyword, prompt: tab == 0 ? String(localized: "搜索章节") : String(localized: "搜索书签"))
             .toolbar {
-                // P2-16：打开目录后快速回到当前阅读章节
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("定位当前章") { scrollTarget = currentIndex }
+                ToolbarItem(placement: .topBarLeading) {
+                    if tab == 0 {
+                        Button {
+                            reversed.toggle()
+                        } label: {
+                            Image(systemName: reversed ? "arrow.up.arrow.down.circle.fill" : "arrow.up.arrow.down.circle")
+                        }
+                        .accessibilityLabel(reversed ? String(localized: "恢复正序") : String(localized: "反转目录"))
+                    }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if tab == 0 {
+                        Button("定位") { scrollTarget = currentIndex }
+                            .accessibilityLabel("定位当前章")
+                    }
+                }
+            }
+            .sheet(item: $editingBookmark) { bm in
+                BookmarkEditView(bookmark: bm) { updated in
+                    onSaveBookmark?(updated)
+                    if let idx = bookmarkState.firstIndex(where: { $0.time == updated.time }) {
+                        bookmarkState[idx] = updated
+                    }
+                } onDelete: {
+                    onDeleteBookmark?(bm.time)
+                    bookmarkState.removeAll { $0.time == bm.time }
+                }
+            }
+            .onAppear {
+                bookmarkState = bookmarks
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private var chapterList: some View {
+        ScrollViewReader { proxy in
+            List {
+                if chapterItems.isEmpty {
+                    Text(keyword.isEmpty ? String(localized: "暂无章节") : String(localized: "无匹配章节"))
+                        .foregroundStyle(.secondary)
+                        .font(.footnote)
+                } else {
+                    ForEach(chapterItems, id: \.index) { item in
+                        Button {
+                            onSelect(item.index)
+                            dismiss()
+                        } label: {
+                            HStack {
+                                Text(item.chapter.title)
+                                    .foregroundStyle(item.index == currentIndex ? Color.accentColor : .primary)
+                                    .multilineTextAlignment(.leading)
+                                Spacer()
+                                if item.index == currentIndex {
+                                    Image(systemName: "bookmark.fill")
+                                        .foregroundStyle(Color.accentColor)
+                                        .font(.caption)
+                                }
+                            }
+                        }
+                        .id(item.index)
+                    }
+                }
+            }
+            .onAppear { scrollTarget = currentIndex }
+            .onChange(of: scrollTarget) { target in
+                if let target {
+                    withAnimation { proxy.scrollTo(target, anchor: .center) }
+                }
+            }
+        }
+    }
+
+    private var bookmarkList: some View {
+        List {
+            if bookmarkItems.isEmpty {
+                Text(keyword.isEmpty ? String(localized: "暂无书签，可在阅读时添加") : String(localized: "无匹配书签"))
+                    .foregroundStyle(.secondary)
+                    .font(.footnote)
+            } else {
+                ForEach(bookmarkItems, id: \.time) { bm in
+                    Button {
+                        onSelectBookmark?(bm)
+                        dismiss()
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(bm.chapterName.isEmpty ? String(localized: "第 \(bm.chapterIndex + 1) 章") : bm.chapterName)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                            if !bm.content.isEmpty {
+                                Text(bm.content)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .contextMenu {
+                        Button {
+                            editingBookmark = bm
+                        } label: {
+                            Label("编辑书签", systemImage: "pencil")
+                        }
+                        Button("删除", role: .destructive) {
+                            onDeleteBookmark?(bm.time)
+                            bookmarkState.removeAll { $0.time == bm.time }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 书签编辑对话框（对齐 Android BookmarkDialog：改章节名/摘要）
+private struct BookmarkEditView: View {
+    @Environment(\.dismiss) private var dismiss
+    let bookmark: Bookmark
+    var onSave: (Bookmark) -> Void
+    var onDelete: () -> Void
+    let allowDelete: Bool
+
+    @State private var chapterName: String
+    @State private var content: String
+    @State private var bookText: String
+
+    init(bookmark: Bookmark, allowDelete: Bool = true, onSave: @escaping (Bookmark) -> Void, onDelete: @escaping () -> Void) {
+        self.bookmark = bookmark
+        self.onSave = onSave
+        self.onDelete = onDelete
+        self.allowDelete = allowDelete
+        _chapterName = State(initialValue: bookmark.chapterName)
+        _content = State(initialValue: bookmark.content)
+        _bookText = State(initialValue: bookmark.bookText)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("章节名") {
+                    TextField("章节名", text: $chapterName)
+                }
+                Section("书签原文") {
+                    TextEditor(text: $bookText)
+                        .frame(minHeight: 90)
+                }
+                Section("摘要") {
+                    TextEditor(text: $content)
+                        .frame(minHeight: 60)
+                }
+            }
+            .navigationTitle("编辑书签")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .destructiveAction) {
+                    if allowDelete {
+                        Button("删除", role: .destructive) {
+                            onDelete()
+                            dismiss()
+                        }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        var updated = bookmark
+                        updated.chapterName = chapterName
+                        updated.content = content
+                        updated.bookText = bookText
+                        onSave(updated)
+                        dismiss()
+                    }
+                }
+            }
+        }
     }
 }

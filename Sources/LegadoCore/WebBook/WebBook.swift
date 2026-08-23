@@ -12,15 +12,32 @@ public enum WebBook {
         public var onLog: ((String) -> Void)?
         /// webJs 执行器（webView/webJs 选项用；App 内传 WKWebViewJsExecutor）
         public var webJsExecutor: (any WebJsExecutor)?
-        public init(client: HttpClient = HttpClient(), onLog: ((String) -> Void)? = nil, webJsExecutor: (any WebJsExecutor)? = nil) {
+        /// 登录 Cookie 提供者：按书源 URL 返回 Cookie 字符串（有值时注入请求头）。
+        /// 由 App 注入（读 cookies 表），Core 保持纯净。
+        public var cookieProvider: ((String) -> String?)?
+        public init(client: HttpClient = HttpClient(),
+                    onLog: ((String) -> Void)? = nil,
+                    webJsExecutor: (any WebJsExecutor)? = nil,
+                    cookieProvider: ((String) -> String?)? = nil) {
             self.client = client
             self.onLog = onLog
             self.webJsExecutor = webJsExecutor
+            self.cookieProvider = cookieProvider
         }
     }
 
     public enum WebBookError: Error {
         case searchUrlEmpty
+    }
+
+    // MARK: - 书源匹配（bookUrlPattern）
+
+    /// 按 `bookUrlPattern` 正则匹配 URL 对应的书源（多个 pattern 以 `|` 分隔；未配置 pattern 不匹配）。
+    public static func matchSource(url: String, sources: [BookSource]) -> BookSource? {
+        sources.first { source in
+            guard let pattern = source.bookUrlPattern, !pattern.isEmpty else { return false }
+            return url.range(of: pattern, options: .regularExpression) != nil
+        }
     }
 
     // MARK: - 搜索
@@ -37,7 +54,7 @@ public enum WebBook {
         let (bridge, engine) = makeEngine(bookSource: bookSource, context: context)
         let analyzeUrl = makeAnalyzeUrl(
             mUrl: searchUrl, key: key, page: page,
-            baseUrl: bookSource.bookSourceUrl, bridge: bridge, engine: engine, context: context
+            baseUrl: bookSource.bookSourceUrl, bridge: bridge, engine: engine, context: context, sourceUrl: bookSource.bookSourceUrl
         )
         analyzeUrl.initUrl()
         let res = try await analyzeUrl.getStrResponse()
@@ -60,7 +77,7 @@ public enum WebBook {
         let (bridge, engine) = makeEngine(bookSource: bookSource, context: context)
         let analyzeUrl = makeAnalyzeUrl(
             mUrl: url, page: page,
-            baseUrl: bookSource.bookSourceUrl, bridge: bridge, engine: engine, context: context
+            baseUrl: bookSource.bookSourceUrl, bridge: bridge, engine: engine, context: context, sourceUrl: bookSource.bookSourceUrl
         )
         analyzeUrl.initUrl()
         let res = try await analyzeUrl.getStrResponse()
@@ -83,7 +100,7 @@ public enum WebBook {
         let (bridge, engine) = makeEngine(bookSource: bookSource, context: context)
         let analyzeUrl = makeAnalyzeUrl(
             mUrl: book.bookUrl, baseUrl: bookSource.bookSourceUrl,
-            bridge: bridge, engine: engine, context: context
+            bridge: bridge, engine: engine, context: context, sourceUrl: bookSource.bookSourceUrl
         )
         analyzeUrl.initUrl()
         let res = try await analyzeUrl.getStrResponse()
@@ -114,7 +131,7 @@ public enum WebBook {
         while page < 20 {
             let analyzeUrl = makeAnalyzeUrl(
                 mUrl: tocUrl, baseUrl: bookSource.bookSourceUrl,
-                bridge: bridge, engine: engine, context: context
+                bridge: bridge, engine: engine, context: context, sourceUrl: bookSource.bookSourceUrl
             )
             analyzeUrl.initUrl()
             let res = try await analyzeUrl.getStrResponse()
@@ -143,7 +160,7 @@ public enum WebBook {
         let analyzeUrl = makeAnalyzeUrl(
             mUrl: chapter.url,
             baseUrl: chapter.baseUrl.isEmpty ? bookSource.bookSourceUrl : chapter.baseUrl,
-            bridge: bridge, engine: engine, context: context
+            bridge: bridge, engine: engine, context: context, sourceUrl: bookSource.bookSourceUrl
         )
         analyzeUrl.initUrl()
         let res = try await analyzeUrl.getStrResponse()
@@ -165,17 +182,23 @@ public enum WebBook {
         return (bridge, engine)
     }
 
-    /// 构建 AnalyzeUrl（统一注入 webJsExecutor）
+    /// 构建 AnalyzeUrl（统一注入 webJsExecutor 与登录 Cookie）
     private static func makeAnalyzeUrl(
         mUrl: String, key: String? = nil, page: Int? = nil,
         baseUrl: String?, bridge: DefaultJavaSourceBridge, engine: LegadoScriptEngine,
-        context: Context
+        context: Context, sourceUrl: String? = nil
     ) -> AnalyzeUrl {
-        AnalyzeUrl(
+        let analyzeUrl = AnalyzeUrl(
             mUrl: mUrl, key: key, page: page, baseUrl: baseUrl,
             source: bridge, engine: engine, client: context.client,
             webJsExecutor: context.webJsExecutor
         )
+        // 登录 Cookie 注入（书源登录后持久化的 cookie）
+        if let sourceUrl, let provider = context.cookieProvider,
+           let cookie = provider(sourceUrl), !cookie.isEmpty {
+            analyzeUrl.addHeader("Cookie", cookie)
+        }
+        return analyzeUrl
     }
 
     /// loginCheckJs：请求后检测登录态（v1 部分实现：求值 JS，result=响应 body；

@@ -217,4 +217,32 @@ struct PageLayoutEngineTests {
         let pages = PageLayoutEngine.paginate(text: "", settings: ReaderPageSettings())
         #expect(pages.isEmpty)
     }
+
+    @Test func preservesParagraphNewlines() {
+        // 修复：分页切分必须保留段落换行（正文无分段问题的根因）
+        let text = "第一段\n第二段\n第三段"
+        let settings = ReaderPageSettings(fontSize: 16, lineHeight: 1.5, pageWidth: 500, pageHeight: 500)
+        let pages = PageLayoutEngine.paginate(text: text, settings: settings)
+        let sliced = pages.map { PageLayoutEngine.slice(text, page: $0) }.joined()
+        #expect(sliced == text)
+        #expect(sliced.contains("\n"))
+        #expect(sliced.contains("第一段\n"))
+    }
+
+    @Test func newlineIncludedAtLineEnd() {
+        // 每页一行（pageHeight 使 linesPerPage=1），断言行尾换行符被保留
+        let text = "abc\ndef"
+        let settings = ReaderPageSettings(fontSize: 16, lineHeight: 1.5, pageWidth: 500,
+                                          pageHeight: 60, horizontalInset: 5, verticalInset: 24)
+        let pages = PageLayoutEngine.paginate(text: text, settings: settings)
+        #expect(PageLayoutEngine.slice(text, page: pages[0]) == "abc\n")
+    }
+
+    @Test func consecutiveNewlinesRoundTrip() {
+        let text = "a\n\nb"
+        let settings = ReaderPageSettings(fontSize: 16, lineHeight: 1.5, pageWidth: 500, pageHeight: 500)
+        let pages = PageLayoutEngine.paginate(text: text, settings: settings)
+        let sliced = pages.map { PageLayoutEngine.slice(text, page: $0) }.joined()
+        #expect(sliced == text)
+    }
 }
