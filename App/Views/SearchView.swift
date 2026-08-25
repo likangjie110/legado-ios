@@ -29,6 +29,8 @@ struct SearchView: View {
     @AppStorage("search_scope_value") private var searchScopeValue = ""
     /// 当前书架 URL 集合（响应式流维护，用于结果行/详情页的加入状态）
     @State private var shelfUrls: Set<String> = []
+    /// 当前书架书籍（按 bookUrl 索引，用于结果行展示书架上已有的自定义封面）
+    @State private var shelfBooks: [String: Book] = [:]
 
     var body: some View {
         NavigationStack {
@@ -99,7 +101,8 @@ struct SearchView: View {
                             } label: {
                                 SearchResultRow(
                                     item: item,
-                                    isAdded: shelfUrls.contains(item.primary.bookUrl)
+                                    isAdded: shelfUrls.contains(item.primary.bookUrl),
+                                    customCoverUrl: shelfBooks[item.primary.bookUrl]?.customCoverUrl
                                 ) {
                                     toggleShelf(item.primary)
                                 }
@@ -186,6 +189,7 @@ struct SearchView: View {
             .task {
                 for await books in container.books.flowBooks() {
                     shelfUrls = Set(books.map(\.bookUrl))
+                    shelfBooks = Dictionary(uniqueKeysWithValues: books.map { ($0.bookUrl, $0) })
                 }
             }
             .onAppear { consumePendingSearch() }
@@ -404,11 +408,13 @@ struct SearchView: View {
 private struct SearchResultRow: View {
     let item: AggregatedSearchBook
     let isAdded: Bool
+    /// 书架上对应书籍的自定义封面（任务5，与书架行为一致）
+    let customCoverUrl: String?
     let onToggle: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            BookCoverView(name: item.name, coverUrl: item.primary.coverUrl)
+            BookCoverView(name: item.name, coverUrl: item.primary.coverUrl, customCoverUrl: customCoverUrl)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(item.name)

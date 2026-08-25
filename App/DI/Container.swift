@@ -423,11 +423,12 @@ final class AppContainer: ObservableObject {
         return context
     }
 
-    /// 级联删除书籍：书（外键级联章节）+ 该书书签（按 bookUrl）+ 章节内容缓存文件（遗留1）
+    /// 级联删除书籍：书（外键级联章节）+ 该书书签（按 bookUrl）+ 章节内容缓存文件（遗留1）+ 自定义封面文件（任务5）
     func deleteBookCascading(_ bookUrl: String) {
         try? books.deleteBook(bookUrl)
         try? bookmarks.deleteBookmarks(bookUrl: bookUrl)
         try? contentStore.deleteBook(bookUrl: bookUrl)
+        CustomCoverStore.deleteCover(for: bookUrl)
     }
 
     /// B11 规则订阅应用（手动/自动更新共用）：抓取 URL → 按 type 解析 → 保存对应仓库。

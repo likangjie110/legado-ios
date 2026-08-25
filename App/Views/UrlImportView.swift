@@ -50,7 +50,6 @@ struct UrlImportView: View {
                     .disabled(loading || urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-            .listTransparentBackground()
             .navigationTitle("网址导入")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

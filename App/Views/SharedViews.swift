@@ -36,31 +36,21 @@ struct BookCoverView: View {
     var body: some View {
         Group {
             switch CoverDisplayPolicy.decide(
-                hasCustomCoverFile: customCoverUrl?.isEmpty == false && FileManager.default.fileExists(atPath: customCoverUrl!),
+                hasCustomCoverFile: customCoverUrl.map { CustomCoverStore.resolve($0) != nil } ?? false,
                 hasCoverUrl: coverUrl?.isEmpty == false,
                 wifiOnly: coverWifiOnly,
                 isOnWiFi: wifi.isOnWiFi
             ) {
             case .custom:
-                customCoverImage
-            case .network:
-                if let url = coverUrl.flatMap({ URL(string: $0) }) {
-                    CachedRemoteImage(url: url) { phase, _ in
-                        switch phase {
-                        case .success(let ui):
-                            Image(uiImage: ui).resizable().scaledToFill()
-                        case .failure:
-                            fallback
-                        case .empty:
-                            ZStack {
-                                Color.accentColor.opacity(0.15)
-                                ProgressView()
-                            }
-                        }
-                    }
+                // 自定义封面：文件存在但解码失败时回落到网络 coverUrl 分支（符合 custom→coverUrl→占位优先级）。
+                if let path = customCoverUrl.flatMap({ CustomCoverStore.resolve($0) }),
+                   let ui = UIImage(contentsOfFile: path) {
+                    Image(uiImage: ui).resizable().scaledToFill()
                 } else {
-                    fallback
+                    networkCover
                 }
+            case .network:
+                networkCover
             case .placeholder:
                 fallback
             }
@@ -69,11 +59,23 @@ struct BookCoverView: View {
         .clipShape(RoundedRectangle(cornerRadius: 4))
     }
 
-    /// 本地自定义封面（v2）：按路径加载 UIImage；文件不可读回退占位。
+    /// 网络封面分支（含加载中占位与失败回退到 `fallback`）。
     @ViewBuilder
-    private var customCoverImage: some View {
-        if let path = customCoverUrl, !path.isEmpty, let ui = UIImage(contentsOfFile: path) {
-            Image(uiImage: ui).resizable().scaledToFill()
+    private var networkCover: some View {
+        if let url = coverUrl.flatMap({ URL(string: $0) }) {
+            CachedRemoteImage(url: url) { phase, _ in
+                switch phase {
+                case .success(let ui):
+                    Image(uiImage: ui).resizable().scaledToFill()
+                case .failure:
+                    fallback
+                case .empty:
+                    ZStack {
+                        Color.accentColor.opacity(0.15)
+                        ProgressView()
+                    }
+                }
+            }
         } else {
             fallback
         }
@@ -243,5 +245,77 @@ extension View {
 extension View {
     func listTransparentBackground() -> some View {
         self.scrollContentBackground(.hidden)
+    }
+}
+
+// MARK: - 任务5：自定义封面存储（Documents/covers/<bookId>.jpg）
+
+/// 自定义封面（v2）的统一读写与路径解析。
+/// 存储值：`customCoverUrl` 用**相对 Documents 的路径** `covers/<bookId>.jpg`（避免跨设备/备份恢复因绝对路径失效）；
+/// 读取时经 `resolve(_:)` 兼容旧版绝对路径（文件存在则沿用）。
+enum CustomCoverStore {
+    /// 稳定文件名：以 bookUrl（URL 编码）为依据，保证同书每次保存落在同一路径。
+    static func fileName(for bookUrl: String) -> String {
+        let encoded = bookUrl.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "book"
+        return encoded.isEmpty ? "book.jpg" : "\(encoded).jpg"
+    }
+
+    /// Documents/covers 目录（不存在则创建）。
+    static func coversDirectory() -> URL? {
+        guard let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
+        let covers = dir.appendingPathComponent("covers", isDirectory: true)
+        try? FileManager.default.createDirectory(at: covers, withIntermediateDirectories: true)
+        return covers
+    }
+
+    /// 封面文件在 Documents 中的完整路径。
+    static func fileURL(for bookUrl: String) -> URL? {
+        coversDirectory()?.appendingPathComponent(fileName(for: bookUrl))
+    }
+
+    /// 写入 Book.customCoverUrl 的**相对路径**表示（相对 Documents）。
+    static func storedValue(for bookUrl: String) -> String? {
+        fileURL(for: bookUrl).map { "covers/\($0.lastPathComponent)" }
+    }
+
+    /// 把存储值解析为可用的绝对文件路径（存在才返回）：
+    /// - 旧版绝对路径：文件存在则直接用，否则按相对解析；
+    /// - 新版相对路径 `covers/<file>`：拼 Documents 目录解析。
+    static func resolve(_ stored: String) -> String? {
+        let trimmed = stored.trimmingCharacters(in: .whitespaces)
+        let doc = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        if trimmed.hasPrefix("/") {
+            // 旧版绝对路径：文件仍在则沿用
+            if FileManager.default.fileExists(atPath: trimmed) { return trimmed }
+            // 否则回退按相对解析：先试 covers/<file>，再试 Documents/<file>
+            let name = (trimmed as NSString).lastPathComponent
+            if let doc, !name.isEmpty {
+                for candidate in [doc.appendingPathComponent("covers").appendingPathComponent(name),
+                                  doc.appendingPathComponent(name)] {
+                    if FileManager.default.fileExists(atPath: candidate.path) { return candidate.path }
+                }
+            }
+            return nil
+        }
+        if trimmed.hasPrefix("covers/") {
+            if let doc {
+                let candidate = doc.appendingPathComponent(trimmed)
+                if FileManager.default.fileExists(atPath: candidate.path) { return candidate.path }
+            }
+            return nil
+        }
+        // 其它相对路径：按 Documents 相对解析
+        if let doc, !trimmed.isEmpty {
+            let candidate = doc.appendingPathComponent(trimmed)
+            if FileManager.default.fileExists(atPath: candidate.path) { return candidate.path }
+        }
+        return nil
+    }
+
+    /// 删除某书的本地封面文件（删书/恢复默认时调用）。
+    static func deleteCover(for bookUrl: String) {
+        if let url = fileURL(for: bookUrl) {
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 }

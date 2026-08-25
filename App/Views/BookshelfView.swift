@@ -621,39 +621,21 @@ struct BookshelfBookDetailView: View {
         }
     }
 
-    /// 任务5：自定义封面目录 Documents/covers/。
-    private static func coversDirectory() -> URL? {
-        guard let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
-        let covers = dir.appendingPathComponent("covers", isDirectory: true)
-        try? FileManager.default.createDirectory(at: covers, withIntermediateDirectories: true)
-        return covers
-    }
-
-    /// 稳定文件名校：以 bookUrl 为依据（URL 编码），保证同书每次保存落在同一路径。
-    private static func coverFileName(for bookUrl: String) -> String {
-        let encoded = bookUrl.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "book"
-        return encoded.isEmpty ? "book.jpg" : "\(encoded).jpg"
-    }
-
-    /// 当前书的封面文件路径（未设置自定义封面时也返回路径，供恢复默认删除用）。
-    private static func coverFileURL(for bookUrl: String) -> URL? {
-        coversDirectory()?.appendingPathComponent(coverFileName(for: bookUrl))
-    }
-
     /// 保存相册选中的封面：压缩写 Documents/covers/<bookId>.jpg，并写 Book.customCoverUrl。
     private func saveCover(from item: PhotosPickerItem?) async {
         guard let item else { return }
         guard let data = try? await item.loadTransferable(type: Data.self),
               let image = UIImage(data: data),
               let jpg = image.jpegData(compressionQuality: 0.85),
-              let url = Self.coverFileURL(for: book.bookUrl) else {
+              let url = CustomCoverStore.fileURL(for: book.bookUrl) else {
             coverMessage = String(localized: "选择或处理图片失败")
             return
         }
         do {
             try jpg.write(to: url, options: .atomic)
             var updated = currentBook
-            updated.customCoverUrl = url.path
+            // 存相对 Documents 的路径（跨设备/备份恢复仍有效）
+            updated.customCoverUrl = CustomCoverStore.storedValue(for: book.bookUrl)
             try? container.books.saveBook(updated)
             currentBook = updated
             coverMessage = String(localized: "已设置自定义封面")
@@ -665,9 +647,7 @@ struct BookshelfBookDetailView: View {
 
     /// 恢复默认封面：删除本地封面文件并清除 customCoverUrl。
     private func restoreDefaultCover() {
-        if let url = Self.coverFileURL(for: book.bookUrl) {
-            try? FileManager.default.removeItem(at: url)
-        }
+        CustomCoverStore.deleteCover(for: book.bookUrl)
         var updated = currentBook
         updated.customCoverUrl = nil
         try? container.books.saveBook(updated)

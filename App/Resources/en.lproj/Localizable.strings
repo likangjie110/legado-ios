@@ -834,3 +834,15 @@
 "深色" = "Dark";
 "图标切换失败" = "Failed to switch icon";
 "选择后立即切换启动图标；恢复默认可随时换回。" = "Switches the home screen icon immediately; you can restore the default any time.";
+
+/* Task 5: Custom cover (BookshelfBookDetailView) */
+"从相册选择封面" = "Choose cover from photos";
+"恢复默认封面" = "Restore default cover";
+"自定义封面" = "Custom cover";
+"已设置自定义封面" = "Custom cover set";
+"保存封面失败" = "Failed to save cover";
+"已恢复默认封面" = "Default cover restored";
+"选择或处理图片失败" = "Failed to select or process image";
+
+/* Task 5: Cover rule (BookSourceEditView) */
+"封面规则（coverRule）" = "Cover rule (coverRule)";
