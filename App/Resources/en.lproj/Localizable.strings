@@ -459,6 +459,7 @@
 "书源规则与内容由用户自行导入，App 不提供任何内容。" = "Book source rules and content are imported by users; the app provides no content.";
 "免责声明" = "Disclaimer";
 "本应用不提供任何内容。所有书源、RSS 源、规则与书籍均由用户自行导入，其内容的合法性与可用性由用户自行判断并承担相应责任。" = "This app provides no content. All book sources, RSS feeds, rules and books are imported by users, who are solely responsible for judging and bearing the legality and usability of that content.";
+"音频书、视频等媒体内容同样由用户自有的书源提供，版权归原作者所有，请勿用于任何商业用途。" = "Audio books, videos and other media content are likewise provided by user-imported book sources; copyright belongs to the original owners. Do not use for any commercial purpose.";
 "隐私说明" = "Privacy";
 "本应用的数据（书架、书源、阅读记录、书签等）默认仅存储于本机及您自行配置的 WebDAV 备份位置，不上传至任何服务器；局域网 Web 服务仅在您主动开启时于同一网络内可访问。" = "App data (shelf, sources, reading history, bookmarks, etc.) is stored only on this device and at the WebDAV backup location you configure; it is never uploaded to any server, and the LAN web server is only accessible on the same network when you enable it.";
 "隐私与免责声明" = "Privacy & Disclaimer";
