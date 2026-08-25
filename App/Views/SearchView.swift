@@ -168,7 +168,7 @@ struct SearchView: View {
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
-                    .accessibilityLabel("搜索选项")
+                    .accessibilityLabel(String(localized: "搜索选项"))
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     scopeMenu
@@ -256,7 +256,7 @@ struct SearchView: View {
         } label: {
             Label(searchScopeLabel, systemImage: "scope")
         }
-        .accessibilityLabel("搜索范围")
+        .accessibilityLabel(String(localized: "搜索范围"))
     }
 
     private func search() {

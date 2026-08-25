@@ -10,6 +10,9 @@ options:
 packages:
   LegadoCore:
     path: .
+  SnapshotTesting:
+    url: https://github.com/pointfreeco/swift-snapshot-testing
+    from: 1.17.0
 
 settings:
   base:
@@ -158,6 +161,24 @@ targets:
         TEST_TARGET_NAME: Legado
         SWIFT_VERSION: "5.0"
 
+  LegadoSnapshotTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/LegadoSnapshotTests
+        excludes:
+          - __Snapshots__
+    dependencies:
+      - target: Legado
+      - package: SnapshotTesting
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.legado.app.snapshottests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Legado.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Legado"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        SWIFT_VERSION: "5.0"
+
 schemes:
   Legado:
     build:
@@ -171,5 +192,6 @@ schemes:
       targets:
         # 单元测试经 `swift test`（macOS）运行；iOS LegadoCoreTests bundle 链接存在既有问题（GRDB/ZIPFoundation 符号未解析），修复前不进 scheme
         - LegadoUITests
+        - LegadoSnapshotTests
     run:
       config: Debug
