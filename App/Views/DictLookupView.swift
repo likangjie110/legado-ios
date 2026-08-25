@@ -18,9 +18,9 @@ struct DictLookupView: View {
                             Image(systemName: "character.book.closed")
                                 .font(.largeTitle)
                                 .foregroundStyle(.secondary)
-                            Text("未配置词典规则")
+                            Text(String(localized: "未配置词典规则"))
                                 .font(.headline)
-                            Text("请到「我的 → 词典规则」添加或导入默认词典。")
+                            Text(String(localized: "请到「我的 → 词典规则」添加或导入默认词典。"))
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
@@ -31,11 +31,11 @@ struct DictLookupView: View {
                             ForEach(results) { r in
                                 Section {
                                     if let err = r.error, !err.isEmpty {
-                                        Text("查询失败：\(err)")
+                                        Text(String(localized: "查询失败：\(err)"))
                                             .font(.footnote)
                                             .foregroundStyle(.red)
                                     } else if r.content.isEmpty {
-                                        Text("（无结果）")
+                                        Text(String(localized: "（无结果）"))
                                             .font(.footnote)
                                             .foregroundStyle(.secondary)
                                     } else {
@@ -51,7 +51,7 @@ struct DictLookupView: View {
                         }
                     }
                 } else {
-                    ProgressView("正在查询 \(word)…")
+                    ProgressView(String(localized: "正在查询 \(word)…"))
                 }
             }
             .navigationTitle("查词")

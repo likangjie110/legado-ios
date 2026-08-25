@@ -806,3 +806,12 @@
 "粉" = "Pink";
 /* S6.1: language change footer note */
 "切换后重启 App 生效。" = "Restart the app for the change to take effect.";
+
+/* 复审修复：查词 / RSS 正文过滤硬编码中文本地化 */
+"未配置词典规则" = "No dictionary rules configured";
+"请到「我的 → 词典规则」添加或导入默认词典。" = "Go to My → Dictionary Rules to add or import the default dictionary.";
+"查询失败：%@" = "Lookup failed: %@";
+"（无结果）" = "(No results)";
+"正在查询 %@…" = "Looking up %@…";
+"黑名单命中一律拦截；白名单非空时仅放行白名单。每行一条规则。" = "Blocklist always blocks; when the allowlist is non-empty, only allowlisted URLs pass. One rule per line.";
+"示例：example.com 或 *.example.com 或 https://example.com/图片/" = "Example: example.com, or *.example.com, or https://example.com/images/";

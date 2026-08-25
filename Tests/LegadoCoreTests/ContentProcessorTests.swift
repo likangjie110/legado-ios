@@ -15,6 +15,28 @@ struct ContentProcessorTests {
         }
     }
 
+    /// 并发探针：记录 evaluate 的「同时进行」最大数，用于验证替换 JS 求值被串行化（P1-c）。
+    final class ConcurrencyProbeExecutor: JSScriptExecutor {
+        private let lock = NSLock()
+        private var inFlight = 0
+        private var peak = 0
+        func evaluate(_ script: String, bindings: [String: Any]) -> Any? {
+            lock.lock()
+            inFlight += 1
+            peak = max(peak, inFlight)
+            lock.unlock()
+            Thread.sleep(forTimeInterval: 0.02)
+            lock.lock()
+            inFlight -= 1
+            lock.unlock()
+            return script
+        }
+        var peakConcurrency: Int {
+            lock.lock(); defer { lock.unlock() }
+            return peak
+        }
+    }
+
     private func rule(_ pattern: String, _ replacement: String, isRegex: Bool = true,
                       scopeTitle: Bool = false, scopeContent: Bool = true,
                       scope: String? = nil, excludeScope: String? = nil, enabled: Bool = true) -> ReplaceRule {
@@ -131,6 +153,23 @@ struct ContentProcessorTests {
         r.isRegex = false
         // 未提供 executor：按字面替换（不执行 JS）
         #expect(ContentProcessor.apply("这是广告区域", rules: [r], isTitle: false) == "这是@js: 1+1区域")
+    }
+
+    @Test func jsEvaluationSerializedPerEngine() {
+        // 并发多次 apply（每次内部 dispatch 到同一串行队列求值），
+        // 同一 executor（共享 JSContext）不应同时被求值（JavaScriptCore 非线程安全）。
+        let probe = ConcurrencyProbeExecutor()
+        let jsRule = rule("x", "@js: result", isRegex: false)
+        let group = DispatchGroup()
+        for _ in 0..<8 {
+            group.enter()
+            DispatchQueue.global().async {
+                _ = ContentProcessor.apply("xxxx", rules: [jsRule], isTitle: false, jsExecutor: probe)
+                group.leave()
+            }
+        }
+        group.wait()
+        #expect(probe.peakConcurrency == 1)
     }
 
     @Test func bookUseReplaceRuleRoundTrip() {

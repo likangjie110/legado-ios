@@ -126,6 +126,11 @@ public enum ContentProcessor {
         return nil
     }
 
+    /// 串行执行 JS 求值的队列（P1-c 修复：JavaScriptCore 的 `JSContext` 非线程安全，
+    /// 若多个规则/章节并发调用 shared executor 会并发访问同一 context 导致崩溃/数据竞争）。
+    /// 用独立串行队列把同一 executor 的求值串行化；超时仍走 semaphore 非中断兜底（语义不变）。
+    private static let jsEvalQueue = DispatchQueue(label: "legado.contentprocessor.jsEval", qos: .userInitiated)
+
     /// 执行 JS，带墙上时钟超时。超时返回 nil（不中断 JS 线程，作为安全兜底）。
     private static func evaluateJS(
         _ script: String,
@@ -136,7 +141,7 @@ public enum ContentProcessor {
         let timeout = max(TimeInterval(timeoutMs) / 1000.0, 0.05)
         let semaphore = DispatchSemaphore(value: 0)
         let box = ValueBox()
-        DispatchQueue.global(qos: .userInitiated).async {
+        jsEvalQueue.async {
             box.value = executor.evaluate(script, bindings: bindings)
             semaphore.signal()
         }

@@ -64,8 +64,9 @@ public enum RssUrlFilter {
                 // 完整 URL 前缀匹配
                 if full.lowercased().hasPrefix(rule.lowercased()) { return true }
             } else if rule.contains("*") {
-                // 通配符：匹配 host（含裸域）+ 完整 URL
-                if wildcardMatch(rule: rule, host: host, full: full) { return true }
+                // 通配符：仅按 host 判定（裸域/子域后缀）。不再对完整 URL 做未锚定的子串匹配——
+                // 避免白名单被 query 含域名绕过、或黑名单误伤无关 host（P1-a 修复）。
+                if wildcardMatch(rule: rule, host: host) { return true }
             } else {
                 // 裸 host：精确或子域后缀
                 let h = host.lowercased()
@@ -78,9 +79,9 @@ public enum RssUrlFilter {
         return false
     }
 
-    /// 通配符规则匹配：`*.example.com` 匹配 host 及任意子域（含裸域名 `example.com`），
-    /// 并同时尝试对完整 URL 做通配匹配。
-    private static func wildcardMatch(rule: String, host: String, full: String) -> Bool {
+    /// 通配符规则匹配：`*.example.com` 匹配 host 及任意子域（含裸域名 `example.com`）。
+    /// 仅对 host 判定（P1-a 修复：完整 URL 前缀分支已在 `matches` 中锚定 `hasPrefix`，不再做未锚定的子串匹配）。
+    private static func wildcardMatch(rule: String, host: String) -> Bool {
         let pattern = NSRegularExpression.escapedPattern(for: rule)
             .replacingOccurrences(of: "\\*", with: ".*")
         let hostLower = host.lowercased()
@@ -90,15 +91,9 @@ public enum RssUrlFilter {
                 return true
             }
         }
-        // 2) `*.example.com` 的裸域后缀匹配
+        // 2) `*.example.com` 的裸域后缀匹配（匹配 host，不涉及完整 URL / query）
         if let suffix = suffixIfStar(rule) {
             if hostLower == suffix || hostLower.hasSuffix("." + suffix) { return true }
-        }
-        // 3) 完整 URL 通配匹配
-        if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
-            if regex.firstMatch(in: full, options: [], range: NSRange(location: 0, length: (full as NSString).length)) != nil {
-                return true
-            }
         }
         return false
     }

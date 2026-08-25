@@ -149,6 +149,11 @@ public enum ReadAloudMapper {
     }
 
     /// 把一段文本切成句，返回「段内 UTF-16 范围 + 文本」。句子含结束符（及紧跟的空白）。
+    ///
+    /// 安全说明（P0 修复）：不再用 `NSString.character(at:) + UnicodeScalar(..)!` 逐 UTF-16 单元取值——
+    /// 那会对代理对（emoji/补充平面字符）返回孤立的高代理 → `UnicodeScalar` 为 nil → 强解包崩溃。
+    /// 改按「组合字符序列」（`rangeOfComposedCharacterSequence(at:)`）前进，序列长度即其 UTF-16 长度，
+    /// 因此句子范围仍保持 UTF-16 偏移语义（供全文映射 / 页内高亮用）。
     static func splitSentences(_ paragraph: String) -> [(range: NSRange, text: String)] {
         let ns = paragraph as NSString
         let length = ns.length
@@ -156,10 +161,13 @@ public enum ReadAloudMapper {
         var sentStart = 0
         var i = 0
         while i < length {
-            let ch = Character(UnicodeScalar(ns.character(at: i))!)
+            // 取 UTF-16 位置 i 处的组合字符序列（代理对/组合标记作为一个整体）。
+            let seqRange = ns.rangeOfComposedCharacterSequence(at: i)
+            let seq = ns.substring(with: seqRange)
+            let ch = Character(seq)
             if terminators.contains(ch) {
                 // 包含结束符及其后连续空白。
-                var j = i + 1
+                var j = NSMaxRange(seqRange)
                 while j < length {
                     let c = ns.character(at: j)
                     if c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D { j += 1 } else { break }
@@ -169,7 +177,7 @@ public enum ReadAloudMapper {
                 sentStart = j
                 i = j
             } else {
-                i += 1
+                i = NSMaxRange(seqRange)
             }
         }
         if sentStart < length {

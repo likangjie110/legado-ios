@@ -79,4 +79,49 @@ struct ReadAloudMapperTests {
         #expect(g?.location == paraOffset)
         #expect(g?.length == 3)
     }
+
+    @Test("含 emoji（代理对）的句子切分不崩溃且范围正确")
+    func emojiSurrogateSafe() {
+        let text = "苹果🍎好吃。真的。"
+        let segs = ReadAloudMapper.segments(for: text)
+        #expect(segs.paragraphs == ["苹果🍎好吃。真的。"])
+        #expect(segs.sentences.count == 2)
+        #expect(segs.sentences[0].text == "苹果🍎好吃。")
+        // 🍎 为 U+1F34E（UTF-16 代理对，占 2 单元）→ 偏移仍按 UTF-16 计
+        #expect(segs.sentences[0].globalRange.length == ("苹果🍎好吃。" as NSString).length)
+        #expect(segs.sentences[1].globalRange.location == segs.sentences[0].globalRange.length)
+    }
+
+    @Test("splitSentences 对代理对安全（直接调用内部方法）")
+    func splitSentencesSurrogateSafe() {
+        let sentences = ReadAloudMapper.splitSentences("a😀b。c")
+        #expect(sentences.count == 2)
+        #expect(sentences[0].range == NSRange(location: 0, length: 5))
+        #expect(sentences[0].text == "a😀b。")
+        #expect(sentences[1].range == NSRange(location: 5, length: 1))
+        #expect(sentences[1].text == "c")
+    }
+
+    @Test("补充平面字符（双代理对）切分与 UTF-16 偏移")
+    func supplementaryPlane() {
+        let sentences = ReadAloudMapper.splitSentences("𠀀𠀁。abc。")
+        #expect(sentences.count == 2)
+        #expect(sentences[0].text == "𠀀𠀁。")
+        #expect(sentences[1].text == "abc。")
+        // 𠀀=U+20000、𠀁=U+20001，各占 2 个 UTF-16 单元；句子范围连续覆盖全文
+        #expect(sentences[0].range == NSRange(location: 0, length: 5))
+        #expect(sentences[1].range == NSRange(location: 5, length: 4))
+    }
+
+    @Test("混合中英文与 emoji 的结束符切分")
+    func mixedPunctuationWithEmoji() {
+        let text = "苹果🍎真好吃。Wow! 结束"
+        let segs = ReadAloudMapper.segments(for: text)
+        #expect(segs.paragraphs == ["苹果🍎真好吃。Wow! 结束"])
+        // 3 句：中文句号 / 英文感叹号 / 末句
+        #expect(segs.sentences.count == 3)
+        #expect(segs.sentences[0].text == "苹果🍎真好吃。")
+        #expect(segs.sentences[1].text == "Wow! ")
+        #expect(segs.sentences[2].text == "结束")
+    }
 }

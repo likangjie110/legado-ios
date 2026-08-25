@@ -67,4 +67,22 @@ struct RssUrlFilterTests {
         #expect(cfg.blocklist == ["ads.com"])
         #expect(cfg.allowlistText() == "a.com\nb.com")
     }
+
+    @Test("通配符规则不再匹配完整 URL query 中的域名（P1-a）")
+    func wildcardNotMatchQuerySubstring() {
+        // 黑名单 *.tracker.com：URL 是 safe.com，query 含 tracker.com → 不应拦截
+        let cfg = RssUrlFilter.Config(allowlist: [], blocklist: ["*.tracker.com"])
+        #expect(RssUrlFilter.shouldAllow(url: url("https://safe.com/?p=a.tracker.com"), config: cfg) == true)
+        // 对照：真正的 tracker 子域仍被拦截
+        #expect(RssUrlFilter.shouldAllow(url: url("https://a.tracker.com/p"), config: cfg) == false)
+    }
+
+    @Test("白名单不被 query 中包含的域名绕过（P1-a）")
+    func allowlistNotBypassedByQuery() {
+        // 白名单 foo.example.com：URL 是 evil.com，query 含 foo.example.com → 不放行
+        let cfg = RssUrlFilter.Config(allowlist: ["foo.example.com"], blocklist: [])
+        #expect(RssUrlFilter.shouldAllow(url: url("https://evil.com/redirect?target=foo.example.com"), config: cfg) == false)
+        // 对照：真正的 foo.example.com 子域放行
+        #expect(RssUrlFilter.shouldAllow(url: url("https://foo.example.com/post"), config: cfg) == true)
+    }
 }

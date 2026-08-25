@@ -30,6 +30,13 @@ struct ReaderContainerView: View {
     private var scrollFeedText: String {
         scrollFeed.joined(separator: "\n\n")
     }
+    /// 与 ReaderView 高亮坐标系一致的正文字本（繁简转换后）。
+    /// TTS 朗读文本须与高亮/utf16Prefix/scrollParagraphs 基于同一文本，
+    /// 否则开启繁简转换时自动切章朗读的是原文而高亮在转换后文本上 → 错位（P2-TTS 修复）。
+    private var displayContent: String {
+        let mode = ChineseConvertMode(rawValue: UserDefaults.standard.integer(forKey: "reader_chinese_mode")) ?? .none
+        return ChineseConverter.convert(chapterContent, mode: mode)
+    }
 
     init(book: Book, initialChapterIndex: Int64? = nil) {
         _book = State(initialValue: book)
@@ -483,7 +490,7 @@ struct ReaderContainerView: View {
         loadingContent = true
         Task {
             await loadContent()
-            container.tts.speak(chapterContent)
+            container.tts.speak(displayContent)
         }
     }
 

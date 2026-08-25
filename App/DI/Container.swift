@@ -12,14 +12,15 @@ final class AppContainer: ObservableObject {
 
     /// 替换规则 JS 执行器（懒创建并缓存，避免每章新建 JSContext）。
     /// 仅当存在 JS 替换规则时才触发创建；bridge key 按当前书源分流。
-    private var _replaceRuleJsExecutor: (any JSScriptExecutor)?
+    /// P1-b 修复：改为按 `sourceKey` 缓存，避免不同书源共用同一 executor ——
+    /// 否则首个创建的书源会占住缓存的 bridge（`key`/`source.put/get` 存储泄漏到其它书源）。
+    private var _replaceRuleJsExecutors: [String: any JSScriptExecutor] = [:]
     func replaceRuleJsExecutor(sourceKey: String) -> (any JSScriptExecutor)? {
-        if let _replaceRuleJsExecutor { return _replaceRuleJsExecutor }
-        let bridge = DefaultJavaSourceBridge(
-            key: sourceKey.isEmpty ? "replace-rule" : sourceKey,
-            client: httpClient)
+        let key = sourceKey.isEmpty ? "replace-rule" : sourceKey
+        if let cached = _replaceRuleJsExecutors[key] { return cached }
+        let bridge = DefaultJavaSourceBridge(key: key, client: httpClient)
         let engine = LegadoScriptEngine(bridge: bridge)
-        _replaceRuleJsExecutor = engine
+        _replaceRuleJsExecutors[key] = engine
         return engine
     }
 

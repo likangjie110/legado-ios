@@ -98,12 +98,12 @@
 | 2026-08-24 | 4.1 Cloudflare 挑战 | ✅ 完成(CFChallengeDetector 纯逻辑+浏览器横幅状态机 waiting→manual,不自动绕过;mock 页 UI 测试通过;真机真实 CF 待验证) |
 | 2026-08-24 | 4.2 日/夜主题色组+壁纸 | ✅ 完成(accent_color_dark 夜间色+AccentThemePolicy;壁纸 PhotosPicker→Documents/wallpaper.jpg+模糊滑杆;WallpaperBackground 全局底层;夜间未配回退日间) |
 | 2026-08-24 | 4.3 默认封面图+WiFi 加载 | ✅ 完成(DefaultCoverArtwork 渐变+书本 symbol;cover_wifi_only+CoverDisplayPolicy/WifiMonitor;封面规则降级 v2 说明) |
-| 2026-08-24 | 4.4 替换规则增强 | ✅ 完成(字段 schema 已预置无需迁移;JS 超时 3s 默认+跳过;作用/排除范围(书名/书URL/源URL/源名,前缀匹配);UI 输入+标记;风险:JS 超时不中断线程,复杂 JS 仅字面替换 v1) |
-| 2026-08-24 | 4.5 RSS 增强 | ✅ 完成(URL 黑白名单(导航级,子资源需 WKContentRuleList);全屏/画中画视频;长按存图(复用 BrowserMediaSaver);设置入口+UI 测试) |
-| 2026-08-24 | 4.6 朗读联动高亮 | ✅ 完成(ReadAloudMapper 句级切分+UTF-16 范围映射;SelectablePageView 背景高亮;自动翻页/单章滚动跟随;HTTP TTS 仅段级;feed 多章模式不支持) |
+| 2026-08-24 | 4.4 替换规则增强 | ✅ 完成(字段 schema 已预置无需迁移;JS 超时 3s 默认+跳过;作用/排除范围(书名/书URL/源URL/源名,前缀匹配);UI 输入+标记;风险:JS 超时不中断线程,复杂 JS 仅字面替换 v1)。复审修复:@js/{{}} 求值串行化(串行队列+并发探针单测,防共享 JSContext 非线程安全)+替换规则 JS 执行器按书源隔离缓存(Container 按 sourceKey 分流,P1-b/c) |
+| 2026-08-24 | 4.5 RSS 增强 | ✅ 完成(URL 黑白名单(导航级,子资源需 WKContentRuleList);全屏/画中画视频;长按存图(复用 BrowserMediaSaver);设置入口+UI 测试)。复审修复:RssUrlFilter 通配规则仅按 host 判定,不再对完整 URL 做未锚定子串匹配(防白名单被 query 域名绕过/黑名单误伤,P1-a) |
+| 2026-08-24 | 4.6 朗读联动高亮 | ✅ 完成(ReadAloudMapper 句级切分+UTF-16 范围映射;SelectablePageView 背景高亮;自动翻页/单章滚动跟随;HTTP TTS 仅段级;feed 多章模式不支持)。复审修复:splitSentences 改用组合字符序列遍历,修复代理对(emoji/补充平面)强解包崩溃(P0);自动切章朗读改用与高亮一致的繁简转换后文本(P2-TTS) |
 | 2026-08-24 | 4.7 3D 卷页/仿真 | ⏭ 暂缓(roadmap 标注可砍,v1 注释明确不做) |
 | 2026-08-24 | 5.x 检测更新/多图标/磁贴 | ⏭ 延后(无 git remote/.github 发布渠道→检测更新无处可查;仅 1 张 AppIcon 无变异资源→多图标需设计资源;iOS 无磁贴 API→Android WebTileService 无对应物,降级需 App Intents/控制中心插件,价值低) |
 | 2026-08-24 | 5.x | ⏳ 待做 |
-| 2026-08-24 | 6.1 en UI 自动化校对 | ✅ 完成（testEnglishUICoverage 9 屏逐屏断言：关键英文短语 + CJK 残留检测(白名单排除种子用户数据)；发现并修复 3 处 en 残留：强调色名未本地化、语言脚注 key 缺失、阅读器繁简状态跨用例残留；776 key 双语对齐；快照层留后续增强） |
+| 2026-08-24 | 6.1 en UI 自动化校对 | ✅ 完成（testEnglishUICoverage 9 屏逐屏断言：关键英文短语 + CJK 残留检测(白名单排除种子用户数据)；发现并修复 3 处 en 残留：强调色名未本地化、语言脚注 key 缺失、阅读器繁简状态跨用例残留；776 key 双语对齐；快照层留后续增强）。复审修复:查词(DictLookupView)与 RSS 正文过滤(RssUrlFilterSettingsView)硬编码中文改 String(localized:),补 7 条缺失 key,en/zh 现 783 对称(P2-i18n) |
 | 2026-08-24 | 6.2 真机验证 | ⏭ 需真机设备（音量键翻页/横竖屏锁定/CF 真实挑战/Cookie 桥接/后台 TTS/音频锁屏控制），发布前执行 |
 | 2026-08-24 | 6.3 全量回归 | ✅ 完成（swift test 491/491；全量 UI 套件 34 用例仅 1 失败→testTOCBookmarkEdit 经 HEAD worktree 验证为既有失败(HEAD 同样失败)，修复为 cells 级长按后通过） |

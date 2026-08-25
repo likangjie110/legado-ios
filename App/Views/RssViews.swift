@@ -651,7 +651,7 @@ struct RssUrlFilterSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Text("黑名单命中一律拦截；白名单非空时仅放行白名单。每行一条规则。")
+                Text(String(localized: "黑名单命中一律拦截；白名单非空时仅放行白名单。每行一条规则。"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -661,7 +661,7 @@ struct RssUrlFilterSettingsView: View {
                     .font(.footnote)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                Text("示例：example.com 或 *.example.com 或 https://example.com/图片/")
+                Text(String(localized: "示例：example.com 或 *.example.com 或 https://example.com/图片/"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
