@@ -34,16 +34,18 @@ struct BookCoverView: View {
     @ObservedObject private var wifi = WifiMonitor.shared
 
     var body: some View {
+        // 自定义封面路径只解析一次（避免决策与 .custom 分支各做一次文件系统 stat）
+        let resolvedCustomCover = customCoverUrl.flatMap { CustomCoverStore.resolve($0) }
         Group {
             switch CoverDisplayPolicy.decide(
-                hasCustomCoverFile: customCoverUrl.map { CustomCoverStore.resolve($0) != nil } ?? false,
+                hasCustomCoverFile: resolvedCustomCover != nil,
                 hasCoverUrl: coverUrl?.isEmpty == false,
                 wifiOnly: coverWifiOnly,
                 isOnWiFi: wifi.isOnWiFi
             ) {
             case .custom:
                 // 自定义封面：文件存在但解码失败时回落到网络 coverUrl 分支（符合 custom→coverUrl→占位优先级）。
-                if let path = customCoverUrl.flatMap({ CustomCoverStore.resolve($0) }),
+                if let path = resolvedCustomCover,
                    let ui = UIImage(contentsOfFile: path) {
                     Image(uiImage: ui).resizable().scaledToFill()
                 } else {

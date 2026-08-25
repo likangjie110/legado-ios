@@ -857,7 +857,8 @@ final class LegadoUITests: XCTestCase {
 
         let toast = app.staticTexts["toastMessage"]
         let updateAlert = app.buttons["去更新"].firstMatch
-        let appeared = toast.waitForExistence(timeout: 10) || updateAlert.waitForExistence(timeout: 10)
+        // HttpClient 默认超时 30s（无网/失败 toast 最迟 ~30s 才出现），等待窗口需 ≥35s 才能捕获，避免 flake
+        let appeared = toast.waitForExistence(timeout: 35) || updateAlert.waitForExistence(timeout: 35)
         XCTAssertTrue(appeared, "点击「检查更新」后既未出现 toast 也未出现版本弹窗")
         if updateAlert.exists {
             app.buttons["忽略"].tap()
@@ -1044,7 +1045,8 @@ final class LegadoUITests: XCTestCase {
         // 预置图标项（缩略图+名称）；点一个预置项 → 不崩溃
         let green = app.buttons["Green"].firstMatch
         XCTAssertTrue(scrollUntilFound(green), "「Green」图标项缺失")
-        if green.exists && green.isHittable { green.tap() }
+        XCTAssertTrue(green.isHittable, "「Green」图标项不可点，未能覆盖图标切换")
+        green.tap()
         // 点击后页面仍正常（导航栏还在，且无崩溃）
         XCTAssertTrue(app.navigationBars["Config Center"].waitForExistence(timeout: 5), "点击图标后页面异常")
     }

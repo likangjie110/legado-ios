@@ -117,7 +117,7 @@ struct SearchView: View {
                                 NavigationLink {
                                     BookDetailView(item: item.primary, alternateSources: item.sources)
                                 } label: {
-                                    ComicGridCell(item: item)
+                                    ComicGridCell(item: item, customCoverUrl: shelfBooks[item.primary.bookUrl]?.customCoverUrl)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -467,6 +467,8 @@ private struct SearchResultRow: View {
 /// 漫画搜索结果网格单元（P1-C）：大封面 + 书名 + 源数
 private struct ComicGridCell: View {
     let item: AggregatedSearchBook
+    /// 书架上对应书籍的自定义封面（任务5，与搜索结果行/书架行为一致）
+    let customCoverUrl: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -496,7 +498,14 @@ private struct ComicGridCell: View {
 
     @ViewBuilder
     private var cover: some View {
-        if let coverUrl = item.primary.coverUrl, !coverUrl.isEmpty, let url = URL(string: coverUrl) {
+        // 自定义封面优先（与文字书行一致：custom → network → placeholder）
+        if let path = customCoverUrl.flatMap({ CustomCoverStore.resolve($0) }),
+           let ui = UIImage(contentsOfFile: path) {
+            Image(uiImage: ui).resizable().scaledToFill()
+                .aspectRatio(3.0 / 4.0, contentMode: .fit)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+        } else if let coverUrl = item.primary.coverUrl, !coverUrl.isEmpty, let url = URL(string: coverUrl) {
             CachedRemoteImage(url: url) { phase, _ in
                 switch phase {
                 case .success(let ui):

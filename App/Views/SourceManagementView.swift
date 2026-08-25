@@ -124,6 +124,7 @@ struct SourceManagementView: View {
                 }
             }
         }
+        .listTransparentBackground()
         }
         .searchable(text: $searchText, prompt: "搜索名称/URL/分组")
         .navigationTitle("书源管理")
