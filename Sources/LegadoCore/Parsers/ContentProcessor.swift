@@ -126,10 +126,29 @@ public enum ContentProcessor {
         return nil
     }
 
-    /// 串行执行 JS 求值的队列（P1-c 修复：JavaScriptCore 的 `JSContext` 非线程安全，
+    /// 按 executor 身份隔离的串行 JS 求值队列（P1-c 修复：JavaScriptCore 的 `JSContext` 非线程安全，
     /// 若多个规则/章节并发调用 shared executor 会并发访问同一 context 导致崩溃/数据竞争）。
-    /// 用独立串行队列把同一 executor 的求值串行化；超时仍走 semaphore 非中断兜底（语义不变）。
-    private static let jsEvalQueue = DispatchQueue(label: "legado.contentprocessor.jsEval", qos: .userInitiated)
+    /// 用每个 executor 独立的串行队列把「同一 executor」的求值串行化（同 executor 内仍串行，
+    /// 一个书源 JS 卡死不再阻塞其它书源）；超时仍走 semaphore 非中断兜底（语义不变）。
+    /// `queues` 以 `ObjectIdentifier(executor)` 作 key，跨线程访问用 `queueLock` 保护。
+    private static let queueLock = NSLock()
+    private static var queues: [ObjectIdentifier: DispatchQueue] = [:]
+
+    private static func queue(for executor: any JSScriptExecutor) -> DispatchQueue {
+        let key = ObjectIdentifier(executor)
+        queueLock.lock()
+        defer { queueLock.unlock() }
+        if let q = queues[key] { return q }
+        let q = DispatchQueue(label: "legado.contentprocessor.jsEval.\(UInt(bitPattern: key))", qos: .userInitiated)
+        queues[key] = q
+        return q
+    }
+
+    /// 替换规则 JS 求值超时弃用回调（由上层 `AppContainer` 注入）。
+    /// 当某 executor 的求值超时（调用方放弃等待）后回调其 `ObjectIdentifier`，
+    /// 上层据此移除缓存的 executor → 下次惰性重建新 engine。
+    /// 非隔离：可能从任意线程被调用（超时发生在调用方线程），注入方需自行切回主线程。
+    public static var onExecutorTimeout: ((ObjectIdentifier) -> Void)?
 
     /// 执行 JS，带墙上时钟超时。超时返回 nil（不中断 JS 线程，作为安全兜底）。
     private static func evaluateJS(
@@ -141,11 +160,17 @@ public enum ContentProcessor {
         let timeout = max(TimeInterval(timeoutMs) / 1000.0, 0.05)
         let semaphore = DispatchSemaphore(value: 0)
         let box = ValueBox()
-        jsEvalQueue.async {
+        queue(for: executor).async {
             box.value = executor.evaluate(script, bindings: bindings)
             semaphore.signal()
         }
         if semaphore.wait(timeout: .now() + timeout) == .timedOut {
+            // ponytail: 调用方放弃等待，但卡死的 JS 调用仍留在该 executor 的 per-executor 队列 worker 上
+            // （JavaScriptCore 无中断 API）。这是已知的孤儿线程代价：每个被弃用的 executor 最多泄漏 1 个
+            // 忙碌线程；得益于 per-executor 隔离，它只占用这一个书源的队列，不会阻塞其它书源。
+            // 上层（AppContainer）收到 onExecutorTimeout 后移除此 executor 缓存，下次 apply 重建新 engine
+            // （新 engine 获得新队列，旧孤儿队列不再被复用）。
+            onExecutorTimeout?(ObjectIdentifier(executor))
             return nil
         }
         return box.value

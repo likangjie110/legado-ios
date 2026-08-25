@@ -24,6 +24,17 @@ final class AppContainer: ObservableObject {
         return engine
     }
 
+    /// 替换规则 JS 求值超时弃用（由 `ContentProcessor.onExecutorTimeout` 注入回调）。
+    /// 超时后从缓存移除对应 executor，下次 `replaceRuleJsExecutor` 惰性重建新 `LegadoScriptEngine`。
+    /// ponytail: 被弃用 engine 的 `JSContext` 仍被其 per-executor 队列上卡死的调用占住
+    /// （JavaScriptCore 无中断 API），该队列线程成为孤儿线程；每个被弃用的 executor 最多 1 个
+    /// 忙碌线程，且新 engine 使用新队列不再复用，孤儿线程上限可控（属已知代价）。
+    private func discardReplaceRuleJsExecutor(oid: ObjectIdentifier) {
+        if let key = _replaceRuleJsExecutors.first(where: { ObjectIdentifier($0.value) == oid })?.key {
+            _replaceRuleJsExecutors.removeValue(forKey: key)
+        }
+    }
+
     // 数据访问层
     let books: BookRepository
     let sources: BookSourceRepository
@@ -93,6 +104,12 @@ final class AppContainer: ObservableObject {
         tts = TtsViewModel()
         localPassword = LocalPassword()
         cookieBox = CookieProviderBox(repo: cache)
+        // 替换规则 JS 超时 → 弃用缓存的执行器（下次惰性重建新 engine）；回调可能来自任意线程，切回主线程处理
+        ContentProcessor.onExecutorTimeout = { [weak self] oid in
+            Task { @MainActor in
+                self?.discardReplaceRuleJsExecutor(oid: oid)
+            }
+        }
         // 首次启动安装默认书源（搜索可用）与默认 TXT 目录规则（本地/远程导入可用）
         try? DefaultData.installDefaultSources(into: sources)
         try? DefaultData.installDefaultTxtTocRules(into: system)

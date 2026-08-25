@@ -172,6 +172,39 @@ struct ContentProcessorTests {
         #expect(probe.peakConcurrency == 1)
     }
 
+    /// per-executor 隔离：executor A 卡死（sleep 2s）时，executor B 仍应能求得值，
+    /// 且不被 A 的 2s 阻塞（B 应在 1s 内返回）。
+    /// 当前全局单例队列会把 B 排在 A 之后（B 等 2s 才轮到）→ 时序断言失败。
+    @Test func jsPerExecutorIsolation() {
+        let slowExecutor = MockJSEvaluator()
+        slowExecutor.sleep = 2.0
+        slowExecutor.result = "A"
+        let fastExecutor = MockJSEvaluator()
+        fastExecutor.sleep = 0
+        fastExecutor.result = "B"
+
+        let jsRule = rule("x", "@js: result", isRegex: false)
+
+        // executor A：后台占住自己的求值队列 2s
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global().async {
+            _ = ContentProcessor.apply("xxxx", rules: [jsRule], isTitle: false, jsExecutor: slowExecutor)
+            group.leave()
+        }
+        // 给 A 一点时间进入 evaluate（卡死在自己的队列 worker 上）
+        Thread.sleep(forTimeInterval: 0.1)
+
+        // executor B：应独立求得值，不被 A 阻塞
+        let start = Date()
+        let resultB = ContentProcessor.apply("xxxx", rules: [jsRule], isTitle: false, jsExecutor: fastExecutor)
+        let elapsed = Date().timeIntervalSince(start)
+        group.wait() // 等 A 结束，避免测试进程残留孤儿线程
+
+        #expect(resultB == "BBBB") // B 求得了自己的值
+        #expect(elapsed < 1.0)      // B 不被 A 的 2s sleep 阻塞
+    }
+
     @Test func bookUseReplaceRuleRoundTrip() {
         var book = Book()
         #expect(book.useReplaceRule == true) // 默认开启

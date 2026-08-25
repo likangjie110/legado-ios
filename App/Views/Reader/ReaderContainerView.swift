@@ -42,12 +42,16 @@ struct ReaderContainerView: View {
         _book = State(initialValue: book)
         self.initialChapterIndex = initialChapterIndex
         _replaceEnabled = State(initialValue: book.useReplaceRule)
+        _titleText = State(initialValue: book.name)
     }
 
     @State private var chapters: [Chapter] = []
     /// 各章分页数（已加载章节记录实际值；0 表示未知，用当前章估算）
     @State private var chapterPageCounts: [Int] = []
     @State private var chapterContent = ""
+    /// 章节标题（替换净化后；后台求值回主线程写缓存，body 渲染期不阻塞）。
+    /// 初始为书名，加载/切章后由 `updateTitle()` 异步更新。
+    @State private var titleText = ""
     @State private var currentIndex = 0
     @State private var loading = true
     @State private var showTOC = false
@@ -156,7 +160,7 @@ struct ReaderContainerView: View {
                     }
             } else {
                 ReaderView(
-                    title: processedTitle(currentChapter?.title ?? book.name),
+                    title: titleText,
                     content: chapterContent,
                     contentError: contentError,
                     onRetryContent: { retryContent() },
@@ -205,6 +209,9 @@ struct ReaderContainerView: View {
             }
         }
         .onAppear { LegadoOrientation.current = LegadoOrientation.mask(for: readerOrientation) }
+        .onChange(of: currentChapter?.title ?? book.name) { _ in
+            updateTitle()
+        }
         .onDisappear { LegadoOrientation.current = .allButUpsideDown }
         .task {
             container.tts.onFinished = { [weak container] in
@@ -325,6 +332,7 @@ struct ReaderContainerView: View {
         if !chapters.isEmpty {
             await loadContent()
         }
+        updateTitle() // 首次进入/重载后异步刷新标题（body 渲染期不阻塞）
         loading = false
         // B13：打开书/重新加载后刷新 Widget「最近阅读」
         WidgetCenter.shared.reloadAllTimelines()
@@ -348,13 +356,13 @@ struct ReaderContainerView: View {
                     url: fileURL, charset: book.charset,
                     startByte: chapter.start ?? 0, endByte: chapter.end ?? 0
                 )
-                return processed(text.isEmpty ? String(localized: "（本章暂无内容）") : text)
+                return await processed(text.isEmpty ? String(localized: "（本章暂无内容）") : text)
             }
             return String(localized: "（本章暂无内容）")
         }
         // 内容缓存（本地 EPUB 导入时写入；网络书首次读取后写入）
         if let cached = container.contentStore.load(bookUrl: book.bookUrl, chapterUrl: chapter.url) {
-            return processed(cached)
+            return await processed(cached)
         }
         if book.origin.hasPrefix("loc_") {
             return String(localized: "（本章暂无内容）")
@@ -374,7 +382,7 @@ struct ReaderContainerView: View {
                 bookUrl: book.bookUrl, chapterUrl: chapter.url, content: content
             )
             prefetchNextChapter() // P2-F：预取下一章，连续阅读不卡顿
-            return processed(content)
+            return await processed(content)
         } catch {
             contentError = String(localized: "正文加载失败: \(error.localizedDescription)")
             return nil
@@ -409,20 +417,39 @@ struct ReaderContainerView: View {
         return rules
     }
 
-    /// 应用替换净化到正文（按书开关 + 启用中的规则；scopeContent）
-    private func processed(_ raw: String) -> String {
+    /// 应用替换净化到正文（按书开关 + 启用中的规则；scopeContent）。
+    /// 有 JS executor 时在后台求值（主线程 await，不阻塞）；无 JS executor 时同步字面/正则替代（成本低，行为不变）。
+    private func processed(_ raw: String) async -> String {
         guard replaceEnabled else { return raw }
         let rules = currentReplaceRules()
         guard !rules.isEmpty else { return raw }
-        return ContentProcessor.apply(raw, rules: rules, isTitle: false, book: book, jsExecutor: replaceJSExecutor())
+        let executor = replaceJSExecutor()
+        guard let executor else {
+            return ContentProcessor.apply(raw, rules: rules, isTitle: false, book: book, jsExecutor: nil)
+        }
+        // JS 求值走后台，避免主线程被 JS 卡到超时；结果经 await 返回给调用方。
+        return await Task.detached(priority: .userInitiated) { [raw, rules, book, executor] in
+            ContentProcessor.apply(raw, rules: rules, isTitle: false, book: book, jsExecutor: executor)
+        }.value
     }
 
-    /// 应用替换净化到章节标题（scopeTitle）
-    private func processedTitle(_ raw: String) -> String {
-        guard replaceEnabled else { return raw }
+    /// 应用替换净化到章节标题（scopeTitle），结果回主线程写 `titleText` 缓存（body 渲染期不阻塞）。
+    /// 无 JS executor 时同步字面/正则替代（成本低，行为不变）。
+    private func updateTitle() {
+        let raw = currentChapter?.title ?? book.name
+        guard replaceEnabled else { titleText = raw; return }
         let rules = currentReplaceRules()
-        guard !rules.isEmpty else { return raw }
-        return ContentProcessor.apply(raw, rules: rules, isTitle: true, book: book, jsExecutor: replaceJSExecutor())
+        guard !rules.isEmpty else { titleText = raw; return }
+        let executor = replaceJSExecutor()
+        guard let executor else {
+            titleText = ContentProcessor.apply(raw, rules: rules, isTitle: true, book: book, jsExecutor: nil)
+            return
+        }
+        // 有 JS executor：后台求值，回主线程写缓存标题（渲染期不阻塞）
+        Task.detached(priority: .userInitiated) { [raw, rules, book, executor] in
+            let result = ContentProcessor.apply(raw, rules: rules, isTitle: true, book: book, jsExecutor: executor)
+            await MainActor.run { self.titleText = result }
+        }
     }
 
     /// 替换规则 JS 执行器（由 AppContainer 懒创建并缓存）。
@@ -444,6 +471,7 @@ struct ReaderContainerView: View {
         cachedReplaceRules = nil
         try? container.books.saveBook(b)
         contentError = nil
+        updateTitle() // 切换替换开关后同步刷新标题缓存
         Task { await loadContent() }
     }
 
