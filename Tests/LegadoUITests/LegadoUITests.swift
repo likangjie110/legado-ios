@@ -846,6 +846,24 @@ final class LegadoUITests: XCTestCase {
                       "版本号未显示")
     }
 
+    /// 检查更新：点「检查更新」→ 出现 toast/版本弹窗，不崩溃即通过。
+    /// 无网/无新版 → 失败或已最新 toast；有新版 → 弹「发现新版本」Alert（点忽略关闭）。
+    func testAboutCheckUpdate() throws {
+        openSettingsEntry("关于 Legado")
+        XCTAssertTrue(app.navigationBars["关于"].waitForExistence(timeout: 5), "关于页未打开")
+        let updateButton = app.buttons["检查更新"].firstMatch
+        XCTAssertTrue(updateButton.waitForExistence(timeout: 5), "「检查更新」按钮未出现")
+        updateButton.tap()
+
+        let toast = app.staticTexts["toastMessage"]
+        let updateAlert = app.buttons["去更新"].firstMatch
+        let appeared = toast.waitForExistence(timeout: 10) || updateAlert.waitForExistence(timeout: 10)
+        XCTAssertTrue(appeared, "点击「检查更新」后既未出现 toast 也未出现版本弹窗")
+        if updateAlert.exists {
+            app.buttons["忽略"].tap()
+        }
+    }
+
     // MARK: - 迁移功能（Phase 3）UI 测试
 
     /// 全文搜索：种子本地书缓存内容 → 关键词命中（确定性）

@@ -1,9 +1,17 @@
 import SwiftUI
+import LegadoCore
 
-/// 关于页（等价 Android AboutActivity）：版本信息 + 开源许可
+/// 关于页（等价 Android AboutActivity）：版本信息 + 开源许可 + 检查更新
 struct AboutView: View {
     private var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+    }
+
+    @State private var updateInfo: UpdateInfo?
+    @State private var toastMessage: String?
+
+    private var latestTag: String {
+        updateInfo?.tagName ?? ""
     }
 
     var body: some View {
@@ -23,6 +31,11 @@ struct AboutView: View {
                     }
                 }
                 .padding(.vertical, 6)
+                Button {
+                    Task { await checkUpdate() }
+                } label: {
+                    Text("检查更新")
+                }
             }
             Section("说明") {
                 Text("由 legado-E 改造的开源阅读器，支持书源搜索/发现、本地 TXT/EPUB、RSS、TTS 与 WebDAV 备份。")
@@ -56,5 +69,38 @@ struct AboutView: View {
         }
         .navigationTitle("关于")
         .navigationBarTitleDisplayMode(.inline)
+        .toast(toastMessage)
+        .alert(String(format: String(localized: "发现新版本 %@"), latestTag),
+               isPresented: Binding(
+                   get: { updateInfo != nil },
+                   set: { if !$0 { updateInfo = nil } }
+               )) {
+            Button(String(localized: "去更新")) {
+                if let url = URL(string: updateInfo?.htmlUrl ?? "") {
+                    UIApplication.shared.open(url)
+                }
+                updateInfo = nil
+            }
+            Button(String(localized: "忽略"), role: .cancel) {
+                updateInfo = nil
+            }
+        } message: {
+            Text(latestTag)
+        }
+    }
+
+    /// 检查更新：请求 GitHub Releases/latest，有新版弹 Alert（去更新/忽略），无新版/失败 Toast。
+    @MainActor
+    private func checkUpdate() async {
+        do {
+            let latest = try await UpdateChecker(httpClient: AppContainer.shared.httpClient).latestRelease()
+            if UpdateChecker.compareVersions(latest.tagName, version) == .orderedDescending {
+                updateInfo = latest
+            } else {
+                toastMessage = String(localized: "已是最新版本")
+            }
+        } catch {
+            toastMessage = String(localized: "检查更新失败")
+        }
     }
 }

@@ -816,3 +816,11 @@
 "正在查询 %@…" = "Looking up %@…";
 "黑名单命中一律拦截；白名单非空时仅放行白名单。每行一条规则。" = "Blocklist always blocks; when the allowlist is non-empty, only allowlisted URLs pass. One rule per line.";
 "示例：example.com 或 *.example.com 或 https://example.com/图片/" = "Example: example.com, or *.example.com, or https://example.com/images/";
+
+/* Task 1: Check for updates (AboutView) */
+"检查更新" = "Check for updates";
+"发现新版本 %@" = "A new version %@ is available";
+"已是最新版本" = "You're up to date";
+"检查更新失败" = "Update check failed";
+"去更新" = "Update";
+"忽略" = "Later";
