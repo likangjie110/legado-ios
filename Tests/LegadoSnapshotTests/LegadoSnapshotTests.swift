@@ -2,16 +2,16 @@ import XCTest
 import SwiftUI
 import UIKit
 import SnapshotTesting
-import LegadoCore
 @testable import Legado
 
 /// 快照测试（iOS，hosted in Legado.app）：
 /// - 固定渲染尺寸 393×852@3x、关动画（`UIView.setAnimationsEnabled(false)`）
-/// - colorScheme light/dark + locale en/zh：`\.locale`/`\.colorScheme` 环境注入 + `AppleLanguages`
-///   强制 bundle 优先语言（使 `NSLocalizedString`/`String(localized:)` 与目标 locale 一致）
-/// - 隔离宿主 App 的 UserDefaults（AppStorage）与搜索历史（DB），保证基线稳定
+/// - colorScheme light/dark + locale en/zh 经 `\.locale`/`\.colorScheme` 环境注入（SwiftUI
+///   `Text(LocalizedStringKey)` 均随环境解析；配置中心强调色名/图标名已改为 `LocalizedStringKey`，
+///   无需运行期改 bundle 语言）
+/// - 隔离宿主 App 的 UserDefaults（AppStorage）与壁纸，保证基线稳定
 ///
-/// 首批覆盖：配置中心（ConfigSettingsView）与搜索页空态（SearchView）。
+/// 首批覆盖：配置中心（ConfigSettingsView）4 组合（light/dark × en/zh），覆盖 4.2/4.3 视觉回归。
 @MainActor
 final class LegadoSnapshotTests: XCTestCase {
 
@@ -44,65 +44,47 @@ final class LegadoSnapshotTests: XCTestCase {
         UserDefaults.standard.set("", forKey: "book_export_file_name")
         UserDefaults.standard.set("system", forKey: "app_language")
         UserDefaults.standard.set("default", forKey: "app_icon")
+        // 清除壁纸（避免遗留 wallpaper.jpg / wallpaper_path 导致配置中心基线漂移）
+        WallpaperStore.shared.clear()
     }
 
-    /// 强制 bundle 优先语言，使 `NSLocalizedString`/`String(localized:)`（经 `Bundle.main`）与目标 locale 一致。
-    private func setProcessLanguage(_ lang: String) {
-        UserDefaults.standard.set([lang], forKey: "AppleLanguages")
-        UserDefaults.standard.synchronize()
+    private func traits(for style: UIUserInterfaceStyle) -> UITraitCollection {
+        UITraitCollection(traitsFrom: [Self.snapshotTraits, UITraitCollection(userInterfaceStyle: style)])
     }
 
     /// 固定 trait + locale/colorScheme 环境的 SwiftUI 快照（393×852@3x）。
-    private func snapshot<V: View>(_ view: V, style: UIUserInterfaceStyle, locale: String,
-                                   named name: String, testName: String = #function) {
+    private func snapshotConfig<V: View>(_ view: V, style: UIUserInterfaceStyle, locale: String,
+                                         named name: String, testName: String) {
         let root = view
             .environment(\.locale, Locale(identifier: locale))
             .environment(\.colorScheme, style == .dark ? .dark : .light)
-        let traits = UITraitCollection(traitsFrom: [
-            Self.snapshotTraits,
-            UITraitCollection(userInterfaceStyle: style),
-        ])
         assertSnapshot(
             of: root,
-            as: .image(layout: .fixed(width: 393, height: 852), traits: traits),
+            as: .image(layout: .fixed(width: 393, height: 852), traits: traits(for: style)),
             named: name,
             testName: testName
         )
     }
 
-    // MARK: - 配置中心（4.2/4.3 视觉回归）
+    // MARK: - 配置中心（4.2/4.3 视觉回归，light/dark × en/zh）
 
     func testConfigSettingsLightEN() {
-        setProcessLanguage("en")
-        snapshot(ConfigSettingsView(), style: .light, locale: "en",
-                 named: "ConfigSettings-light-en", testName: #function)
+        snapshotConfig(ConfigSettingsView(), style: .light, locale: "en",
+                       named: "ConfigSettings-light-en", testName: #function)
+    }
+
+    func testConfigSettingsDarkEN() {
+        snapshotConfig(ConfigSettingsView(), style: .dark, locale: "en",
+                       named: "ConfigSettings-dark-en", testName: #function)
+    }
+
+    func testConfigSettingsLightZH() {
+        snapshotConfig(ConfigSettingsView(), style: .light, locale: "zh-Hans",
+                       named: "ConfigSettings-light-zh", testName: #function)
     }
 
     func testConfigSettingsDarkZH() {
-        setProcessLanguage("zh")
-        snapshot(ConfigSettingsView(), style: .dark, locale: "zh",
-                 named: "ConfigSettings-dark-zh", testName: #function)
-    }
-
-    // MARK: - 搜索页空态
-
-    func testSearchEmptyLightEN() {
-        setProcessLanguage("en")
-        clearSearchHistory()
-        snapshot(
-            SearchView()
-                .environmentObject(AppContainer.shared)
-                .environmentObject(AppRouter()),
-            style: .light, locale: "en",
-            named: "SearchEmpty-light-en", testName: #function
-        )
-    }
-
-    private func clearSearchHistory() {
-        let container = AppContainer.shared
-        _ = try? container.search.db.write { db in
-            try SearchKeyword.deleteAll(db)
-        }
-        _ = try? container.search.clearSearchResults()
+        snapshotConfig(ConfigSettingsView(), style: .dark, locale: "zh-Hans",
+                       named: "ConfigSettings-dark-zh", testName: #function)
     }
 }

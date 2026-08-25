@@ -1301,6 +1301,8 @@ final class LegadoUITests: XCTestCase {
         XCTAssertTrue(discoverTab.waitForExistence(timeout: 8), "英文「Discover」Tab 未出现")
         discoverTab.tap()
         waitForNav("Discover")
+        // 「发现频道」header（en: Discovery Channels）存在性断言
+        XCTAssertTrue(waitForElement("Discovery Channels"), "发现频道 header「Discovery Channels」未出现")
         // seed 源（UI源A/UI源B，CJK 白名单）
         XCTAssertTrue(waitForElement("UI源A"), "发现频道「UI源A」未出现")
         XCTAssertTrue(waitForElement("UI源B"), "发现频道「UI源B」未出现")

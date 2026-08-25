@@ -1047,7 +1047,7 @@ struct ConfigSettingsView: View {
                                             .stroke(appIcon == option.storageValue ? Color.primary : Color.gray.opacity(0.3),
                                                     lineWidth: appIcon == option.storageValue ? 2.5 : 1)
                                     )
-                                Text(NSLocalizedString(option.nameKey, comment: ""))
+                                Text(LocalizedStringKey(option.nameKey))
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
@@ -1221,7 +1221,7 @@ struct ConfigSettingsView: View {
                                 Circle().stroke(selectedHex.wrappedValue == preset.hex ? Color.primary : Color.gray.opacity(0.3),
                                                 lineWidth: selectedHex.wrappedValue == preset.hex ? 2.5 : 1)
                             )
-                        Text(NSLocalizedString(preset.name, comment: ""))
+                        Text(LocalizedStringKey(preset.name))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
