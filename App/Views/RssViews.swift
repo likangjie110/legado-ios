@@ -63,6 +63,7 @@ struct RssSourcesView: View {
                 Section { Text(message).font(.footnote).foregroundStyle(.secondary) }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("RSS 订阅")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -517,6 +518,7 @@ struct RssFavoritesView: View {
                 }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("RSS 收藏")
         .navigationBarTitleDisplayMode(.inline)
         .task {

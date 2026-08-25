@@ -124,6 +124,7 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .listTransparentBackground()
             .navigationTitle("我的")
         }
     }

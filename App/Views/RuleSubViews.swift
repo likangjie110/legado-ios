@@ -31,6 +31,7 @@ struct RuleSubsView: View {
                 }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("规则订阅")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

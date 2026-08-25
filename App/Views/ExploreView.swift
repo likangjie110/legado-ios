@@ -27,6 +27,7 @@ struct ExploreView: View {
                     }
                 }
             }
+            .listTransparentBackground()
             .overlay {
                 if sources.isEmpty {
                     PlaceholderView(
@@ -86,6 +87,7 @@ private struct ExploreSourceView: View {
                         addToShelf(item)
                     }
                 }
+                .listTransparentBackground()
             }
         }
         .safeAreaInset(edge: .top) {

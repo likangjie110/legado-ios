@@ -175,3 +175,32 @@ struct BookSourceNetworkImportTests {
         #expect(NetworkImportMockProtocol.requests.isEmpty)
     }
 }
+
+// MARK: - 任务5：coverRule 字段 roundtrip（导入/导出兼容）
+struct BookSourceCoverRuleTests {
+    @Test func importParsesCoverRule() {
+        let json = #"[{"bookSourceUrl":"https://s.com/s.json","bookSourceName":"源S","coverRule":"ruleCover","coverUrl":"https://x/cover.jpg"}]"#
+        let parsed = BookSourceImporter.parse(json)
+        #expect(parsed.count == 1)
+        #expect(parsed[0].coverRule == "ruleCover")
+    }
+
+    @Test func exportRoundtripPreservesCoverRule() {
+        var s = BookSource()
+        s.bookSourceUrl = "https://s.com/s.json"
+        s.bookSourceName = "源S"
+        s.coverRule = "{{cover}}"
+
+        let exported = BookSourceImporter.export([s])
+        let reParsed = BookSourceImporter.parse(exported)
+        #expect(reParsed.count == 1)
+        #expect(reParsed[0].coverRule == "{{cover}}")
+    }
+
+    @Test func legacySourceWithoutCoverRuleDecodesNil() {
+        // 旧数据无 coverRule 字段：解码为 nil（roundtrip 兼容）
+        let json = #"[{"bookSourceUrl":"https://o.com/o.json","bookSourceName":"源O"}]"#
+        let parsed = BookSourceImporter.parse(json)
+        #expect(parsed[0].coverRule == nil)
+    }
+}

@@ -38,6 +38,7 @@ struct SourceGroupManageView: View {
                 }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("书源分组")
         .navigationBarTitleDisplayMode(.inline)
         .alert("重命名分组", isPresented: Binding(

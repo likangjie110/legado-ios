@@ -147,6 +147,7 @@ struct SearchView: View {
                     }
                 }
             }
+            .listTransparentBackground()
             .overlay {
                 // 搜索中进度在 Section 展示；无结果占位仅出现在非搜索、无错误时
                 if !searching && results.isEmpty && !keyword.isEmpty && errorMessage == nil {

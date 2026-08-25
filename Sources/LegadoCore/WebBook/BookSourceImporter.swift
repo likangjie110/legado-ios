@@ -58,6 +58,7 @@ public enum BookSourceImporter {
         s.searchUrl = str(dict["searchUrl"])
         s.ruleSearch = rule(dict["ruleSearch"])
         s.ruleBookInfo = rule(dict["ruleBookInfo"])
+        s.coverRule = rule(dict["coverRule"])
         s.ruleToc = rule(dict["ruleToc"])
         s.ruleContent = rule(dict["ruleContent"])
         s.ruleReview = rule(dict["ruleReview"])
@@ -126,6 +127,7 @@ public enum BookSourceImporter {
         d["searchUrl"] = s.searchUrl
         d["ruleSearch"] = s.ruleSearch.flatMap { parseJSON($0) } ?? ""
         d["ruleBookInfo"] = s.ruleBookInfo.flatMap { parseJSON($0) } ?? ""
+        d["coverRule"] = s.coverRule
         d["ruleToc"] = s.ruleToc.flatMap { parseJSON($0) } ?? ""
         d["ruleContent"] = s.ruleContent.flatMap { parseJSON($0) } ?? ""
         d["ruleReview"] = s.ruleReview.flatMap { parseJSON($0) } ?? ""

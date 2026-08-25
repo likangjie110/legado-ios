@@ -64,6 +64,7 @@ struct FullTextSearchView: View {
                 }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("全文搜索")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $keyword, prompt: "搜索书架书籍内容")
@@ -587,6 +588,7 @@ struct BookSourceDebugView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .listTransparentBackground()
         .navigationTitle("书源调试")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -703,6 +705,7 @@ struct SourceLoginView: View {
                 Section { Text(message).font(.footnote).foregroundStyle(.secondary) }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("书源登录")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -1174,6 +1177,7 @@ struct ConfigSettingsView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .listTransparentBackground()
         .navigationTitle("配置中心")
         .navigationBarTitleDisplayMode(.inline)
         .photosPicker(isPresented: $showWallpaperPicker, selection: $pickedPhoto, matching: .images)
@@ -1278,6 +1282,7 @@ struct FileManageView: View {
                 Section { Text(message).font(.footnote).foregroundStyle(.secondary) }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("文件管理")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

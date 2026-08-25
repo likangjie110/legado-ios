@@ -52,6 +52,7 @@ struct ReplaceRulesView: View {
                 }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("替换规则")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -146,6 +147,7 @@ struct ReplaceRuleEditorView: View {
                     Text("按书名 / 书URL / 书源URL / 书源名限定（分号分隔，前缀匹配）。排除范围 优先于 作用范围。替换规则若为 JS 表达式（@js: 或 {{...}}），超过超时时间则跳过该规则。")
                 }
             }
+            .listTransparentBackground()
             .navigationTitle(rule == nil ? String(localized: "添加规则") : String(localized: "编辑规则"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -230,6 +232,7 @@ struct BookmarksView: View {
                 }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("全部书签")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -331,6 +334,7 @@ struct ReadRecordView: View {
                 }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("阅读记录")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -439,6 +443,7 @@ struct CacheSettingsView: View {
                 Section { Text(message).font(.footnote).foregroundStyle(.secondary) }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("缓存管理")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: loadCookies)
@@ -587,6 +592,7 @@ struct BookRangeExportView: View {
                     Section { Text(message).font(.footnote).foregroundStyle(.secondary) }
                 }
             }
+            .listTransparentBackground()
             .navigationTitle("导出章节范围")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

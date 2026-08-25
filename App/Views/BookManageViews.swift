@@ -112,6 +112,7 @@ struct BookshelfManageView: View {
                 }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("书架管理")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -187,6 +188,7 @@ struct RemoteImportView: View {
                 Section { Text(message).font(.footnote).foregroundStyle(.secondary) }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("远程导入")
         .navigationBarTitleDisplayMode(.inline)
     }

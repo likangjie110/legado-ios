@@ -67,6 +67,7 @@ struct AboutView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .listTransparentBackground()
         .navigationTitle("关于")
         .navigationBarTitleDisplayMode(.inline)
         .toast(toastMessage)

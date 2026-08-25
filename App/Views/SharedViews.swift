@@ -20,6 +20,8 @@ enum Haptics {
 struct BookCoverView: View {
     let name: String
     let coverUrl: String?
+    /// 本地自定义封面路径（v2：用户相册导入，存 Documents/covers）；未设置或文件不存在则忽略
+    var customCoverUrl: String?
     var width: CGFloat = 48
     var height: CGFloat = 64
     /// 封面占位是否显示书名首字（P2 设置中心可关）
@@ -33,30 +35,48 @@ struct BookCoverView: View {
 
     var body: some View {
         Group {
-            if CoverDisplayPolicy.decide(
+            switch CoverDisplayPolicy.decide(
+                hasCustomCoverFile: customCoverUrl?.isEmpty == false && FileManager.default.fileExists(atPath: customCoverUrl!),
                 hasCoverUrl: coverUrl?.isEmpty == false,
                 wifiOnly: coverWifiOnly,
                 isOnWiFi: wifi.isOnWiFi
-            ) == .network, let url = coverUrl.flatMap({ URL(string: $0) }) {
-                CachedRemoteImage(url: url) { phase, _ in
-                    switch phase {
-                    case .success(let ui):
-                        Image(uiImage: ui).resizable().scaledToFill()
-                    case .failure:
-                        fallback
-                    case .empty:
-                        ZStack {
-                            Color.accentColor.opacity(0.15)
-                            ProgressView()
+            ) {
+            case .custom:
+                customCoverImage
+            case .network:
+                if let url = coverUrl.flatMap({ URL(string: $0) }) {
+                    CachedRemoteImage(url: url) { phase, _ in
+                        switch phase {
+                        case .success(let ui):
+                            Image(uiImage: ui).resizable().scaledToFill()
+                        case .failure:
+                            fallback
+                        case .empty:
+                            ZStack {
+                                Color.accentColor.opacity(0.15)
+                                ProgressView()
+                            }
                         }
                     }
+                } else {
+                    fallback
                 }
-            } else {
+            case .placeholder:
                 fallback
             }
         }
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: 4))
+    }
+
+    /// 本地自定义封面（v2）：按路径加载 UIImage；文件不可读回退占位。
+    @ViewBuilder
+    private var customCoverImage: some View {
+        if let path = customCoverUrl, !path.isEmpty, let ui = UIImage(contentsOfFile: path) {
+            Image(uiImage: ui).resizable().scaledToFill()
+        } else {
+            fallback
+        }
     }
 
     @ViewBuilder private var fallback: some View {
@@ -213,5 +233,15 @@ extension View {
     /// 显示自动消失的非模态提示（成功反馈等低频次、非阻塞场景）
     func toast(_ message: String?, duration: TimeInterval = 3.0) -> some View {
         modifier(ToastModifier(message: message, duration: duration))
+    }
+}
+
+// MARK: - 任务5：壁纸透出（List/Form 背景透明）
+
+/// 让 List/Form 隐藏其自带的不透明系统背景，透出 RootTabView 底层的 WallpaperBackground。
+/// 页面如需保留材质观感，可叠加 `.background(.regularMaterial)`（见设置中心先例）。
+extension View {
+    func listTransparentBackground() -> some View {
+        self.scrollContentBackground(.hidden)
     }
 }

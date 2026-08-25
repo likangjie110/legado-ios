@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import PhotosUI
 import UniformTypeIdentifiers
 import LegadoCore
 
@@ -182,6 +184,7 @@ struct BookshelfView: View {
                 }
             }
         }
+        .listTransparentBackground()
         .refreshable { await refreshAllNetworkBooks() }
     }
 
@@ -523,7 +526,18 @@ struct BookshelfBookDetailView: View {
     @EnvironmentObject private var container: AppContainer
     @Environment(\.dismiss) private var dismiss
     let book: Book
+    /// 当前书籍（自定义封面后立即更新并触发视图刷新）
+    @State private var currentBook: Book
     @State private var chapterCount = 0
+    /// 任务5：自定义封面（相册导入存 Documents/covers/<bookId>.jpg）
+    @State private var showCoverPicker = false
+    @State private var pickedCover: PhotosPickerItem?
+    @State private var coverMessage: String?
+
+    init(book: Book) {
+        self.book = book
+        _currentBook = State(initialValue: book)
+    }
 
     var body: some View {
         NavigationStack {
@@ -532,6 +546,7 @@ struct BookshelfBookDetailView: View {
                     HStack(alignment: .top, spacing: 14) {
                         BookCoverView(name: book.name.isEmpty ? String(localized: "书") : book.name,
                                       coverUrl: book.coverUrl,
+                                      customCoverUrl: currentBook.customCoverUrl,
                                       width: 84, height: 112)
                         VStack(alignment: .leading, spacing: 6) {
                             Text(book.name.isEmpty ? String(localized: "未命名") : book.name)
@@ -579,11 +594,86 @@ struct BookshelfBookDetailView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { dismiss() }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            showCoverPicker = true
+                        } label: {
+                            Label("从相册选择封面", systemImage: "photo")
+                        }
+                        Button("恢复默认封面", role: .destructive) {
+                            restoreDefaultCover()
+                        }
+                    } label: {
+                        Image(systemName: "photo.badge.plus")
+                    }
+                    .accessibilityLabel("自定义封面")
+                }
             }
+            .photosPicker(isPresented: $showCoverPicker, selection: $pickedCover, matching: .images)
+            .onChange(of: pickedCover) { newItem in
+                Task { await saveCover(from: newItem) }
+            }
+            .toast(coverMessage)
             .task {
                 chapterCount = (try? container.books.chapters(bookUrl: book.bookUrl).count) ?? 0
             }
         }
+    }
+
+    /// 任务5：自定义封面目录 Documents/covers/。
+    private static func coversDirectory() -> URL? {
+        guard let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
+        let covers = dir.appendingPathComponent("covers", isDirectory: true)
+        try? FileManager.default.createDirectory(at: covers, withIntermediateDirectories: true)
+        return covers
+    }
+
+    /// 稳定文件名校：以 bookUrl 为依据（URL 编码），保证同书每次保存落在同一路径。
+    private static func coverFileName(for bookUrl: String) -> String {
+        let encoded = bookUrl.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "book"
+        return encoded.isEmpty ? "book.jpg" : "\(encoded).jpg"
+    }
+
+    /// 当前书的封面文件路径（未设置自定义封面时也返回路径，供恢复默认删除用）。
+    private static func coverFileURL(for bookUrl: String) -> URL? {
+        coversDirectory()?.appendingPathComponent(coverFileName(for: bookUrl))
+    }
+
+    /// 保存相册选中的封面：压缩写 Documents/covers/<bookId>.jpg，并写 Book.customCoverUrl。
+    private func saveCover(from item: PhotosPickerItem?) async {
+        guard let item else { return }
+        guard let data = try? await item.loadTransferable(type: Data.self),
+              let image = UIImage(data: data),
+              let jpg = image.jpegData(compressionQuality: 0.85),
+              let url = Self.coverFileURL(for: book.bookUrl) else {
+            coverMessage = String(localized: "选择或处理图片失败")
+            return
+        }
+        do {
+            try jpg.write(to: url, options: .atomic)
+            var updated = currentBook
+            updated.customCoverUrl = url.path
+            try? container.books.saveBook(updated)
+            currentBook = updated
+            coverMessage = String(localized: "已设置自定义封面")
+            Haptics.success()
+        } catch {
+            coverMessage = String(localized: "保存封面失败")
+        }
+    }
+
+    /// 恢复默认封面：删除本地封面文件并清除 customCoverUrl。
+    private func restoreDefaultCover() {
+        if let url = Self.coverFileURL(for: book.bookUrl) {
+            try? FileManager.default.removeItem(at: url)
+        }
+        var updated = currentBook
+        updated.customCoverUrl = nil
+        try? container.books.saveBook(updated)
+        currentBook = updated
+        coverMessage = String(localized: "已恢复默认封面")
+        Haptics.success()
     }
 }
 
@@ -596,6 +686,7 @@ private struct BookRowView: View {
             BookCoverView(
                 name: book.name.isEmpty ? String(localized: "书") : book.name,
                 coverUrl: book.coverUrl,
+                customCoverUrl: book.customCoverUrl,
                 width: 36,
                 height: 48
             )
@@ -645,6 +736,7 @@ private struct BookGridCell: View {
         VStack(alignment: .leading, spacing: 5) {
             BookCoverView(name: book.name.isEmpty ? String(localized: "书") : book.name,
                           coverUrl: book.coverUrl,
+                          customCoverUrl: book.customCoverUrl,
                           width: 90, height: 120)
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .topTrailing) {

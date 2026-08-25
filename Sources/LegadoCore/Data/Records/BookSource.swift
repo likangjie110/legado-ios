@@ -36,6 +36,8 @@ public struct BookSource: Codable, Equatable, Hashable, FetchableRecord, Mutable
     public var ruleSearch: String?
     /// 书籍信息规则（JSON）
     public var ruleBookInfo: String?
+    /// 封面规则（v2）：封面 URL 提取规则，优先于标准 coverUrl 规则（同源提取）
+    public var coverRule: String?
     /// 目录规则（JSON）
     public var ruleToc: String?
     /// 正文规则（JSON）
@@ -73,6 +75,7 @@ public struct BookSource: Codable, Equatable, Hashable, FetchableRecord, Mutable
         searchUrl: String? = nil,
         ruleSearch: String? = nil,
         ruleBookInfo: String? = nil,
+        coverRule: String? = nil,
         ruleToc: String? = nil,
         ruleContent: String? = nil,
         ruleReview: String? = nil,
@@ -106,6 +109,7 @@ public struct BookSource: Codable, Equatable, Hashable, FetchableRecord, Mutable
         self.searchUrl = searchUrl
         self.ruleSearch = ruleSearch
         self.ruleBookInfo = ruleBookInfo
+        self.coverRule = coverRule
         self.ruleToc = ruleToc
         self.ruleContent = ruleContent
         self.ruleReview = ruleReview
