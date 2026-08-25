@@ -427,13 +427,16 @@ struct ReaderContainerView: View {
         let rules = currentReplaceRules()
         guard !rules.isEmpty else { return raw }
         let executor = replaceJSExecutor()
-        guard let executor else {
-            return ContentProcessor.apply(raw, rules: rules, isTitle: false, book: book, jsExecutor: nil)
+        if let executor {
+            // JS 求值走后台，避免主线程被 JS 卡到超时；结果经 await 返回给调用方。
+            // executor 已在主线程解析（见注释）；后台任务不回调容器缓存。
+            return await Task.detached(priority: .userInitiated) { [raw, rules, book, executor] in
+                ContentProcessor.applySkippingJS(raw, rules: rules, isTitle: false, book: book, jsExecutor: executor)
+            }.value
         }
-        // JS 求值走后台，避免主线程被 JS 卡到超时；结果经 await 返回给调用方。
-        return await Task.detached(priority: .userInitiated) { [raw, rules, book, executor] in
-            ContentProcessor.apply(raw, rules: rules, isTitle: false, book: book, jsExecutor: executor)
-        }.value
+        // 无 executor（无 JS 规则，或 JS 规则被重试上限禁用）：跳过 JS 规则、仅应用非 JS 规则
+        // —— 避免把 @js:/{{}} 表达式当字面替换写进正文（保留原文，不污染）。
+        return ContentProcessor.applySkippingJS(raw, rules: rules, isTitle: false, book: book, jsExecutor: nil)
     }
 
     /// 应用替换净化到章节标题（scopeTitle），结果回主线程写 `titleText` 缓存（body 渲染期不阻塞）。
@@ -445,13 +448,15 @@ struct ReaderContainerView: View {
         let rules = currentReplaceRules()
         guard !rules.isEmpty else { titleText = raw; return }
         let executor = replaceJSExecutor()
+        // 无 executor（无 JS 规则，或 JS 规则被重试上限禁用）：跳过 JS 规则、仅应用非 JS 规则
+        // —— 避免把 @js:/{{}} 表达式当字面替换写进标题（保留原文，不污染）。
         guard let executor else {
-            titleText = ContentProcessor.apply(raw, rules: rules, isTitle: true, book: book, jsExecutor: nil)
+            titleText = ContentProcessor.applySkippingJS(raw, rules: rules, isTitle: true, book: book, jsExecutor: nil)
             return
         }
         // 有 JS executor：后台求值，回主线程写缓存标题（渲染期不阻塞）
         Task.detached(priority: .userInitiated) { [raw, rules, book, executor] in
-            let result = ContentProcessor.apply(raw, rules: rules, isTitle: true, book: book, jsExecutor: executor)
+            let result = ContentProcessor.applySkippingJS(raw, rules: rules, isTitle: true, book: book, jsExecutor: executor)
             await MainActor.run { self.titleText = result }
         }
     }

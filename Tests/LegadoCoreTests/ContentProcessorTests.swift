@@ -18,6 +18,25 @@ struct ContentProcessorTests {
         }
     }
 
+    /// 首次调用阻塞（模拟卡死）、后续立即返回的执行器：
+    /// 用于验证「同 executor 超时后仍复用同一队列（串行不变量保持）」——若超时后队列被移除并重建，
+    /// 第二次调用会在新队列上立即成功（与首次卡死 block 并发访问同一 JSContext）；若保留原队列则串行等待→超时。
+    final class OnceBlockingExecutor: JSScriptExecutor {
+        private let lock = NSLock()
+        private var blocked = true
+        func evaluate(_ script: String, bindings: [String: Any]) -> Any? {
+            lock.lock()
+            let shouldBlock = blocked
+            if blocked { blocked = false }
+            lock.unlock()
+            if shouldBlock {
+                Thread.sleep(forTimeInterval: 2.0)
+                return "blocked-value"
+            }
+            return script
+        }
+    }
+
     /// 并发探针：记录 evaluate 的「同时进行」最大数，用于验证替换 JS 求值被串行化（P1-c）。
     final class ConcurrencyProbeExecutor: JSScriptExecutor {
         private let lock = NSLock()
@@ -251,6 +270,47 @@ struct ContentProcessorTests {
         okRule.replacement = "@js: result"
         okRule.isRegex = false
         #expect(ContentProcessor.apply("这是广告区域", rules: [okRule], isTitle: false, jsExecutor: fresh) == "这是B区域")
+    }
+
+    /// 无 executor（JS 规则被重试上限禁用）时：跳过 JS 规则、保留原文，不把 @js:/{{}} 表达式当字面替换进内容。
+    @Test func jsRulesSkippedWhenNoExecutor() {
+        var jsRule = ReplaceRule()
+        jsRule.name = "JS规则"
+        jsRule.pattern = "广告"
+        jsRule.replacement = "@js: 1+1"
+        jsRule.isRegex = false
+        // ① JS 规则 + 无 executor → 跳过 JS 规则，保留原文（不污染）
+        #expect(ContentProcessor.applySkippingJS("这是广告区域", rules: [jsRule], isTitle: false, jsExecutor: nil) == "这是广告区域")
+        // ② 非 JS 字面规则 + 无 executor → 正常字面替换（保留既有路径）
+        let literal = rule("广告", "内容", isRegex: false, scopeTitle: false, scopeContent: true)
+        #expect(ContentProcessor.applySkippingJS("这是广告区域", rules: [literal], isTitle: false, jsExecutor: nil) == "这是内容区域")
+        // ③ 混合（JS + 字面）+ 无 executor → 仅应用非 JS 规则，JS 规则保留原文
+        #expect(ContentProcessor.applySkippingJS("这是广告区域", rules: [jsRule, literal], isTitle: false, jsExecutor: nil) == "这是内容区域")
+        // ④ 有 executor → JS 规则照常求值
+        let eval = MockJSEvaluator()
+        eval.result = "OK"
+        #expect(ContentProcessor.applySkippingJS("这是广告区域", rules: [jsRule], isTitle: false, jsExecutor: eval) == "这是OK区域")
+    }
+
+    /// 同 executor 超时后再次求值：仍复用同一串行队列（不新建队列并发），保持 per-executor 串行不变量。
+    /// 若超时后队列被移除并重建（竞态），第二次调用会在新队列上立即成功（与首次卡死块并发访问同一 JSContext）→ 断言失败。
+    @Test func jsExecutorQueueReusedAfterTimeout() {
+        let executor = OnceBlockingExecutor()
+        var r = ReplaceRule()
+        r.name = "JS规则"
+        r.pattern = "x"
+        r.replacement = "@js: result"
+        r.isRegex = false
+        r.timeoutMillisecond = 100 // 0.1s 超时
+
+        // 第一次：触发首次调用卡死（Q 上仍有该块在运行 2s），100ms 超时 → 规则被跳过
+        let first = ContentProcessor.apply("xxxx", rules: [r], isTitle: false, jsExecutor: executor)
+        #expect(first == "xxxx")
+
+        // 第二次：同 executor（首次块仍在 Q 上），100ms 超时
+        let second = ContentProcessor.apply("xxxx", rules: [r], isTitle: false, jsExecutor: executor)
+        // 期望：保留原队列 → 第二次被 Q 上的卡死块阻塞 → 超时返回原文（不新建队列并发）
+        #expect(second == "xxxx")
     }
 
     @Test func bookUseReplaceRuleRoundTrip() {

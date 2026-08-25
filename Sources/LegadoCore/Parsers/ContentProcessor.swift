@@ -112,6 +112,31 @@ public enum ContentProcessor {
         }.filter { !$0.isEmpty }
     }
 
+    /// 判断 replacement 是否为 JS 表达式（`@js:` 前缀或整体 `{{ ... }}`）。
+    /// 供上层在「JS 规则存在但 executor 因重试上限为 nil」时判断安全降级路径。
+    public static func isJSReplacement(_ replacement: String) -> Bool {
+        jsExpression(replacement) != nil
+    }
+
+    /// 应用替换规则到文本；当「存在 JS 规则但无可用 executor」（如因重试上限被禁用）时，
+    /// 跳过这些 JS 规则（保留原文），仅应用非 JS 的字面/正则规则——避免把 `@js:`/`{{ }}` 表达式
+    /// 当作字面替换字符串写入正文/标题（污染用户可见内容）。
+    /// - 有 executor：行为与 `apply(...jsExecutor:)` 一致（JS 规则照常求值）。
+    /// - 无 executor 且无 JS 规则：行为与 `apply(...jsExecutor: nil)` 一致（字面/正则替换）。
+    public static func applySkippingJS(
+        _ text: String,
+        rules: [ReplaceRule],
+        isTitle: Bool,
+        book: Book? = nil,
+        jsExecutor: (any JSScriptExecutor)?
+    ) -> String {
+        if let executor = jsExecutor {
+            return apply(text, rules: rules, isTitle: isTitle, book: book, jsExecutor: executor)
+        }
+        let nonJS = rules.filter { !isJSReplacement($0.replacement) }
+        return apply(text, rules: nonJS, isTitle: isTitle, book: book, jsExecutor: nil)
+    }
+
     /// 判断 replacement 是否为 JS 表达式。支持 `@js:` 前缀与整体 `{{ ... }}` 两种形式。
     private static func jsExpression(_ replacement: String) -> String? {
         let t = replacement.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -166,15 +191,13 @@ public enum ContentProcessor {
         }
         if semaphore.wait(timeout: .now() + timeout) == .timedOut {
             // ponytail: 调用方放弃等待，但卡死的 JS 调用仍留在该 executor 的 per-executor 队列 worker 上
-            // （JavaScriptCore 无中断 API）。这是已知的孤儿线程代价：每个「被弃用且在途卡死」的 executor
-            // 会泄漏 1 个忙碌线程。为防止 `queues`→`DispatchQueue`→闭包→`executor`→`JSContext` 的强引用链
-            // 永久保留已弃用引擎，这里在 `queueLock` 下移除该队列条目（切断引用链）；配合上层
-            // `AppContainer` 的「重试上限 K」（见 `replaceJsExecutorMaxRebuilds`），同一书源在途卡死产生的
-            // 孤儿线程数有硬上限（≈K），而非随重试次数无限增长。得益于 per-executor 隔离，它只占用这一个
-            // 书源的队列，不会阻塞其它书源。
-            queueLock.lock()
-            queues.removeValue(forKey: ObjectIdentifier(executor))
-            queueLock.unlock()
+            // （JavaScriptCore 无中断 API）。每个「被弃用且在途卡死」的 executor 会泄漏 1 个忙碌线程。
+            // 刻意【不】移除 `queues` 中的队列条目：若移除，同 executor 的下一次并发 apply 会经
+            // `queue(for:)` 新建队列 Q2，与 Q 上仍在运行的卡死 block 并发访问同一 JSContext（JavaScriptCore
+            // 非线程安全），破坏 per-executor 串行不变量。因此超时后保留该队列条目，后续 apply 天然复用同一
+            // 队列（串行不变量保持）。代价：每个被弃用 executor 的队列条目及其强引用的 engine+JSContext 会
+            // 保留至会话结束；配合上层 `AppContainer` 的「重试上限 K」（见 `replaceJsExecutorMaxRebuilds`），
+            // 同一书源最多产生 K 个此类条目/引擎，泄漏有界（由 K 上限压制）。
             onExecutorTimeout?(ObjectIdentifier(executor))
             return nil
         }
