@@ -10,6 +10,19 @@ final class AppContainer: ObservableObject {
     let database: AppDatabase
     let httpClient: HttpClient
 
+    /// 替换规则 JS 执行器（懒创建并缓存，避免每章新建 JSContext）。
+    /// 仅当存在 JS 替换规则时才触发创建；bridge key 按当前书源分流。
+    private var _replaceRuleJsExecutor: (any JSScriptExecutor)?
+    func replaceRuleJsExecutor(sourceKey: String) -> (any JSScriptExecutor)? {
+        if let _replaceRuleJsExecutor { return _replaceRuleJsExecutor }
+        let bridge = DefaultJavaSourceBridge(
+            key: sourceKey.isEmpty ? "replace-rule" : sourceKey,
+            client: httpClient)
+        let engine = LegadoScriptEngine(bridge: bridge)
+        _replaceRuleJsExecutor = engine
+        return engine
+    }
+
     // 数据访问层
     let books: BookRepository
     let sources: BookSourceRepository
@@ -54,6 +67,7 @@ final class AppContainer: ObservableObject {
                 UserDefaults.standard.removeObject(forKey: "search_concurrency")
                 UserDefaults.standard.removeObject(forKey: "reader_font_size")
                 UserDefaults.standard.removeObject(forKey: "reader_line_height")
+                UserDefaults.standard.removeObject(forKey: "reader_chinese_mode")
                 UserDefaults.standard.removeObject(forKey: "app_language")
                 UserDefaults.standard.removeObject(forKey: "AppleLanguages")
             }
@@ -89,6 +103,10 @@ final class AppContainer: ObservableObject {
         if ProcessInfo.processInfo.arguments.contains("-uitest-seed-sources") {
             try? seedSourceUITestData()
         }
+        // UI 测试确定性：-uitest-seed-login 预置一个带 loginUrl（本地 mock 登录页）的书源
+        if ProcessInfo.processInfo.arguments.contains("-uitest-seed-login") {
+            try? seedLoginSourceUITestData()
+        }
         // UI 测试确定性：-uitest-seed-rss 预置 RSS 数据（源/文章/收藏）
         if ProcessInfo.processInfo.arguments.contains("-uitest-seed-rss") {
             try? seedRSSUITestData()
@@ -121,6 +139,12 @@ final class AppContainer: ObservableObject {
         let ruleSubRefresh = RuleSubAutoRefresher(container: self)
         ruleSubRefresh.start()
         ruleSubAutoRefresh = ruleSubRefresh
+        // 阶段 2.1：启动清理缓存——「启动时清理过期缓存」开关开启时执行一次（异步、失败静默）。
+        // 清理动作本体在 CacheRepository.cleanupExpired()（Core 已有单测）；此处仅按开关触发一次。
+        if UserDefaults.standard.bool(forKey: "cleanup_cache_on_launch") {
+            let cacheRepo = cache
+            Task.detached { try? cacheRepo.cleanupExpired() }
+        }
     }
 
     /// 预置"书源不存在"的书：打开阅读器应进入失败态（未找到书源），无网络依赖
@@ -295,6 +319,28 @@ final class AppContainer: ObservableObject {
         try sources.saveSource(b)
     }
 
+    /// 预置一个带 loginUrl（本地 bundle mock 登录页，file://）的书源，供书源登录 WebView UI 测试。
+    /// 确保 sources.first 是该源，这样 SourceLoginView 默认选中并展示登录页 WebView。
+    private func seedLoginSourceUITestData() throws {
+        var login = BookSource()
+        login.bookSourceUrl = "https://uitest-login-source.com"
+        login.bookSourceName = "UI登录源"
+        login.customOrder = -1 // 保证排在最前，SourceLoginView 默认选中它
+        login.enabled = true
+        login.enabledExplore = true
+        login.loginUrl = Self.mockLoginPageURL()
+        login.loginCheckJs = nil
+        try sources.saveSource(login)
+    }
+
+    /// bundle 内 mock 登录页的 file:// URL（UI 测试用；不存在则回退空串）
+    private static func mockLoginPageURL() -> String {
+        if let url = Bundle.main.url(forResource: "mock-login", withExtension: "html") {
+            return url.absoluteString
+        }
+        return ""
+    }
+
     /// 预置本地书测试数据（本地书路径：章节走 DB、正文走 contentStore 缓存，不触网）
     private func seedReaderUITestData() throws {
         let bookUrl = "loc://uitest/reader"
@@ -308,8 +354,8 @@ final class AppContainer: ObservableObject {
         book.totalChapterNum = 2
 
         let contents = [
-            "夜已深，漆黑一片，景物不可见。但山中并不宁静，猛兽咆哮，震动山河，万木摇颤，乱叶簌簌坠落。群山万壑间，洪荒猛兽横行，这是一段用于 UI 自动化测试的正文内容，长度足够长以验证阅读器分页渲染效果。",
-            "第二章 测试内容，同样足够长的正文文本用于阅读器验证，确保分页与翻页正常工作。"
+            "夜已深，漆黑一片，景物不可见。但山中并不宁静，猛兽咆哮，震动山河，万木摇颤，乱叶簌簌坠落。\n\n这是一段用于 UI 自动化测试的正文内容，长度足够长以验证阅读器分页渲染效果，同时包含多段落以验证段落换行是否正常显示。\n\n群山万壑间，洪荒猛兽横行，第三段用于验证多段落文本在阅读页中的换行渲染，确保每个段落都从新行开始。",
+            "第二章 测试内容，同样足够长的正文文本用于阅读器验证，确保分页与翻页正常工作。\n\n这是第二章的第二个段落，用于验证切换章节后多段落渲染依然正确。"
         ]
         var chapters: [Chapter] = []
         for (i, c) in contents.enumerated() {
@@ -435,9 +481,17 @@ final class TtsViewModel: ObservableObject {
     @Published private(set) var timerRemaining: Int?
     /// 朗读队列自然结束回调（用于阅读器自动切章）
     var onFinished: (() -> Void)?
+    /// 是否为「朗读选中」短读（结束时不应自动切下一章）
+    private(set) var isReadingSelection = false
+    /// 当前朗读句在整章文本中的全局 UTF-16 范围（nil 未朗读；用于高亮与自动翻页；4.6）
+    @Published private(set) var highlightRange: NSRange?
+    /// 当前朗读段落下标（整章段落序列下标；4.6）
+    @Published private(set) var highlightParagraph: Int?
 
     private var controller: TtsController
     private var texts: [String] = []
+    /// 当前朗读整章的句子/段落映射（4.6）。朗读选中片段时为 nil。
+    private var segments: ReadAloudSegments?
     private var timerTask: Task<Void, Never>?
 
     init(engine: (any TtsEngine)? = nil) {
@@ -448,15 +502,7 @@ final class TtsViewModel: ObservableObject {
         }
         controller.rate = UserDefaults.standard.object(forKey: "tts_rate") as? Float ?? 0.5
         controller.pitch = UserDefaults.standard.object(forKey: "tts_pitch") as? Float ?? 1.0
-        controller.onStateChange = { [weak self] state, index in
-            guard let self else { return }
-            let prev = self.state
-            self.state = state
-            self.currentIndex = index
-            if prev == .playing && state == .idle {
-                self.onFinished?()
-            }
-        }
+        wireController()
     }
 
     /// 切换 TTS 引擎（如 HTTP TTS 配置）
@@ -466,30 +512,70 @@ final class TtsViewModel: ObservableObject {
         controller = TtsController(engine: engine)
         controller.rate = rate
         controller.pitch = pitch
-        controller.onStateChange = { [weak self] state, index in
-            guard let self else { return }
-            let prev = self.state
-            self.state = state
-            self.currentIndex = index
-            if prev == .playing && state == .idle {
-                self.onFinished?()
-            }
-        }
+        wireController()
         if wasActive, !texts.isEmpty {
             controller.start(texts)
         }
     }
 
-    /// 朗读文本（按段落分段）
+    /// 统一接线控制器回调（初始化/切换引擎共用）。
+    private func wireController() {
+        controller.onStateChange = { [weak self] state, index in
+            guard let self else { return }
+            let prev = self.state
+            self.state = state
+            self.currentIndex = index
+            if state == .idle {
+                self.highlightRange = nil
+                self.highlightParagraph = nil
+            } else if state == .playing {
+                self.updateParagraphHighlight(index)
+            }
+            if prev == .playing && state == .idle {
+                self.onFinished?()
+            }
+        }
+        controller.onCurrentRange = { [weak self] range in
+            self?.handleSpeakRange(range)
+        }
+    }
+
+    /// 朗读文本（按段落分段；整章，启用高亮映射）
     func speak(_ text: String) {
+        isReadingSelection = false
+        enqueue(text, buildHighlight: true)
+    }
+
+    /// 朗读选中的一段/一词（短读；结束后不自动切章，见 advanceForTTS 的 isReadingSelection 分支）。
+    /// 不进入整章高亮映射（highlightRange 置空，避免错误高亮）。
+    func speakSelection(_ text: String) {
+        isReadingSelection = true
+        enqueue(text, buildHighlight: false)
+    }
+
+    private func enqueue(_ text: String, buildHighlight: Bool) {
         let paragraphs = text.components(separatedBy: "\n").map {
             $0.trimmingCharacters(in: .whitespacesAndNewlines)
         }.filter { !$0.isEmpty }
         guard !paragraphs.isEmpty else { return }
         texts = paragraphs
+        if buildHighlight {
+            segments = ReadAloudMapper.segments(for: text)
+            highlightParagraph = nil
+            highlightRange = nil
+        } else {
+            segments = nil
+            highlightRange = nil
+            highlightParagraph = nil
+        }
         controller.rate = rate
         controller.pitch = pitch
         controller.start(texts)
+    }
+
+    /// 取消「朗读选中」标记（读完或手动停止后调用）。
+    func clearSelectionReading() {
+        isReadingSelection = false
     }
 
     func toggle() {
@@ -510,6 +596,26 @@ final class TtsViewModel: ObservableObject {
 
     /// 当前朗读段数
     var segmentCount: Int { texts.count }
+
+    /// 当前朗读段下标（整章段落序列下标；供高亮定位）
+    var currentParagraph: Int { controller.currentIndex }
+
+    // MARK: - 朗读高亮映射（4.6）
+
+    /// 随段切换更新「当前段落」级高亮（在 willSpeakRange 尚未给出的间隙按段渲染）。
+    private func updateParagraphHighlight(_ index: Int) {
+        guard let segments else { return }
+        highlightParagraph = index
+        highlightRange = segments.paragraphGlobalRange(index)
+    }
+
+    /// AVSpeech willSpeakRange：把段内范围映射为整章句子范围并发布。
+    private func handleSpeakRange(_ range: NSRange) {
+        guard !isReadingSelection, let segments else { return }
+        guard let sentence = segments.sentence(forParagraph: controller.currentIndex, rangeInParagraph: range) else { return }
+        highlightRange = sentence.globalRange
+        highlightParagraph = sentence.paragraphIndex
+    }
 
     /// 下一段（越界无操作）
     func nextSegment() {

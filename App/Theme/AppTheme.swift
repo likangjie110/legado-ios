@@ -3,6 +3,7 @@ import LegadoCore
 
 /// 主题配置（P2 设置中心）：预设强调色 + UserDefaults 持久化。
 /// 空 hex 表示使用系统默认强调色（Assets AccentColor）。
+/// 4.2：日/夜两套独立强调色，跟随系统深浅模式自动切换。
 enum AppTheme {
     struct Preset: Identifiable, Equatable {
         let id: String
@@ -22,14 +23,22 @@ enum AppTheme {
         Preset(id: "pink", name: "粉", hex: "D6409F")
     ]
 
+    /// 日间（浅色）强调色 hex。兼容旧 key `accent_color`（保持既有导入/设置链路）。
     static var currentHex: String {
         get { UserDefaults.standard.string(forKey: "accent_color") ?? "" }
         set { UserDefaults.standard.set(newValue, forKey: "accent_color") }
     }
 
-    /// 当前强调色（空 hex → 系统默认）
-    static var accentColor: Color {
-        color(hex: currentHex)
+    /// 夜间（深色）强调色 hex（4.2 新增）。
+    static var darkHex: String {
+        get { UserDefaults.standard.string(forKey: "accent_color_dark") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "accent_color_dark") }
+    }
+
+    /// 响应式强调色（4.2，供 SwiftUI `@AppStorage`/`@Environment` 驱动重渲染）。
+    /// `lightHex`/`darkHex` 由调用方从 `@AppStorage` 读取，值变化时自动刷新视图。
+    static func accentColor(lightHex: String, darkHex: String, scheme: ColorScheme) -> Color {
+        color(hex: AccentThemePolicy.resolveHex(lightHex: lightHex, darkHex: darkHex, isDark: scheme == .dark))
     }
 
     /// hex → SwiftUI Color（非法 hex 回退系统默认）

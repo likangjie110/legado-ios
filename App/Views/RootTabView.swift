@@ -21,10 +21,22 @@ struct RootTabView: View {
     @State private var lockChecked = false
     /// 主题强调色（P2：设置中心可切换，空为系统默认）
     @AppStorage("accent_color") private var accentHex = ""
+    /// 夜间强调色（4.2：日/夜独立，跟随系统深浅自动切换）
+    @AppStorage("accent_color_dark") private var darkAccentHex = ""
+    /// 系统深浅模式（4.2：决定用日间还是夜间强调色）
+    @Environment(\.colorScheme) private var colorScheme
     /// B15-b：视频悬浮小窗控制器（RootTabView overlay 常驻，可在 Tab 间拖动）。
     @ObservedObject private var floatingVideo = FloatingVideoController.shared
 
     var body: some View {
+        // 4.2：壁纸作为 App 全局背景层（书架/设置等基础页面之下）。
+        ZStack {
+            WallpaperBackground()
+            tabViewContent
+        }
+    }
+
+    private var tabViewContent: some View {
         TabView(selection: $router.selectedTab) {
             BookshelfView()
                 .tabItem { Label("书架", systemImage: "books.vertical") }
@@ -39,7 +51,7 @@ struct RootTabView: View {
                 .tabItem { Label("我的", systemImage: "gearshape") }
                 .tag(3)
         }
-        .tint(AppTheme.color(hex: accentHex))
+        .tint(AppTheme.accentColor(lightHex: accentHex, darkHex: darkAccentHex, scheme: colorScheme))
         .task {
             router.handleLaunchArgumentIfPresent()
         }

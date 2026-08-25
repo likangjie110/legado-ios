@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import UIKit
 import LegadoCore
 
 // MARK: - RSS 源管理
@@ -10,6 +11,7 @@ struct RssSourcesView: View {
     @State private var sources: [RssSource] = []
     @State private var showEdit = false
     @State private var showDebug = false
+    @State private var showFilter = false
     @State private var editingSource: RssSource?
     @State private var message: String?
 
@@ -74,6 +76,7 @@ struct RssSourcesView: View {
                         showEdit = true
                     }
                     Button("RSS 源调试") { showDebug = true }
+                    Button("正文过滤设置") { showFilter = true }
                 } label: {
                     Image(systemName: "plus")
                 }
@@ -87,6 +90,9 @@ struct RssSourcesView: View {
         }
         .sheet(isPresented: $showDebug) {
             NavigationStack { RssSourceDebugView() }
+        }
+        .sheet(isPresented: $showFilter) {
+            NavigationStack { RssUrlFilterSettingsView() }
         }
         .task {
             for await list in container.rss.flowSources() {
@@ -386,6 +392,7 @@ struct RssArticleReaderView: View {
     let source: RssSource
     let article: RssArticle
     @State private var isStarred = false
+    @State private var toastMessage: String?
 
     private var star: RssStar {
         var s = RssStar()
@@ -414,8 +421,9 @@ struct RssArticleReaderView: View {
             .padding(.horizontal, 16)
             .padding(.top, 12)
             // P1-3：WebView 渲染正文（注入源 style）
-            RSSArticleWebView(html: renderedHTML)
+            RSSArticleWebView(html: renderedHTML, onToast: { msg in toastMessage = msg })
         }
+        .toast(toastMessage)
         .navigationTitle("文章")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -519,21 +527,40 @@ struct RssFavoritesView: View {
     }
 }
 
-// MARK: - RSS 正文 WebView（P1-3）
+// MARK: - RSS 正文 WebView（P1-3 / 4.5 增强）
 
 /// WKWebView 包装：渲染 RSS 正文 HTML（html 变化时重新加载）。
+/// 4.5 增强：① URL 黑白名单拦截 ② 全屏/内联视频 ③ 长按图片保存到相册。
 private struct RSSArticleWebView: UIViewRepresentable {
     let html: String
+    var onToast: ((String) -> Void)?
 
     func makeUIView(context: Context) -> WKWebView {
-        let view = WKWebView()
+        // 4.5 视频：允许内联播放 + 画中画（播放时系统默认可全屏）
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        config.allowsPictureInPictureMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        let view = WKWebView(frame: .zero, configuration: config)
         view.isOpaque = false
         view.backgroundColor = .clear
         view.scrollView.contentInsetAdjustmentBehavior = .never
+        view.navigationDelegate = context.coordinator
+        context.coordinator.webView = view
+        context.coordinator.onToast = onToast
+        // 4.5 长按保存图片
+        let longPress = UILongPressGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleLongPress(_:))
+        )
+        longPress.minimumPressDuration = 0.5
+        view.addGestureRecognizer(longPress)
         return view
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
+        context.coordinator.webView = uiView
+        context.coordinator.onToast = onToast
         if context.coordinator.lastHTML != html {
             context.coordinator.lastHTML = html
             uiView.loadHTMLString(html, baseURL: nil)
@@ -542,8 +569,119 @@ private struct RSSArticleWebView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    final class Coordinator {
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        weak var webView: WKWebView?
+        var onToast: ((String) -> Void)?
         var lastHTML: String?
+
+        /// 4.5 黑白名单配置（UserDefaults，换行分隔）。
+        private var filterConfig: RssUrlFilter.Config {
+            RssUrlFilter.Config.parse(
+                allowlistText: UserDefaults.standard.string(forKey: "rss_url_allowlist") ?? "",
+                blocklistText: UserDefaults.standard.string(forKey: "rss_url_blocklist") ?? ""
+            )
+        }
+
+        /// 4.5 黑白名单：拦截主/子框架导航（链接跳转）。图片等子资源加载不触发本回调。
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        ) {
+            if let url = navigationAction.request.url,
+               let scheme = url.scheme?.lowercased(),
+               scheme == "http" || scheme == "https" {
+                if !RssUrlFilter.shouldAllow(url: url, config: filterConfig) {
+                    let host = url.host ?? ""
+                    DispatchQueue.main.async { self.onToast?(String(format: String(localized: "已拦截 %@"), host)) }
+                    decisionHandler(.cancel)
+                    return
+                }
+            }
+            decisionHandler(.allow)
+        }
+
+        /// 4.5 长按：定位长按点下方最近的 `<img>` 并保存到相册。
+        @objc func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
+            guard gesture.state == .began, let view = gesture.view as? WKWebView else { return }
+            let point = gesture.location(in: view)
+            let js = "document.elementFromPoint(\(point.x), \(point.y))?.closest('img')?.src || ''"
+            view.evaluateJavaScript(js) { [weak self] result, _ in
+                guard let self else { return }
+                guard let src = result as? String, !src.isEmpty, let url = URL(string: src),
+                      let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+                    DispatchQueue.main.async { self.onToast?(String(localized: "当前不是图片，未保存")) }
+                    return
+                }
+                self.downloadAndSave(url)
+            }
+        }
+
+        private func downloadAndSave(_ url: URL) {
+            Task {
+                do {
+                    let (data, response) = try await URLSession.shared.data(from: url)
+                    let mime = response.mimeType ?? ""
+                    // 长按只保存图片；非图片提示
+                    guard mime.hasPrefix("image/") || UIImage(data: data) != nil else {
+                        DispatchQueue.main.async { self.onToast?(String(localized: "当前不是图片，未保存")) }
+                        return
+                    }
+                    await BrowserMediaSaver.save(
+                        data: data,
+                        fileName: url.lastPathComponent,
+                        mimeType: mime,
+                        onToast: { msg in
+                            DispatchQueue.main.async { self.onToast?(msg) }
+                        }
+                    )
+                } catch {
+                    DispatchQueue.main.async { self.onToast?(String(format: String(localized: "保存失败：%@"), error.localizedDescription)) }
+                }
+            }
+        }
+    }
+}
+
+/// 4.5：RSS 正文 WebView URL 黑白名单设置页（存 UserDefaults，换行分隔）。
+struct RssUrlFilterSettingsView: View {
+    @State private var allowlist = UserDefaults.standard.string(forKey: "rss_url_allowlist") ?? ""
+    @State private var blocklist = UserDefaults.standard.string(forKey: "rss_url_blocklist") ?? ""
+
+    var body: some View {
+        Form {
+            Section {
+                Text("黑名单命中一律拦截；白名单非空时仅放行白名单。每行一条规则。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Section("白名单") {
+                TextEditor(text: $allowlist)
+                    .frame(minHeight: 110)
+                    .font(.footnote)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                Text("示例：example.com 或 *.example.com 或 https://example.com/图片/")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Section("黑名单") {
+                TextEditor(text: $blocklist)
+                    .frame(minHeight: 110)
+                    .font(.footnote)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+            }
+        }
+        .navigationTitle("RSS 正文过滤")
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: allowlist) { _ in save() }
+        .onChange(of: blocklist) { _ in save() }
+    }
+
+    private func save() {
+        UserDefaults.standard.set(allowlist, forKey: "rss_url_allowlist")
+        UserDefaults.standard.set(blocklist, forKey: "rss_url_blocklist")
     }
 }
 

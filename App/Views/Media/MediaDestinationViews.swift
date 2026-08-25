@@ -19,7 +19,8 @@ struct ReaderDestinationView: View {
             MediaAudioBookView(book: book)
         case 2:
             MediaMangaView(book: book)
-        case 3:
+        case 3, 4:
+            // case 3 = iOS 路由视频；case 4 = legacy 未映射的 Android 原始视频值
             MediaVideoView(book: book)
         default:
             ReaderContainerView(book: book, initialChapterIndex: initialChapterIndex)
@@ -33,6 +34,10 @@ struct MediaAudioBookView: View {
     let book: Book
     @StateObject private var model = AudioBookViewModel()
     @State private var loaded = false
+    // 1.3：懒解析状态。resolvedPlayUrls[i]==nil 表示该章尚未按 content rule 解析（占位为 chapter.url）。
+    @State private var chapters: [Chapter] = []
+    @State private var resolvedPlayUrls: [String?] = []
+    @State private var lyrics: [String?] = []
 
     var body: some View {
         VStack(spacing: 20) {
@@ -67,9 +72,21 @@ struct MediaAudioBookView: View {
                 .accessibilityLabel("后台下载")
                 .disabled(model.isDownloading || !model.canDownload)
             }
-            List(model.items, id: \.self) { url in
+            // 歌词区（1.3）：内容 rule 的 subContent（歌词）平铺展示；逐行同步高亮后续增强。
+            if let lyric = currentLyric, !lyric.isEmpty {
+                ScrollView {
+                    Text(lyric)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
+                }
+                .frame(maxHeight: 140)
+                .padding(.horizontal)
+            }
+            List(Array(model.items.enumerated()), id: \.offset) { index, url in
                 Button {
-                    model.playIndex(url)
+                    Task { await playChapter(at: index) }
                 } label: {
                     HStack {
                         Text(URL(string: url)?.lastPathComponent ?? url)
@@ -102,14 +119,54 @@ struct MediaAudioBookView: View {
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in model.tick() }
         .toast(model.downloadMessage)
         .task { await load() }
+        // 1.3：切章（next/prev/自动播完）后对未解析的当前章做 content rule 懒解析。
+        .onChange(of: model.currentIndex) { _ in
+            Task { await resolveChapter(at: model.currentIndex) }
+        }
     }
 
+    /// 当前章节歌词（1.3）。
+    private var currentLyric: String? {
+        let i = model.currentIndex
+        guard i >= 0 && i < lyrics.count else { return nil }
+        return lyrics[i]
+    }
+
+    /// 1.3：音频书源策略——不捆绑来源不明的音频书源（defaultBookSources.json 现有「消消乐听书」保留不动）；
+    /// 无网络书源或解析失败时，列表保持 chapter.url 占位/空态（延续既有行为），用户可自行导入 bookSourceType=1 音频书源。
     private func load() async {
         guard !loaded else { return }
         loaded = true
         model.configureDownload(client: container.httpClient, bookName: book.name)
         let chapters = await loadChapters()
+        self.chapters = chapters
+        resolvedPlayUrls = Array(repeating: nil, count: chapters.count)
+        lyrics = Array(repeating: nil, count: chapters.count)
+        // 播放 URL 懒解析：仅以 chapter.url 占位加载，播放到某章时再按 content rule 取真实地址（见 playChapter/resolveChapter）。
         model.load(items: chapters.map { $0.url }, titles: chapters.map { $0.title }, title: book.name)
+        // 解析当前章（默认第 0 章），避免首次直接点播放落空。
+        await resolveChapter(at: model.currentIndex)
+    }
+
+    /// 播放指定章节：未解析的网络章先按 content rule 取真实媒体地址并更新，再播放。
+    private func playChapter(at index: Int) async {
+        guard index >= 0 && index < chapters.count else { return }
+        await resolveChapter(at: index)
+        model.play(at: index)
+    }
+
+    /// 懒解析某一章：网络书在未解析时按 content rule 取真实播放地址与歌词；本地书/失败保持占位。
+    private func resolveChapter(at index: Int) async {
+        guard index >= 0 && index < chapters.count else { return }
+        guard !book.origin.hasPrefix("loc_"),
+              index < resolvedPlayUrls.count,
+              resolvedPlayUrls[index] == nil else { return }
+        guard let source = try? container.sources.getSource(book.origin),
+              let mc = try? await WebBook.getMediaContentAwait(
+                  bookSource: source, book: book, chapter: chapters[index], context: container.webBookContext()) else { return }
+        resolvedPlayUrls[index] = mc.playUrl
+        lyrics[index] = mc.lyric
+        model.updateNetworkUrl(at: index, to: mc.playUrl)
     }
 
     private func loadChapters() async -> [Chapter] {

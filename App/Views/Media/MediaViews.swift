@@ -240,6 +240,28 @@ final class AudioBookViewModel: ObservableObject {
         }
     }
 
+    /// 按下标播放（懒解析后调用）。
+    func play(at index: Int) {
+        guard index >= 0 && index < items.count else { return }
+        controller.setItems(items, start: index)
+        controller.play()
+    }
+
+    /// 懒解析：把某一章的播放地址替换为真实媒体地址（播放/下载共用 networkItems 数据源）。
+    /// - 若被替换的正是「正在播放」的当前章：重新加载并起播，保证用真实地址（next/prev/自动播完换章后立即生效）。
+    /// - 若未在播放：同步 controller 列表，供后续 play(at:) 使用。
+    func updateNetworkUrl(at index: Int, to url: String) {
+        guard index >= 0 && index < networkItems.count else { return }
+        networkItems[index] = url
+        refreshEffectiveItems()
+        if index == controller.currentIndex && controller.isPlaying {
+            controller.setItems(items, start: index)
+            controller.play()
+        } else if !controller.isPlaying {
+            controller.setItems(items, start: controller.currentIndex)
+        }
+    }
+
     // MARK: - 定时停止（B15）
 
     /// 开启定时停止（分钟），超时自动停止；0/负数取消。
@@ -504,7 +526,36 @@ struct VideoBookPlayerView: View {
         guard !chapters.isEmpty else { return }
         let idx = max(0, min(Int(book.durChapterIndex), chapters.count - 1))
         currentIndex = idx
-        setPlayer(url: chapters[idx].url)
+        await resolveAndPlayChapter(idx)
+    }
+
+    /// 解析当前章节真实播放地址并播放（媒体 content rule；本地书/失败回退 chapter.url）。
+    /// 同时接线真实弹幕：content rule 返回的 subContent → Bilibili XML/DPlayer JSON 解析；
+    /// 无真实弹幕（本地书/解析失败）保留演示 mock（见 DanmakuItem.mockDanmaku 的『演示』标注）。
+    private func resolveAndPlayChapter(_ index: Int) async {
+        guard chapters.indices.contains(index) else { return }
+        currentIndex = index
+        let chapter = chapters[index]
+        var playURL = chapter.url
+        var hasRealDanmaku = false
+        // 本地书（演示/UI 测试）直接用 chapter.url；网络书先跑 content rule 取真实媒体地址
+        if !book.origin.hasPrefix("loc_"),
+           let source = try? container.sources.getSource(book.origin),
+           let mc = try? await WebBook.getMediaContentAwait(
+               bookSource: source, book: book, chapter: chapter, context: container.webBookContext()) {
+            playURL = mc.playUrl
+            if let danmaku = mc.danmaku, !danmaku.isEmpty {
+                let entries = DanmakuParser.parse(danmaku)
+                if !entries.isEmpty {
+                    danmakuItems = entries.map(DanmakuItem.init(entry:))
+                    hasRealDanmaku = true
+                }
+            }
+        }
+        if !hasRealDanmaku {
+            danmakuItems = DanmakuItem.mockDanmaku()
+        }
+        setPlayer(url: playURL)
     }
 
     /// 切章/首次加载：转发给共享控制器（复用同一播放器，仅切换 URL）。
@@ -517,7 +568,7 @@ struct VideoBookPlayerView: View {
     private func selectChapter(_ index: Int) {
         guard index >= 0 && index < chapters.count, index != currentIndex else { return }
         currentIndex = index
-        setPlayer(url: chapters[index].url)
+        Task { await resolveAndPlayChapter(index) }
         // 保存章节进度（与漫画/文本 saveProgress 一致）
         var b = book
         b.durChapterIndex = Int64(index)

@@ -114,6 +114,22 @@ public struct Book: Codable, Equatable, Hashable, FetchableRecord, MutablePersis
     public static let databaseTableName = "books"
 }
 
+// MARK: - 书籍类型判定（媒体 content rule / 路由用）
+
+/// `Book.type` 在 iOS 采用路由语义：0=文本 / 1=音频 / 2=图片 / 3=视频
+/// （由 `BookSource.getBookType()` 从 Android `bookSourceType` 映射而来）。
+/// 兼容 legacy：早期版本直接把 Android 原值写入 type，视频为 4。
+extension Book {
+    /// 是否为视频书（iOS 路由 type==3；含 legacy 原始视频值 4）。
+    public var isVideo: Bool { type == 3 || type == 4 }
+
+    /// 是否为音频书（iOS 路由 type==1）。
+    public var isAudio: Bool { type == 1 }
+
+    /// 是否为图片/漫画书（iOS 路由 type==2）。
+    public var isImage: Bool { type == 2 }
+}
+
 /// 章节（对应 Android `BookChapter` / `chapters` 表，复合主键 url+bookUrl）。
 /// 外键 bookUrl → books.bookUrl ON DELETE CASCADE。
 public struct Chapter: Codable, Equatable, FetchableRecord, MutablePersistableRecord {

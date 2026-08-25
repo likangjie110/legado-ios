@@ -10,6 +10,8 @@ public protocol TtsEngine: AnyObject {
     var isSpeaking: Bool { get }
     /// 一段读完回调（取消也算读完）
     var onFinished: (() -> Void)? { get set }
+    /// 当前朗读到达某个子范围回调（AVSpeech `willSpeakRange`；单位：当前朗读段内 UTF-16）
+    var onWillSpeakRange: ((NSRange) -> Void)? { get set }
 }
 
 /// AVSpeechSynthesizer 实现（系统朗读）
@@ -21,6 +23,8 @@ public final class AVSpeechTtsEngine: NSObject, TtsEngine, AVSpeechSynthesizerDe
         super.init()
         synthesizer.delegate = self
     }
+
+    public var onWillSpeakRange: ((NSRange) -> Void)?
 
     public func speak(_ text: String, rate: Float = 0.5, pitch: Float = 1.0, volume: Float = 1.0) {
         let utterance = AVSpeechUtterance(string: text)
@@ -55,6 +59,10 @@ public final class AVSpeechTtsEngine: NSObject, TtsEngine, AVSpeechSynthesizerDe
     public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         onFinished?()
     }
+
+    public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance) {
+        onWillSpeakRange?(characterRange)
+    }
 }
 
 /// TTS 队列控制器：文本序列逐段朗读，自动推进。
@@ -68,6 +76,8 @@ public final class TtsController {
     public private(set) var currentIndex = 0
     /// 状态变化回调（state, index）
     public var onStateChange: ((State, Int) -> Void)?
+    /// 当前朗读子范围回调（AVSpeech willSpeakRange；单位：当前朗读段内 UTF-16）
+    public var onCurrentRange: ((NSRange) -> Void)?
 
     public var rate: Float = 0.5
     public var pitch: Float = 1.0
@@ -84,6 +94,9 @@ public final class TtsController {
         self.clock = clock
         engine.onFinished = { [weak self] in
             self?.speakNext()
+        }
+        engine.onWillSpeakRange = { [weak self] range in
+            self?.onCurrentRange?(range)
         }
     }
 

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import LegadoCore
 
 // MARK: - 触觉反馈（P1-8：成功操作轻量反馈）
 
@@ -15,6 +16,7 @@ enum Haptics {
 // MARK: - 书籍封面（P1-5：书架/搜索/发现行统一封面）
 
 /// 书籍封面：有 coverUrl 时异步加载，加载失败或无 URL 时回退到首字色块（3:4 比例）。
+/// 4.3：新增「无封面时显示默认封面图」（内置渐变 + 书本图标，无需外部资源）与「仅 WiFi 加载封面」。
 struct BookCoverView: View {
     let name: String
     let coverUrl: String?
@@ -22,10 +24,20 @@ struct BookCoverView: View {
     var height: CGFloat = 64
     /// 封面占位是否显示书名首字（P2 设置中心可关）
     @AppStorage("cover_show_name") private var showName = true
+    /// 无封面时是否显示内置默认封面图（4.3）
+    @AppStorage("cover_use_default") private var useDefaultCover = true
+    /// 仅 WiFi 加载封面（4.3）：非 WiFi 时不加载网络封面，走占位
+    @AppStorage("cover_wifi_only") private var coverWifiOnly = false
+    /// WiFi 状态（4.3）
+    @ObservedObject private var wifi = WifiMonitor.shared
 
     var body: some View {
         Group {
-            if let coverUrl, !coverUrl.isEmpty, let url = URL(string: coverUrl) {
+            if CoverDisplayPolicy.decide(
+                hasCoverUrl: coverUrl?.isEmpty == false,
+                wifiOnly: coverWifiOnly,
+                isOnWiFi: wifi.isOnWiFi
+            ) == .network, let url = coverUrl.flatMap({ URL(string: $0) }) {
                 CachedRemoteImage(url: url) { phase, _ in
                     switch phase {
                     case .success(let ui):
@@ -47,14 +59,47 @@ struct BookCoverView: View {
         .clipShape(RoundedRectangle(cornerRadius: 4))
     }
 
-    private var fallback: some View {
+    @ViewBuilder private var fallback: some View {
+        if useDefaultCover {
+            DefaultCoverArtwork(name: name, showName: showName)
+        } else {
+            RoundedRectangle(cornerRadius: 4)
+                .fill(Color.accentColor.opacity(0.15))
+                .overlay {
+                    if showName {
+                        Text(String(name.prefix(1)))
+                            .font(.headline)
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+        }
+    }
+}
+
+/// 内置默认封面（4.3）：渐变配色 + 书本图标，无外部资源，占位时展示。
+private struct DefaultCoverArtwork: View {
+    let name: String
+    let showName: Bool
+
+    var body: some View {
         RoundedRectangle(cornerRadius: 4)
-            .fill(Color.accentColor.opacity(0.15))
+            .fill(
+                LinearGradient(
+                    colors: [Color.accentColor.opacity(0.35), Color.accentColor.opacity(0.12)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
             .overlay {
-                if showName {
-                    Text(String(name.prefix(1)))
-                        .font(.headline)
+                VStack(spacing: 2) {
+                    Image(systemName: "book.closed")
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Color.accentColor)
+                    if showName {
+                        Text(String(name.prefix(1)))
+                            .font(.caption)
+                            .foregroundStyle(Color.accentColor)
+                    }
                 }
             }
     }

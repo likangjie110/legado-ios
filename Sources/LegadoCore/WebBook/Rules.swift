@@ -199,9 +199,39 @@ extension BookSource {
         decodeRule(ruleExplore)
     }
 
-    /// 书源类型 → Book.type 位标志（文本 0 / 音频 1 / 图片 2 / 视频 3，v1 直接映射）
+    /// 书源类型 → Book.type（iOS 路由类型）。
+    ///
+    /// 对齐 Android `BookSourceType.kt`（离散 IntDef，非位标志）：
+    /// 0=文本 / 1=音频 / 2=图片 / 3=下载站 / 4=视频。
+    /// 位标志（`BookType.kt`）只用于 `Book.type`：4=视频 / 8=文本 / 32=音频 / 64=图片 / 128=下载站；
+    /// iOS 内部路由 type 采用自有映射（`ReaderDestinationView`）：0=文本 / 1=音频 / 2=图片 / 3=视频，
+    /// 由书源离散值 4（视频）→ 3（iOS 视频路由）在本方法完成转换。
+    ///
+    /// 说明：此处仅在读取/路由侧做 Android→iOS 语义映射，`BookSource.bookSourceType` 原值不变，
+    /// **书源导出 roundtrip 不受影响**。
+    /// 映射规则：
+    /// - 4（视频）→ 3（iOS 视频路由）
+    /// - 3（下载站）→ 0（iOS 无下载站对应，默认文本）
+    /// - 0/1/2 直接映射；default 为防御性回退：对离散集（0-4）之外的异常值按位标志式优先识别媒体类型。
     public func getBookType() -> Int64 {
-        bookSourceType
+        switch bookSourceType {
+        case 0:
+            return 0 // 文本
+        case 1:
+            return 1 // 音频
+        case 2:
+            return 2 // 图片/漫画
+        case 3:
+            return 0 // 下载站 → iOS 无对应，默认文本
+        case 4:
+            return 3 // 视频 → iOS 视频路由
+        default:
+            // 防御性回退：离散集之外的异常值按位标志式优先识别媒体类型（视频>图片>音频），未知回落文本
+            if bookSourceType & 4 != 0 { return 3 }
+            if bookSourceType & 2 != 0 { return 2 }
+            if bookSourceType & 1 != 0 { return 1 }
+            return 0
+        }
     }
 
     private func decodeRule<T: Decodable>(_ json: String?) -> T? {

@@ -13,6 +13,8 @@ public final class HttpTtsEngine: NSObject, TtsEngine, AVAudioPlayerDelegate {
     private var isStopped = false
 
     public var onFinished: (() -> Void)?
+    /// HTTP TTS 无句级范围回调，保持协议兼容（朗读高亮回退为段级）。
+    public var onWillSpeakRange: ((NSRange) -> Void)?
 
     public init(httpTts: HttpTTS, client: HttpClient = HttpClient()) {
         self.client = client

@@ -4,58 +4,187 @@ import Foundation
 ///
 /// 支持：
 /// - 正则/普通替换（按 `ReplaceRule.isRegex`）
-/// - 作用范围过滤：`scopeTitle` / `scopeContent`、`scope`（「书名;书源URL」白名单）、`excludeScope`（黑名单）
+/// - 作用范围过滤：`scopeTitle` / `scopeContent`、`scope`（「书名;书源名/URL」白名单）、`excludeScope`（黑名单）
+/// - 作用范围/排除范围匹配按「书名 / 书URL / 书源URL / 书源名」做前缀匹配（对齐 Android `startsWith` 语义）
+/// - JS 替换：`replacement` 为 JS 表达式（`@js:` 前缀或整体 `{{ ... }}`）时经 `jsExecutor` 求值，
+///   超时（`timeoutMillisecond`，默认 `defaultTimeoutMs`）则跳过该规则并留日志
 /// - 未启用规则跳过
 public enum ContentProcessor {
+
+    /// 全局默认 JS 超时（毫秒）。规则 `timeoutMillisecond <= 0` 时使用。
+    public static let defaultTimeoutMs: Int64 = 3000
 
     /// 应用替换规则到文本。
     /// - Parameters:
     ///   - text: 待处理文本（正文或标题）
-    ///   - rules: 替换规则（内部跳过未启用、作用域不匹配的）
+    ///   - rules: 替换规则（内部跳过未启用、作用域不匹配、JS 超时的）
     ///   - isTitle: 是否为标题（决定按 `scopeTitle` 还是 `scopeContent` 过滤）
     ///   - book: 当前书籍（用于 scope/excludeScope 匹配；nil 时不作范围过滤）
-    public static func apply(_ text: String, rules: [ReplaceRule], isTitle: Bool, book: Book? = nil) -> String {
+    ///   - jsExecutor: JS 执行器（nil 时 JS 替换按字面替换处理，不执行 JS）
+    public static func apply(
+        _ text: String,
+        rules: [ReplaceRule],
+        isTitle: Bool,
+        book: Book? = nil,
+        jsExecutor: (any JSScriptExecutor)? = nil
+    ) -> String {
         var result = text
         for rule in rules {
             guard rule.isEnabled else { continue }
             if isTitle && !rule.scopeTitle { continue }
             if !isTitle && !rule.scopeContent { continue }
             if let book, !matchesScope(rule, book: book) { continue }
-            result = apply(rule, to: result)
+            result = apply(rule, to: result, jsExecutor: jsExecutor, book: book)
         }
         return result
     }
 
-    /// 单条规则替换（正则模板非法/编译失败时原样返回）。
-    private static func apply(_ rule: ReplaceRule, to text: String) -> String {
+    /// 单条规则替换。
+    /// - JS 替换：`replacement` 为 JS 表达式时求值（带超时），结果作为字面替换值；超时/异常则原样返回。
+    /// - 非 JS：正则用模板替换（`$1` 等占位），普通用 `replacingOccurrences`。
+    private static func apply(
+        _ rule: ReplaceRule,
+        to text: String,
+        jsExecutor: (any JSScriptExecutor)?,
+        book: Book?
+    ) -> String {
         guard !rule.pattern.isEmpty else { return text }
+
+        // JS 替换路径
+        if let executor = jsExecutor, let js = jsExpression(rule.replacement) {
+            let timeoutMs = rule.timeoutMillisecond > 0 ? rule.timeoutMillisecond : defaultTimeoutMs
+            var bindings: [String: Any] = ["result": text]
+            if let book {
+                bindings["book"] = [
+                    "name": book.name,
+                    "bookUrl": book.bookUrl,
+                    "origin": book.origin,
+                    "originName": book.originName,
+                    "author": book.author
+                ]
+            }
+            guard let value = evaluateJS(js, executor: executor, bindings: bindings, timeoutMs: timeoutMs) else {
+                // 超时或求值失败：跳过该规则，保留原文本
+                logSkipped(rule, reason: "JS 超时或求值失败")
+                return text
+            }
+            let replacement = stringify(value)
+            return replaceLiteral(rule, in: text, replacement: replacement)
+        }
+
+        // 字面/模板替换路径（正则用模板 `$1` 占位，普通用 replacingOccurrences；空替换即删除匹配）
         if rule.isRegex {
             guard let regex = try? NSRegularExpression(pattern: rule.pattern, options: [.caseInsensitive]) else {
                 return text
             }
             let range = NSRange(text.startIndex..., in: text)
-            return (try? regex.stringByReplacingMatches(in: text, range: range, withTemplate: rule.replacement)) ?? text
+            return regex.stringByReplacingMatches(in: text, range: range, withTemplate: rule.replacement)
         }
         return text.replacingOccurrences(of: rule.pattern, with: rule.replacement)
     }
 
-    /// scope 为分号分隔的「书名/书源URL」白名单；excludeScope 为黑名单。
-    /// 与 Android 一致：exclude 优先于 include。
+    /// 作用范围匹配（exclude 优先于 include）。
+    /// 匹配目标：书名、书URL、书源URL（origin）、书源名（originName）；前缀匹配且大小写不敏感。
     private static func matchesScope(_ rule: ReplaceRule, book: Book) -> Bool {
+        let targets = [book.name, book.bookUrl, book.origin, book.originName]
+            .filter { !$0.isEmpty }
+            .map { $0.lowercased() }
+
         if let exclude = rule.excludeScope, !exclude.isEmpty {
             let parts = scopeParts(exclude)
-            if parts.contains(book.name) || parts.contains(book.origin) { return false }
+            if parts.contains(where: { p in targets.contains(where: { $0.hasPrefix(p.lowercased()) }) }) {
+                return false
+            }
         }
         if let scope = rule.scope, !scope.isEmpty {
             let parts = scopeParts(scope)
-            if !parts.isEmpty && !(parts.contains(book.name) || parts.contains(book.origin)) { return false }
+            if !parts.isEmpty && !parts.contains(where: { p in targets.contains(where: { $0.hasPrefix(p.lowercased()) }) }) {
+                return false
+            }
         }
         return true
     }
 
+    /// 作用范围字符串按「;」分隔为 pattern 列表（去空白）。
     private static func scopeParts(_ raw: String) -> [String] {
         raw.components(separatedBy: ";").map {
             $0.trimmingCharacters(in: .whitespacesAndNewlines)
         }.filter { !$0.isEmpty }
+    }
+
+    /// 判断 replacement 是否为 JS 表达式。支持 `@js:` 前缀与整体 `{{ ... }}` 两种形式。
+    private static func jsExpression(_ replacement: String) -> String? {
+        let t = replacement.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.hasPrefix("@js:") {
+            let body = String(t.dropFirst(4)).trimmingCharacters(in: .whitespacesAndNewlines)
+            return body.isEmpty ? nil : body
+        }
+        if t.hasPrefix("{{") && t.hasSuffix("}}") {
+            let body = String(t.dropFirst(2).dropLast(2)).trimmingCharacters(in: .whitespacesAndNewlines)
+            return body.isEmpty ? nil : body
+        }
+        return nil
+    }
+
+    /// 执行 JS，带墙上时钟超时。超时返回 nil（不中断 JS 线程，作为安全兜底）。
+    private static func evaluateJS(
+        _ script: String,
+        executor: any JSScriptExecutor,
+        bindings: [String: Any],
+        timeoutMs: Int64
+    ) -> Any? {
+        let timeout = max(TimeInterval(timeoutMs) / 1000.0, 0.05)
+        let semaphore = DispatchSemaphore(value: 0)
+        let box = ValueBox()
+        DispatchQueue.global(qos: .userInitiated).async {
+            box.value = executor.evaluate(script, bindings: bindings)
+            semaphore.signal()
+        }
+        if semaphore.wait(timeout: .now() + timeout) == .timedOut {
+            return nil
+        }
+        return box.value
+    }
+
+    /// 结果值 → 字符串。
+    private static func stringify(_ value: Any) -> String {
+        if let s = value as? String { return s }
+        if let d = value as? Double, d.truncatingRemainder(dividingBy: 1) == 0 {
+            return String(format: "%.0f", d)
+        }
+        return "\(value)"
+    }
+
+    /// 用字面替换值替换 pattern 的所有匹配（不用模板，`$` 按字面处理）。
+    private static func replaceLiteral(_ rule: ReplaceRule, in text: String, replacement: String) -> String {
+        if rule.isRegex {
+            guard let regex = try? NSRegularExpression(pattern: rule.pattern, options: [.caseInsensitive]) else {
+                return text
+            }
+            let ns = text as NSString
+            let fullRange = NSRange(location: 0, length: ns.length)
+            let matches = regex.matches(in: text, range: fullRange)
+            guard !matches.isEmpty else { return text }
+            var result = ""
+            var last = 0
+            for m in matches {
+                result += ns.substring(with: NSRange(location: last, length: m.range.location - last))
+                result += replacement
+                last = NSMaxRange(m.range)
+            }
+            result += ns.substring(from: last)
+            return result
+        }
+        return text.replacingOccurrences(of: rule.pattern, with: replacement)
+    }
+
+    private static func logSkipped(_ rule: ReplaceRule, reason: String) {
+        let name = rule.name.isEmpty ? rule.pattern : rule.name
+        print("[替换规则] 跳过「\(name)」：\(reason)")
+    }
+
+    /// 线程安全的单值容器（JS 后台线程写、主调用线程读）。
+    private final class ValueBox: @unchecked Sendable {
+        var value: Any?
     }
 }

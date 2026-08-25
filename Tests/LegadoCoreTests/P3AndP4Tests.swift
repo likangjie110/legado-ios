@@ -179,6 +179,7 @@ struct LocalBookImporterTests {
 /// 测试用假引擎：记录调用
 final class FakeTtsEngine: TtsEngine {
     var onFinished: (() -> Void)?
+    var onWillSpeakRange: ((NSRange) -> Void)?
     var spoken: [String] = []
     var paused = false
     var stopped = false
@@ -229,6 +230,19 @@ struct TtsControllerTests {
         #expect(controller.currentIndex == 2)
         #expect(controller.state == .playing)
         #expect(engine.spoken == ["a", "c"])
+    }
+
+    @Test func engineRangePropagatesToController() {
+        let engine = FakeTtsEngine()
+        let controller = TtsController(engine: engine)
+        var received: [NSRange] = []
+        controller.onCurrentRange = { received.append($0) }
+        controller.start(["甲句。乙句。"])
+        // AVSpeech willSpeakRange 引擎回调 → 控制器转发
+        engine.onWillSpeakRange?(NSRange(location: 0, length: 3))
+        #expect(received == [NSRange(location: 0, length: 3)])
+        engine.onWillSpeakRange?(NSRange(location: 4, length: 3))
+        #expect(received.count == 2)
     }
 
     @Test func jumpClampsIndex() {

@@ -2,7 +2,7 @@ import SwiftUI
 import AVFoundation
 import LegadoCore
 
-/// 单页视图（SwiftUI Text 渲染，长按系统复制）
+/// 单页视图（UITextView 只读 + 自定义编辑菜单：查词/朗读选中/复制；长按系统复制）
 struct ReaderPageView: View {
     let text: String
     let theme: ReaderTheme
@@ -11,38 +11,33 @@ struct ReaderPageView: View {
     let horizontalInset: CGFloat
     let paragraphSpacing: CGFloat
     let fontDesign: Int
+    /// 点按（翻页/菜单）回调：坐标 + 视尺寸。
+    var onTap: ((CGPoint, CGSize) -> Void)?
+    /// 查词。
+    var onLookup: ((String) -> Void)?
+    /// 朗读选中。
+    var onSpeak: ((String) -> Void)?
+    /// 朗读当前句在本页文本内的范围（UTF-16）；nil 不高亮（4.6）。
+    var highlightLocalRange: NSRange?
 
     var body: some View {
-        Text(attributedText)
-            .foregroundColor(theme.textColor)
-            .textSelection(.enabled)
-            .padding(.horizontal, horizontalInset)
-            .padding(.vertical, 24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(theme.background)
-    }
-
-    private var attributedText: AttributedString {
-        let ns = NSMutableAttributedString(string: text)
-        let style = NSMutableParagraphStyle()
-        style.lineSpacing = fontSize * (lineHeight - 1)
-        style.paragraphSpacing = paragraphSpacing
-        let range = NSRange(location: 0, length: ns.length)
-        ns.addAttribute(.font, value: uiFont, range: range)
-        ns.addAttribute(.paragraphStyle, value: style, range: range)
-        return AttributedString(ns)
-    }
-
-    private var uiFont: UIFont {
-        let base = UIFont.systemFont(ofSize: fontSize)
-        switch fontDesign {
-        case 1:
-            return UIFont(descriptor: base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor, size: fontSize)
-        case 2:
-            return UIFont(descriptor: base.fontDescriptor.withDesign(.monospaced) ?? base.fontDescriptor, size: fontSize)
-        default:
-            return base
-        }
+        SelectablePageView(
+            text: text,
+            textColor: UIColor(theme.textColor),
+            backgroundColor: UIColor(theme.background),
+            fontSize: fontSize,
+            lineHeight: lineHeight,
+            horizontalInset: horizontalInset,
+            verticalInset: 24,
+            paragraphSpacing: paragraphSpacing,
+            fontDesign: fontDesign,
+            highlightRange: highlightLocalRange,
+            onTap: onTap,
+            onLookup: onLookup,
+            onSpeak: onSpeak
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(theme.background)
     }
 }
 
@@ -88,6 +83,8 @@ struct ReaderView: View {
     var scrollFeedText = ""
     /// 滚动模式：滚动到 feed 末尾时请求加载下一章
     var onFeedEnd: (() -> Void)?
+    /// 长按选词 → 查词（容器弹词典结果 sheet）
+    var onLookup: ((String) -> Void)?
 
     @State private var fontSize: CGFloat = {
         let v = UserDefaults.standard.double(forKey: "reader_font_size")
@@ -143,6 +140,10 @@ struct ReaderView: View {
     @State private var volumeKey = VolumeKeyObserver()
     /// 覆盖翻页方向（前进 = 从右向左覆盖）
     @State private var pageTurnForward = true
+    /// 朗读高亮：displayContent 的 UTF-16 前缀（第 i 个 Character 的 UTF-16 起始偏移），用于页内范围换算（4.6）
+    @State private var utf16Prefix: [Int] = []
+    /// 朗读高亮：单章滚动模式的段落列表（与 ReadAloudMapper 段落下标对齐）（4.6）
+    @State private var scrollParagraphs: [String] = []
 
     private var theme: ReaderTheme { ReaderTheme.all[themeIndex] }
     private var isScrollMode: Bool { pageMode == 1 }
@@ -222,38 +223,64 @@ struct ReaderView: View {
                             .foregroundStyle(.secondary)
                     }
                 } else if isScrollMode {
-                    // 上下滚动：整章（或 feed 拼接多章）一次展示，章末自动加载下一章
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(scrollFeedText.isEmpty ? displayContent : scrollFeedText)
-                                .font(readerFont)
-                                .lineSpacing(fontSize * (lineHeight - 1))
-                                .foregroundColor(theme.textColor)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .topLeading)
-                                .padding(.horizontal, pageMargin)
-                                .padding(.vertical, 24)
-                            if !(scrollFeedText.isEmpty ? displayContent : scrollFeedText).isEmpty {
-                                HStack(spacing: 8) {
-                                    ProgressView()
-                                        .tint(theme.textColor)
-                                    Text("加载下一章…")
-                                        .font(.caption)
-                                        .foregroundStyle(theme.textColor.opacity(0.6))
+                    // 上下滚动：整章（或 feed 拼接多章）一次展示，章末自动加载下一章。
+                    // 单章时按段落渲染以支持朗读高亮 + 自动滚动（4.6）；feed 模式保持单 Text。
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 0) {
+                                if scrollFeedText.isEmpty {
+                                    ForEach(0..<scrollParagraphs.count, id: \.self) { idx in
+                                        Text(scrollParagraphs[idx])
+                                            .font(readerFont)
+                                            .lineSpacing(fontSize * (lineHeight - 1))
+                                            .foregroundColor(theme.textColor)
+                                            .textSelection(.enabled)
+                                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                                            .padding(.bottom, paragraphSpacing)
+                                            .background(self.scrollHighlightColor(idx))
+                                            .id(idx)
+                                    }
+                                    .padding(.horizontal, pageMargin)
+                                    .padding(.vertical, 24)
+                                } else {
+                                    Text(scrollFeedText)
+                                        .font(readerFont)
+                                        .lineSpacing(fontSize * (lineHeight - 1))
+                                        .foregroundColor(theme.textColor)
+                                        .textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                                        .padding(.horizontal, pageMargin)
+                                        .padding(.vertical, 24)
                                 }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                                .onAppear { onFeedEnd?() }
+                                if self.showFeedLoading {
+                                    HStack(spacing: 8) {
+                                        ProgressView()
+                                            .tint(theme.textColor)
+                                        Text("加载下一章…")
+                                            .font(.caption)
+                                            .foregroundStyle(theme.textColor.opacity(0.6))
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 14)
+                                    .onAppear { onFeedEnd?() }
+                                }
                             }
                         }
-                    }
-                    .background(theme.background)
-                    .overlay {
-                        if loadingContent {
-                            ZStack {
-                                theme.background.opacity(0.55)
-                                ProgressView("加载中…")
-                                    .tint(theme.textColor)
+                        .background(theme.background)
+                        .overlay {
+                            if loadingContent {
+                                ZStack {
+                                    theme.background.opacity(0.55)
+                                    ProgressView("加载中…")
+                                        .tint(theme.textColor)
+                                }
+                            }
+                        }
+                        .onChange(of: tts.highlightParagraph) { idx in
+                            // 4.6 朗读联动：单章滚动模式自动滚动到当前段
+                            guard scrollFeedText.isEmpty, tts.isActive, let idx, idx >= 0 else { return }
+                            withAnimation(.easeInOut(duration: 0.25)) {
+                                proxy.scrollTo(idx, anchor: .center)
                             }
                         }
                     }
@@ -286,12 +313,20 @@ struct ReaderView: View {
                                 lineHeight: lineHeight,
                                 horizontalInset: pageMargin,
                                 paragraphSpacing: paragraphSpacing,
-                                fontDesign: fontDesignRaw
+                                fontDesign: fontDesignRaw,
+                                onTap: { point, size in
+                                    let action = ReaderTapZone.action(point: point, in: size, layout: tapLayout)
+                                    handleTap(action)
+                                },
+                                onLookup: { word in onLookup?(word) },
+                                onSpeak: { word in tts.speakSelection(word) },
+                                highlightLocalRange: highlightLocalRange(for: pages[i])
                             )
                             .tag(i)
                         }
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
+                    .frame(width: geo.size.width, height: geo.size.height)
                     .id(pagerKey)
                     .overlay {
                         // P1-11：切章加载遮罩（旧正文保留在下方，避免闪空）
@@ -306,8 +341,9 @@ struct ReaderView: View {
                 }
             }
             .overlay {
-                // 点击区：始终接管正文点击；chrome 展开时点正文先收起（底部控件在其上层，不受影响）
-                if contentError == nil {
+                // 点击区：滚动模式/无页内容由 SwiftUI 覆盖层接管点按；
+                // 分页模式正文由 SelectablePageView（UITextView）用自己的 tap 识别翻页，避免遮挡长按选词。
+                if contentError == nil && (isScrollMode || pages.isEmpty) {
                     Color.clear
                         .contentShape(Rectangle())
                         .gesture(
@@ -434,6 +470,10 @@ struct ReaderView: View {
             .onChange(of: currentPage) { page in
                 onPageChange?(page)
                 if !isDraggingProgress { syncProgressSlider() }
+            }
+            .onChange(of: tts.highlightRange) { _ in
+                // 4.6 朗读联动：播放到新句时自动翻到对应页（分页模式）
+                turnToHighlightPage()
             }
             .onChange(of: showChrome) { _ in
                 updateBottomReserved(safeBottom: geo.safeAreaInsets.bottom)
@@ -572,6 +612,14 @@ struct ReaderView: View {
     }
 
     private func recompute() {
+        let content = displayContent
+        // 朗读高亮坐标系：UTF-16 前缀（页内范围换算 + 滚动高亮）
+        var prefix = [0]
+        var pos = 0
+        for c in content { pos += String(c).utf16.count; prefix.append(pos) }
+        utf16Prefix = prefix
+        // 单章滚动模式段落（与 TTS 段落下标对齐，用于高亮/自动滚动）
+        scrollParagraphs = ReadAloudMapper.segments(for: content).paragraphs
         guard !isScrollMode else {
             pages = []
             return
@@ -589,6 +637,54 @@ struct ReaderView: View {
         // 分页在转换后文本上，保证页界与显示一致
         pages = PageLayoutEngine.paginate(text: displayContent, settings: settings)
         currentPage = min(currentPage, max(pages.count - 1, 0))
+    }
+
+    // MARK: - 朗读高亮（4.6）
+
+    /// 当前朗读句在本页文本（`slice(displayContent, page:)`）内的 UTF-16 范围。
+    private func highlightLocalRange(for page: ReaderPage) -> NSRange? {
+        guard let hr = tts.highlightRange,
+              utf16Prefix.indices.contains(page.start),
+              utf16Prefix.indices.contains(page.end) else { return nil }
+        let pageStart = utf16Prefix[page.start]
+        let pageEnd = utf16Prefix[page.end]
+        let localStart = hr.location - pageStart
+        let localEnd = hr.location + hr.length - pageStart
+        let clampedStart = max(localStart, 0)
+        let clampedEnd = min(localEnd, pageEnd - pageStart)
+        guard clampedEnd > clampedStart else { return nil }
+        return NSRange(location: clampedStart, length: clampedEnd - clampedStart)
+    }
+
+    /// 滚动模式「加载下一章」指示是否可见（正文非空）。
+    private var showFeedLoading: Bool {
+        !(scrollFeedText.isEmpty ? displayContent : scrollFeedText).isEmpty
+    }
+
+    /// 单章滚动模式：当前朗读段落高亮背景色。
+    private func scrollHighlightColor(_ idx: Int) -> Color {
+        (tts.isActive && tts.highlightParagraph == idx) ? Color.yellow.opacity(0.3) : Color.clear
+    }
+
+    /// 自动翻页：把当前页定位到包含朗读句的页（TTS 播放中）。
+    private func turnToHighlightPage() {
+        guard let hr = tts.highlightRange, !pages.isEmpty, tts.isActive else { return }
+        for (i, page) in pages.enumerated() {
+            guard utf16Prefix.indices.contains(page.start), utf16Prefix.indices.contains(page.end) else { continue }
+            let ps = utf16Prefix[page.start]
+            let pe = utf16Prefix[page.end]
+            if hr.location >= ps && hr.location + hr.length <= pe {
+                if currentPage != i { currentPage = i }
+                return
+            }
+        }
+        // 跨页句：定位到包含其起始字符的页
+        if let startPage = pages.firstIndex(where: { page in
+            guard utf16Prefix.indices.contains(page.start), utf16Prefix.indices.contains(page.end) else { return false }
+            return hr.location >= utf16Prefix[page.start] && hr.location < utf16Prefix[page.end]
+        }) {
+            if currentPage != startPage { currentPage = startPage }
+        }
     }
 
     private var progressLabel: String {
@@ -623,7 +719,14 @@ struct ReaderView: View {
                     lineHeight: lineHeight,
                     horizontalInset: pageMargin,
                     paragraphSpacing: paragraphSpacing,
-                    fontDesign: fontDesignRaw
+                    fontDesign: fontDesignRaw,
+                    onTap: { point, size in
+                        let action = ReaderTapZone.action(point: point, in: size, layout: tapLayout)
+                        handleTap(action)
+                    },
+                    onLookup: { word in onLookup?(word) },
+                    onSpeak: { word in tts.speakSelection(word) },
+                    highlightLocalRange: highlightLocalRange(for: pages[currentPage])
                 )
                 .id(currentPage)
                 .transition(pagerTransition)

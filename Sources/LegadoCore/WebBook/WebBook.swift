@@ -30,6 +30,30 @@ public enum WebBook {
         case searchUrlEmpty
     }
 
+    /// 媒体书源正文结果（视频/音频）。
+    ///
+    /// - `playUrl`：真实媒体播放地址（content rule 解析；JSON 数组源已取首项）。
+    /// - `danmaku`：视频弹幕数据（\(subContent, http 开头已拉取)，nil 表示无）。
+    /// - `lyric`：音频歌词文本（\(subContent, http 开头已拉取)，nil 表示无）。
+    public struct MediaContent {
+        public var playUrl: String
+        public var danmaku: String?
+        public var lyric: String?
+
+        public init(playUrl: String, danmaku: String? = nil, lyric: String? = nil) {
+            self.playUrl = playUrl
+            self.danmaku = danmaku
+            self.lyric = lyric
+        }
+    }
+
+    /// 内部：正文分析原始结果（含请求后 baseUrl，供 subContent 拉取用）。
+    private struct RawContent {
+        var content: String
+        var subContent: String?
+        var baseUrl: String
+    }
+
     // MARK: - 书源匹配（bookUrlPattern）
 
     /// 按 `bookUrlPattern` 正则匹配 URL 对应的书源（多个 pattern 以 `|` 分隔；未配置 pattern 不匹配）。
@@ -156,6 +180,83 @@ public enum WebBook {
         chapter: Chapter,
         context: Context = .init()
     ) async throws -> String {
+        try await analyzeContentAwait(
+            bookSource: bookSource, book: book, chapter: chapter, context: context
+        ).content
+    }
+
+    /// 媒体书源正文/媒体地址与弹幕/歌词（对齐 Android `BookContent` 的媒体分支）。
+    ///
+    /// - 视频书：`content` 为播放地址（ruleContent.content，若为 JSON 数组取首项）；
+    ///   `subContent`（ruleContent.subContent，以 http 开头时先拉取）作为弹幕数据。
+    /// - 音频书：`content` 为音频地址；`subContent` 作为歌词。
+    /// - 播放地址为空或解析失败时回退 `chapter.url`（保留现有降级）。
+    /// - 若 `chapter.url` 扩展名是直链媒体（mp3/m4a/mp4/m3u8/flac/wav/aac 等）且 content rule 无有效
+    ///   播放地址选择器，则直接返回 `chapter.url`，不发起 GET（避免对整段媒体文件发请求）。
+    public static func getMediaContentAwait(
+        bookSource: BookSource,
+        book: Book,
+        chapter: Chapter,
+        context: Context = .init()
+    ) async throws -> MediaContent {
+        let rule = bookSource.getContentRule()
+        // 直链媒体地址（chapter.url 为媒体文件）且 content rule 无有效播放地址选择器：
+        // chapter.url 本身就是媒体，直接返回，不发起 GET。
+        if isDirectMediaURL(chapter.url) && (rule?.content ?? "").isEmpty {
+            return MediaContent(playUrl: chapter.url)
+        }
+        // 无正文规则（目录直出媒体地址）直接回退，避免对二进制媒体文件做无意义请求。
+        if (rule?.content ?? "").isEmpty && (rule?.subContent ?? "").isEmpty {
+            return MediaContent(playUrl: chapter.url)
+        }
+        let raw = try await analyzeContentAwait(
+            bookSource: bookSource, book: book, chapter: chapter, context: context
+        )
+
+        // 播放地址：content，若是 JSON 数组取首项、多行 URL 取首行；为空回退 chapter.url
+        var playUrl = raw.content
+        if let data = playUrl.data(using: .utf8),
+           let arr = try? JSONSerialization.jsonObject(with: data) as? [String],
+           let first = arr.first {
+            playUrl = first
+        } else if playUrl.contains("\n"),
+                  let first = playUrl.split(separator: "\n").first.map({ $0.trimmingCharacters(in: .whitespaces) }),
+                  !first.isEmpty {
+            playUrl = first
+        }
+        if playUrl.isEmpty { playUrl = chapter.url }
+
+        var danmaku: String?
+        var lyric: String?
+        if let sub = raw.subContent, !sub.isEmpty {
+            if sub.hasPrefix("http://") || sub.hasPrefix("https://") {
+                // subContent 为 URL：先拉取（弹幕 XML / 歌词文本）
+                let (bridge, engine) = makeEngine(bookSource: bookSource, context: context)
+                let subUrl = AnalyzeUrl(
+                    mUrl: sub,
+                    baseUrl: raw.baseUrl,
+                    source: bridge, engine: engine, client: context.client,
+                    webJsExecutor: context.webJsExecutor
+                )
+                subUrl.initUrl()
+                // 拉取失败或空内容 → 置 nil（与文档「nil 表示无」一致）
+                if let subBody = (try? await subUrl.getStrResponse())?.body, !subBody.isEmpty {
+                    if book.isAudio { lyric = subBody } else { danmaku = subBody }
+                }
+            } else {
+                if book.isAudio { lyric = sub } else { danmaku = sub }
+            }
+        }
+        return MediaContent(playUrl: playUrl, danmaku: danmaku, lyric: lyric)
+    }
+
+    /// 拉取章节正文（共用入口）：返回正文内容与媒体分支的 subContent（弹幕/歌词原样）。
+    private static func analyzeContentAwait(
+        bookSource: BookSource,
+        book: Book,
+        chapter: Chapter,
+        context: Context
+    ) async throws -> RawContent {
         let (bridge, engine) = makeEngine(bookSource: bookSource, context: context)
         let analyzeUrl = makeAnalyzeUrl(
             mUrl: chapter.url,
@@ -164,10 +265,14 @@ public enum WebBook {
         )
         analyzeUrl.initUrl()
         let res = try await analyzeUrl.getStrResponse()
-        return analyzeContent(
+        let analyzed = analyzeContent(
             bookSource: bookSource, book: book, chapter: chapter,
             baseUrl: res.url, body: res.body,
             bridge: bridge, engine: engine
+        )
+        return RawContent(
+            content: analyzed.content, subContent: analyzed.subContent,
+            baseUrl: res.url
         )
     }
 
@@ -419,6 +524,11 @@ public enum WebBook {
 
     // MARK: - 正文分析（BookContent.analyzeContent）
 
+    /// 正文分析结果：
+    /// - `content`：正文（非媒体）或播放地址（媒体）。
+    /// - `subContent`：媒体书源的弹幕数据（视频）或歌词（音频）；非媒体书源为 nil（已并入 `content`）。
+    private typealias ContentResult = (content: String, subContent: String?)
+
     private static func analyzeContent(
         bookSource: BookSource,
         book: Book,
@@ -427,21 +537,36 @@ public enum WebBook {
         body: String,
         bridge: JavaSourceBridge,
         engine: JSScriptExecutor
-    ) -> String {
+    ) -> ContentResult {
         let analyzeRule = AnalyzeRule(variables: [:], source: bridge, engine: engine)
         analyzeRule.setContent(body, baseUrl: baseUrl)
         let rule = bookSource.getContentRule()
-        var content = analyzeRule.getString(rule?.content)
-        if let subContent = rule?.subContent, !subContent.isEmpty {
-            let sub = analyzeRule.getString(subContent)
-            if !sub.isEmpty {
-                content += "\n" + sub
-            }
+        let content = analyzeRule.getString(rule?.content)
+
+        guard let subRule = rule?.subContent, !subRule.isEmpty else {
+            return (content, nil)
         }
-        return content
+        let sub = analyzeRule.getString(subRule)
+        guard !sub.isEmpty else {
+            return (content, nil)
+        }
+
+        if book.isVideo || book.isAudio {
+            // 媒体书源：subContent 为弹幕（视频）/歌词（音频），不拼入正文
+            return (content, sub)
+        }
+        // 非媒体书源：保持原行为，拼接进正文
+        return (content + "\n" + sub, nil)
     }
 
     // MARK: - 工具
+
+    /// 判断 URL 是否为直链媒体（按扩展名，大小写不敏感）。
+    /// 用于媒体书源：当 chapter.url 本身就是可播放媒体文件时，免去对整段媒体发 GET 请求。
+    private static func isDirectMediaURL(_ url: String) -> Bool {
+        let ext = (url as NSString).pathExtension.lowercased()
+        return ["mp3", "m4a", "mp4", "m3u8", "flac", "wav", "aac", "ogg", "opus", "m4v", "mov"].contains(ext)
+    }
 
     /// 书名格式化（Android BookHelp.formatBookName 简化：去首尾空白与书名号）
     private static func formatBookName(_ name: String) -> String {

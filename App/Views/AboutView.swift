@@ -32,7 +32,7 @@ struct AboutView: View {
             Section("更新日志") {
                 DisclosureGroup("v1.0（2026-08）") {
                     Text(String(localized: """
-                    · 阅读器：替换净化、长按选词/查词、整本下载、页内进度、TTS 定时
+                    · 阅读器：替换净化、正文支持长按复制（查词/朗读选中已暂停，后续版本恢复）、整本下载、页内进度、TTS 定时
                     · 书架：分组/排序/列表网格布局
                     · 书源：检测、批量管理、排序筛选、Cookie 登录、调试
                     · RSS：分类 Tab、布局切换、WebView 正文

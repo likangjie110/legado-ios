@@ -5,6 +5,16 @@ import Foundation
 /// 替换净化应用器（ContentProcessor）+ 每书开关（Book.useReplaceRule）
 struct ContentProcessorTests {
 
+    /// 可注入的 JS 执行器（用于 JS 替换/超时测试）
+    final class MockJSEvaluator: JSScriptExecutor {
+        var result: Any?
+        var sleep: TimeInterval = 0
+        func evaluate(_ script: String, bindings: [String: Any]) -> Any? {
+            if sleep > 0 { Thread.sleep(forTimeInterval: sleep) }
+            return result
+        }
+    }
+
     private func rule(_ pattern: String, _ replacement: String, isRegex: Bool = true,
                       scopeTitle: Bool = false, scopeContent: Bool = true,
                       scope: String? = nil, excludeScope: String? = nil, enabled: Bool = true) -> ReplaceRule {
@@ -57,6 +67,70 @@ struct ContentProcessorTests {
     @Test func invalidRegexKeepsOriginal() {
         let rules = [rule("(unclosed", "y")]
         #expect(ContentProcessor.apply("abc", rules: rules, isTitle: false) == "abc")
+    }
+
+    @Test func scopeMatchesBookUrlAndSourceName() {
+        let bookUrl = Book(bookUrl: "https://a/book", origin: "https://a", name: "测试书")
+        // bookUrl 前缀匹配（scope 命中 bookUrl）
+        let byUrl = rule("x", "y", scope: "https://a/")
+        #expect(ContentProcessor.apply("xx", rules: [byUrl], isTitle: false, book: bookUrl) == "yy")
+        // originName（书源名）前缀匹配
+        var bookSrc = Book(bookUrl: "https://b/book", origin: "https://b", name: "书X")
+        bookSrc.originName = "某某书源"
+        let bySrcName = rule("x", "y", scope: "某某")
+        #expect(ContentProcessor.apply("xx", rules: [bySrcName], isTitle: false, book: bookSrc) == "yy")
+        // 命中书名
+        let byName = rule("x", "y", scope: "测试")
+        #expect(ContentProcessor.apply("xx", rules: [byName], isTitle: false, book: bookUrl) == "yy")
+        // 未命中任意字段 → 跳过
+        let miss = rule("x", "y", scope: "不存在")
+        #expect(ContentProcessor.apply("xx", rules: [miss], isTitle: false, book: bookUrl) == "xx")
+    }
+
+    @Test func excludeScopeMatchesBookUrlAndSourceName() {
+        let book = Book(bookUrl: "https://a/book", origin: "https://a", name: "测试书")
+        // 排除命中 bookUrl → 跳过
+        let byUrl = rule("x", "y", excludeScope: "https://a/")
+        #expect(ContentProcessor.apply("xx", rules: [byUrl], isTitle: false, book: book) == "xx")
+        // 排除命中书名 → 跳过
+        let byName = rule("x", "y", excludeScope: "测试")
+        #expect(ContentProcessor.apply("xx", rules: [byName], isTitle: false, book: book) == "xx")
+        // 排除一个不匹配项 → 不跳过
+        let noMatch = rule("x", "y", excludeScope: "其他")
+        #expect(ContentProcessor.apply("xx", rules: [noMatch], isTitle: false, book: book) == "yy")
+    }
+
+    @Test func jsReplacementEvaluated() {
+        let eval = MockJSEvaluator()
+        eval.result = "<广告>"
+        var r = ReplaceRule()
+        r.name = "JS规则"
+        r.pattern = "广告"
+        r.replacement = "@js: result"
+        r.isRegex = false
+        #expect(ContentProcessor.apply("这是广告区域", rules: [r], isTitle: false, jsExecutor: eval) == "这是<广告>区域")
+    }
+
+    @Test func jsTimeoutSkipsRule() {
+        let eval = MockJSEvaluator()
+        eval.sleep = 2.0
+        var r = ReplaceRule()
+        r.name = "慢JS规则"
+        r.pattern = "广告"
+        r.replacement = "@js: result"
+        r.isRegex = false
+        r.timeoutMillisecond = 100
+        // 超时（0.1s）→ 跳过该规则，保留原文本
+        #expect(ContentProcessor.apply("这是广告区域", rules: [r], isTitle: false, jsExecutor: eval) == "这是广告区域")
+    }
+
+    @Test func jsReplacementRequiresExecutor() {
+        var r = ReplaceRule()
+        r.pattern = "广告"
+        r.replacement = "@js: 1+1"
+        r.isRegex = false
+        // 未提供 executor：按字面替换（不执行 JS）
+        #expect(ContentProcessor.apply("这是广告区域", rules: [r], isTitle: false) == "这是@js: 1+1区域")
     }
 
     @Test func bookUseReplaceRuleRoundTrip() {

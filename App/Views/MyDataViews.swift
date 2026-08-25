@@ -27,6 +27,12 @@ struct ReplaceRulesView: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
+                                if let mark = ruleMark(rule) {
+                                    Text(mark)
+                                        .font(.caption2)
+                                        .foregroundStyle(.orange)
+                                        .lineLimit(1)
+                                }
                             }
                             Spacer()
                             Toggle("", isOn: Binding(
@@ -73,6 +79,22 @@ struct ReplaceRulesView: View {
         r.isEnabled = enabled
         try? container.search.saveReplaceRule(r)
     }
+
+    /// 列表行标记：命中作用范围/排除范围或 JS 替换时给出提示标识。
+    private func ruleMark(_ rule: ReplaceRule) -> String? {
+        var marks: [String] = []
+        let t = rule.replacement.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.hasPrefix("@js:") || (t.hasPrefix("{{") && t.hasSuffix("}}")) {
+            marks.append("JS")
+        }
+        if let scope = rule.scope, !scope.isEmpty {
+            marks.append("\(String(localized: "范围")): \(scope)")
+        }
+        if let exclude = rule.excludeScope, !exclude.isEmpty {
+            marks.append("\(String(localized: "排除")): \(exclude)")
+        }
+        return marks.isEmpty ? nil : marks.joined(separator: " · ")
+    }
 }
 
 /// 替换规则编辑（等价 Android ReplaceEditActivity）
@@ -88,6 +110,10 @@ struct ReplaceRuleEditorView: View {
     @State private var isRegex = true
     @State private var scopeTitle = false
     @State private var scopeContent = true
+    @State private var scope = ""
+    @State private var excludeScope = ""
+    @State private var timeoutMs = 3000
+    @State private var timeoutMsText = "3000"
 
     var body: some View {
         NavigationStack {
@@ -104,6 +130,20 @@ struct ReplaceRuleEditorView: View {
                     Toggle("正则表达式", isOn: $isRegex)
                     Toggle("作用于标题", isOn: $scopeTitle)
                     Toggle("作用于正文", isOn: $scopeContent)
+                }
+                Section {
+                    TextField("作用范围", text: $scope, axis: .vertical)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    TextField("排除范围", text: $excludeScope, axis: .vertical)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    TextField("超时（毫秒）", text: $timeoutMsText)
+                        .keyboardType(.numberPad)
+                } header: {
+                    Text("作用范围/排除范围")
+                } footer: {
+                    Text("按书名 / 书URL / 书源URL / 书源名限定（分号分隔，前缀匹配）。排除范围 优先于 作用范围。替换规则若为 JS 表达式（@js: 或 {{...}}），超过超时时间则跳过该规则。")
                 }
             }
             .navigationTitle(rule == nil ? String(localized: "添加规则") : String(localized: "编辑规则"))
@@ -128,6 +168,10 @@ struct ReplaceRuleEditorView: View {
                 isRegex = rule.isRegex
                 scopeTitle = rule.scopeTitle
                 scopeContent = rule.scopeContent
+                scope = rule.scope ?? ""
+                excludeScope = rule.excludeScope ?? ""
+                timeoutMs = Int(rule.timeoutMillisecond)
+                timeoutMsText = "\(rule.timeoutMillisecond)"
             }
         }
     }
@@ -141,6 +185,10 @@ struct ReplaceRuleEditorView: View {
         r.isRegex = isRegex
         r.scopeTitle = scopeTitle
         r.scopeContent = scopeContent
+        r.scope = scope.trimmingCharacters(in: .whitespacesAndNewlines)
+        r.excludeScope = excludeScope.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsedTimeout = Int(timeoutMsText) ?? timeoutMs
+        r.timeoutMillisecond = parsedTimeout > 0 ? Int64(parsedTimeout) : ContentProcessor.defaultTimeoutMs
         onSave(r)
         dismiss()
     }

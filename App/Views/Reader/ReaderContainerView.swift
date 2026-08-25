@@ -49,6 +49,8 @@ struct ReaderContainerView: View {
     @State private var contentError: String?
     /// 切章时正文加载中（ReaderView 显示遮罩，保留旧正文避免闪空）
     @State private var loadingContent = false
+    /// 长按选词 → 查词（sheet 展示词典查询结果）
+    @State private var lookupWord: LookupWordEntry?
     /// 当前章书签（time 非 nil 表示已添加；切章复位）
     @State private var bookmarkTime: Int64?
     /// B7：添加书签时弹编辑框（待编辑的新书签；保存才入库）
@@ -177,7 +179,8 @@ struct ReaderContainerView: View {
                         }
                     },
                     scrollFeedText: scrollFeedText,
-                    onFeedEnd: { loadNextIntoFeed() }
+                    onFeedEnd: { loadNextIntoFeed() },
+                    onLookup: { word in lookupWord = LookupWordEntry(word: word) }
                 )
             }
         }
@@ -255,6 +258,10 @@ struct ReaderContainerView: View {
                 applyChangedSource(next)
             }
             .environmentObject(container)
+        }
+        .sheet(item: $lookupWord) { entry in
+            DictLookupView(word: entry.word)
+                .environmentObject(container)
         }
         .overlay {
             // P0：下载全书进度遮罩
@@ -400,7 +407,7 @@ struct ReaderContainerView: View {
         guard replaceEnabled else { return raw }
         let rules = currentReplaceRules()
         guard !rules.isEmpty else { return raw }
-        return ContentProcessor.apply(raw, rules: rules, isTitle: false, book: book)
+        return ContentProcessor.apply(raw, rules: rules, isTitle: false, book: book, jsExecutor: replaceJSExecutor())
     }
 
     /// 应用替换净化到章节标题（scopeTitle）
@@ -408,7 +415,18 @@ struct ReaderContainerView: View {
         guard replaceEnabled else { return raw }
         let rules = currentReplaceRules()
         guard !rules.isEmpty else { return raw }
-        return ContentProcessor.apply(raw, rules: rules, isTitle: true, book: book)
+        return ContentProcessor.apply(raw, rules: rules, isTitle: true, book: book, jsExecutor: replaceJSExecutor())
+    }
+
+    /// 替换规则 JS 执行器（由 AppContainer 懒创建并缓存）。
+    /// 仅当存在 JS 替换规则（@js: / {{...}}）时才触发创建，避免每章新建 JSContext。
+    private func replaceJSExecutor() -> (any JSScriptExecutor)? {
+        let usesJS = currentReplaceRules().contains { rule in
+            let t = rule.replacement.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.hasPrefix("@js:") || (t.hasPrefix("{{") && t.hasSuffix("}}"))
+        }
+        guard usesJS else { return nil }
+        return container.replaceRuleJsExecutor(sourceKey: book.origin)
     }
 
     /// P0：切换替换净化开关（写 book.readConfig 并重载当前章）
@@ -449,7 +467,12 @@ struct ReaderContainerView: View {
 
     /// TTS 读完当前章 → 自动切下一章继续朗读
     /// 注意：须等下一章正文加载完成再 speak（直接 speak 会读到旧章/空内容）
+    /// 「朗读选中」短读：读完即停，不自动切章。
     private func advanceForTTS() {
+        if container.tts.isReadingSelection {
+            container.tts.clearSelectionReading()
+            return
+        }
         guard container.tts.isActive == false,
               currentIndex + 1 < chapters.count else { return }
         currentIndex += 1
@@ -855,4 +878,10 @@ private struct BookmarkEditView: View {
             }
         }
     }
+}
+
+/// 查词 sheet 的 Identifiable 包装。
+struct LookupWordEntry: Identifiable, Equatable {
+    let id = UUID()
+    let word: String
 }
