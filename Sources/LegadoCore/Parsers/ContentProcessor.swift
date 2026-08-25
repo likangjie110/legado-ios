@@ -166,10 +166,15 @@ public enum ContentProcessor {
         }
         if semaphore.wait(timeout: .now() + timeout) == .timedOut {
             // ponytail: 调用方放弃等待，但卡死的 JS 调用仍留在该 executor 的 per-executor 队列 worker 上
-            // （JavaScriptCore 无中断 API）。这是已知的孤儿线程代价：每个被弃用的 executor 最多泄漏 1 个
-            // 忙碌线程；得益于 per-executor 隔离，它只占用这一个书源的队列，不会阻塞其它书源。
-            // 上层（AppContainer）收到 onExecutorTimeout 后移除此 executor 缓存，下次 apply 重建新 engine
-            // （新 engine 获得新队列，旧孤儿队列不再被复用）。
+            // （JavaScriptCore 无中断 API）。这是已知的孤儿线程代价：每个「被弃用且在途卡死」的 executor
+            // 会泄漏 1 个忙碌线程。为防止 `queues`→`DispatchQueue`→闭包→`executor`→`JSContext` 的强引用链
+            // 永久保留已弃用引擎，这里在 `queueLock` 下移除该队列条目（切断引用链）；配合上层
+            // `AppContainer` 的「重试上限 K」（见 `replaceJsExecutorMaxRebuilds`），同一书源在途卡死产生的
+            // 孤儿线程数有硬上限（≈K），而非随重试次数无限增长。得益于 per-executor 隔离，它只占用这一个
+            // 书源的队列，不会阻塞其它书源。
+            queueLock.lock()
+            queues.removeValue(forKey: ObjectIdentifier(executor))
+            queueLock.unlock()
             onExecutorTimeout?(ObjectIdentifier(executor))
             return nil
         }

@@ -2,7 +2,10 @@ import Testing
 import Foundation
 @testable import LegadoCore
 
-/// 替换净化应用器（ContentProcessor）+ 每书开关（Book.useReplaceRule）
+/// 替换净化应用器（ContentProcessor）+ 每书开关（Book.useReplaceRule）。
+/// 串行执行：`ContentProcessor.onExecutorTimeout` 为全局静态回调，且本套件内存在会触发超时的用例
+/// （慢执行器 + 小超时），并行运行会互相污染该全局回调（跨用例），故 `.serialized`。
+@Suite(.serialized)
 struct ContentProcessorTests {
 
     /// 可注入的 JS 执行器（用于 JS 替换/超时测试）
@@ -203,6 +206,51 @@ struct ContentProcessorTests {
 
         #expect(resultB == "BBBB") // B 求得了自己的值
         #expect(elapsed < 1.0)      // B 不被 A 的 2s sleep 阻塞
+    }
+
+    /// 超时 → onExecutorTimeout 触发 → 容器清除缓存 → 下次惰性重建新 executor 可用。
+    /// 用本地字典模拟 AppContainer 的弃用逻辑：onExecutorTimeout 收到 ObjectIdentifier 后从缓存移除。
+    /// 验证：① 超时触发回调且携带正确 executor 身份；② 缓存被清除；③ 重建后新 executor 能正常求值。
+    @Test func jsTimeoutTriggersDiscardAndRebuild() {
+        var cache: [ObjectIdentifier: MockJSEvaluator] = [:]
+        var discarded: [ObjectIdentifier] = []
+        ContentProcessor.onExecutorTimeout = { oid in
+            discarded.append(oid)
+            cache.removeValue(forKey: oid)
+        }
+        defer { ContentProcessor.onExecutorTimeout = nil }
+
+        let slow = MockJSEvaluator()
+        slow.sleep = 2.0
+        slow.result = "A"
+        cache[ObjectIdentifier(slow)] = slow
+
+        var slowRule = ReplaceRule()
+        slowRule.name = "慢JS规则"
+        slowRule.pattern = "广告"
+        slowRule.replacement = "@js: result"
+        slowRule.isRegex = false
+        slowRule.timeoutMillisecond = 100 // 0.1s 超时
+
+        // ① 超时 → 规则被跳过（保留原文）
+        let result = ContentProcessor.apply("这是广告区域", rules: [slowRule], isTitle: false, jsExecutor: slow)
+        #expect(result == "这是广告区域")
+        // ① onExecutorTimeout 触发且携带正确 executor 身份
+        #expect(discarded == [ObjectIdentifier(slow)])
+        // ② 缓存被清除（模拟容器从 _replaceRuleJsExecutors 移除）
+        #expect(cache[ObjectIdentifier(slow)] == nil)
+
+        // ③ 重建后新 executor 可用（惰性重建：新对象正常求值，不再卡死）
+        let fresh = MockJSEvaluator()
+        fresh.sleep = 0
+        fresh.result = "B"
+        cache[ObjectIdentifier(fresh)] = fresh
+        var okRule = ReplaceRule()
+        okRule.name = "正常规则"
+        okRule.pattern = "广告"
+        okRule.replacement = "@js: result"
+        okRule.isRegex = false
+        #expect(ContentProcessor.apply("这是广告区域", rules: [okRule], isTitle: false, jsExecutor: fresh) == "这是B区域")
     }
 
     @Test func bookUseReplaceRuleRoundTrip() {

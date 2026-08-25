@@ -419,6 +419,9 @@ struct ReaderContainerView: View {
 
     /// 应用替换净化到正文（按书开关 + 启用中的规则；scopeContent）。
     /// 有 JS executor 时在后台求值（主线程 await，不阻塞）；无 JS executor 时同步字面/正则替代（成本低，行为不变）。
+    /// 注意：本方法为 @MainActor，`replaceJSExecutor()`（读写 AppContainer 的 executor 缓存）在派发到后台
+    /// 任务之前已在主线程解析完成；后台任务只接收已解析的 `executor`，不再回调容器的缓存（避免与
+    /// `discardReplaceRuleJsExecutor` 并发访问 `_replaceRuleJsExecutors`）。
     private func processed(_ raw: String) async -> String {
         guard replaceEnabled else { return raw }
         let rules = currentReplaceRules()
@@ -435,6 +438,7 @@ struct ReaderContainerView: View {
 
     /// 应用替换净化到章节标题（scopeTitle），结果回主线程写 `titleText` 缓存（body 渲染期不阻塞）。
     /// 无 JS executor 时同步字面/正则替代（成本低，行为不变）。
+    /// 注意：本方法为 @MainActor，`replaceJSExecutor()` 在派发后台任务前已在主线程解析完成（见 `processed` 注释）。
     private func updateTitle() {
         let raw = currentChapter?.title ?? book.name
         guard replaceEnabled else { titleText = raw; return }

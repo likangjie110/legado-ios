@@ -14,9 +14,27 @@ final class AppContainer: ObservableObject {
     /// 仅当存在 JS 替换规则时才触发创建；bridge key 按当前书源分流。
     /// P1-b 修复：改为按 `sourceKey` 缓存，避免不同书源共用同一 executor ——
     /// 否则首个创建的书源会占住缓存的 bridge（`key`/`source.put/get` 存储泄漏到其它书源）。
+    /// 替换规则 JS 执行器缓存锁：读写 `_replaceRuleJsExecutors` / `_replaceJsExecutorDiscardCount` 时加锁，
+    /// 避免主线程 `discardReplaceRuleJsExecutor` 与（Swift 5 宽松模式下可能来自后台的）
+    /// `replaceRuleJsExecutor` 并发访问字典造成数据竞争（P2-1）。
+    private let replaceJsExecutorLock = NSLock()
     private var _replaceRuleJsExecutors: [String: any JSScriptExecutor] = [:]
+    /// 各 sourceKey 的替换规则 JS 执行器已弃用次数（超时重建次数）。
+    private var _replaceJsExecutorDiscardCount: [String: Int] = [:]
+    /// 同一书源的重建上限 K：超时弃用达该次数后，本会话内不再为该源重建 JS 执行器
+    /// （视为卡死源，放弃 JS 替换），避免「新建 engine→卡死→再弃用」的孤儿线程/JSContext 泄漏循环。
+    /// ponytail: 每个被弃用且在途卡死的 executor 会泄漏 1 个忙碌队列线程；因有 K 上限，
+    /// 同一书源的孤儿线程数硬上限为 K（而非「每源 1 个」或随重试次数无限增长）。
+    private static let replaceJsExecutorMaxRebuilds = 3
+
     func replaceRuleJsExecutor(sourceKey: String) -> (any JSScriptExecutor)? {
         let key = sourceKey.isEmpty ? "replace-rule" : sourceKey
+        replaceJsExecutorLock.lock()
+        defer { replaceJsExecutorLock.unlock() }
+        // 超时弃用达到上限：本会话内不再为该源重建（避免泄漏循环），返回 nil 走无 JS 字面替换路径
+        if (_replaceJsExecutorDiscardCount[key] ?? 0) >= Self.replaceJsExecutorMaxRebuilds {
+            return nil
+        }
         if let cached = _replaceRuleJsExecutors[key] { return cached }
         let bridge = DefaultJavaSourceBridge(key: key, client: httpClient)
         let engine = LegadoScriptEngine(bridge: bridge)
@@ -25,13 +43,14 @@ final class AppContainer: ObservableObject {
     }
 
     /// 替换规则 JS 求值超时弃用（由 `ContentProcessor.onExecutorTimeout` 注入回调）。
-    /// 超时后从缓存移除对应 executor，下次 `replaceRuleJsExecutor` 惰性重建新 `LegadoScriptEngine`。
-    /// ponytail: 被弃用 engine 的 `JSContext` 仍被其 per-executor 队列上卡死的调用占住
-    /// （JavaScriptCore 无中断 API），该队列线程成为孤儿线程；每个被弃用的 executor 最多 1 个
-    /// 忙碌线程，且新 engine 使用新队列不再复用，孤儿线程上限可控（属已知代价）。
+    /// 超时后从缓存移除对应 executor 并累计弃用次数；下次 `replaceRuleJsExecutor` 惰性重建新 engine
+    /// （重建次数达到 `replaceJsExecutorMaxRebuilds` 后不再重建）。
     private func discardReplaceRuleJsExecutor(oid: ObjectIdentifier) {
+        replaceJsExecutorLock.lock()
+        defer { replaceJsExecutorLock.unlock() }
         if let key = _replaceRuleJsExecutors.first(where: { ObjectIdentifier($0.value) == oid })?.key {
             _replaceRuleJsExecutors.removeValue(forKey: key)
+            _replaceJsExecutorDiscardCount[key, default: 0] += 1
         }
     }
 
