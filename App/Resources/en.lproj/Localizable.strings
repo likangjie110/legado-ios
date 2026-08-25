@@ -824,3 +824,13 @@
 "检查更新失败" = "Update check failed";
 "去更新" = "Update";
 "忽略" = "Later";
+
+/* Task 2: Alternate app icons (Config Settings section) */
+"App 图标" = "App Icon";
+"默认" = "Default";
+"红色" = "Red";
+"绿色" = "Green";
+"橙色" = "Orange";
+"深色" = "Dark";
+"图标切换失败" = "Failed to switch icon";
+"选择后立即切换启动图标；恢复默认可随时换回。" = "Switches the home screen icon immediately; you can restore the default any time.";

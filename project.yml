@@ -30,6 +30,14 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: 阅读
+        CFBundleIcons:
+          CFBundlePrimaryIcon:
+            CFBundleIconName: AppIcon
+          CFBundleAlternateIcons:
+            icon1: { CFBundleIconFiles: [icon1] }
+            icon2: { CFBundleIconFiles: [icon2] }
+            icon3: { CFBundleIconFiles: [icon3] }
+            icon4: { CFBundleIconFiles: [icon4] }
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

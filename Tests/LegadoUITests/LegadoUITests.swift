@@ -1030,6 +1030,25 @@ final class LegadoUITests: XCTestCase {
         XCTAssertTrue(scrollUntilFound(shelfSwitch), "自动刷新书架开关缺失")
     }
 
+    /// 任务2：多启动图标——en 模式下配置中心「App Icon」Section 存在 + 点击预置图标项不崩溃。
+    /// 模拟器/CI 不支持真换图标，`setAlternateIconName` 经 completionHandler 容错，不会崩溃。
+    func testAlternateIconSection() throws {
+        relaunchEnglish([])
+        openEnSettings("Config Center")
+        waitForNav("Config Center")
+
+        // 「App 图标」Section header 存在（en: App Icon）
+        let header = app.staticTexts["App Icon"].firstMatch
+        XCTAssertTrue(scrollUntilFound(header), "「App Icon」Section 缺失")
+
+        // 预置图标项（缩略图+名称）；点一个预置项 → 不崩溃
+        let green = app.buttons["Green"].firstMatch
+        XCTAssertTrue(scrollUntilFound(green), "「Green」图标项缺失")
+        if green.exists && green.isHittable { green.tap() }
+        // 点击后页面仍正常（导航栏还在，且无崩溃）
+        XCTAssertTrue(app.navigationBars["Config Center"].waitForExistence(timeout: 5), "点击图标后页面异常")
+    }
+
     /// S4 语言切换：`-app_language en` 首启写持久域 AppleLanguages，二次启动读英文 → 断言英文 Tab 与入口文案
     func testEnglishLanguageSwitch() throws {
         // 首次启动：写入 app_language/AppleLanguages（en）
