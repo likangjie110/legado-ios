@@ -27,6 +27,7 @@ struct ExploreView: View {
                     }
                 }
             }
+            .listTransparentBackground()
             .overlay {
                 if sources.isEmpty {
                     PlaceholderView(
@@ -65,6 +66,8 @@ private struct ExploreSourceView: View {
     @State private var selectedKindUrl: String?
     // B6-2：非 url 控件（text/select/toggle）的表单值（keyed by kind.title，对齐 infoMap）
     @State private var controlValues: [String: String] = [:]
+    // 任务5：当前书架书籍（按 bookUrl 索引，用于结果行展示书架上已有的自定义封面）
+    @State private var shelfBooks: [String: Book] = [:]
     // B6-3：探索分页（exploreBookAwait(page:)）
     @State private var currentPage = 1
 
@@ -82,10 +85,11 @@ private struct ExploreSourceView: View {
                 PlaceholderView(title: String(localized: "暂无内容"), systemImage: "tray", message: String(localized: "该书源没有发现内容"))
             } else {
                 List(books, id: \.bookUrl) { item in
-                    ExploreBookRow(item: item) {
+                    ExploreBookRow(item: item, customCoverUrl: shelfBooks[item.bookUrl]?.customCoverUrl) {
                         addToShelf(item)
                     }
                 }
+                .listTransparentBackground()
             }
         }
         .safeAreaInset(edge: .top) {
@@ -105,6 +109,11 @@ private struct ExploreSourceView: View {
         }
         .navigationTitle(source.bookSourceName)
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            for await books in container.books.flowBooks() {
+                shelfBooks = Dictionary(uniqueKeysWithValues: books.map { ($0.bookUrl, $0) })
+            }
+        }
         .task {
             let client = container.httpClient
             let src = source
@@ -280,12 +289,14 @@ private struct ExploreSourceView: View {
 /// 探索结果行
 private struct ExploreBookRow: View {
     let item: SearchBook
+    /// 书架上对应书籍的自定义封面（任务5，与书架行为一致）
+    let customCoverUrl: String?
     let onAdd: () -> Void
     @State private var added = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            BookCoverView(name: item.name, coverUrl: item.coverUrl)
+            BookCoverView(name: item.name, coverUrl: item.coverUrl, customCoverUrl: customCoverUrl)
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.name)
                     .font(.headline)

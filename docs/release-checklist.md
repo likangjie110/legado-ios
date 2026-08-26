@@ -28,6 +28,8 @@
 | 6 | 隐私权限文案 | 相册(Add)+ 局域网(NSLocalNetworkUsageDescription)| 核对 Info.plist 完整 |
 | 7 | 合规 | 免责声明已内置(首启隐私协议+About) | 复查 App Store 审核条款(尤其媒体源用户生成内容) |
 
+> ⚠️ 首次/CI 构建需联网解析 SnapshotTesting 远程包（项目仅声明在 project.yml 的 packages，未固化到 Package.resolved；联网不满足会导致 snapshot 相关依赖解析失败）。
+
 ## 3. 内容与合规
 
 - ✅ 首启「隐私与免责声明」:App 不提供内容、媒体内容版权归原作者(2026-08-25 补充)

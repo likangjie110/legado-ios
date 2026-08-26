@@ -43,6 +43,7 @@ struct GroupManageView: View {
                 Text("点击分组名可重命名；拖拽排序决定书架 chips 顺序；关闭显示后分组从书架隐藏。")
             }
         }
+        .listTransparentBackground()
         .navigationTitle("分组管理")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

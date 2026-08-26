@@ -29,6 +29,8 @@ struct SearchView: View {
     @AppStorage("search_scope_value") private var searchScopeValue = ""
     /// 当前书架 URL 集合（响应式流维护，用于结果行/详情页的加入状态）
     @State private var shelfUrls: Set<String> = []
+    /// 当前书架书籍（按 bookUrl 索引，用于结果行展示书架上已有的自定义封面）
+    @State private var shelfBooks: [String: Book] = [:]
 
     var body: some View {
         NavigationStack {
@@ -99,7 +101,8 @@ struct SearchView: View {
                             } label: {
                                 SearchResultRow(
                                     item: item,
-                                    isAdded: shelfUrls.contains(item.primary.bookUrl)
+                                    isAdded: shelfUrls.contains(item.primary.bookUrl),
+                                    customCoverUrl: shelfBooks[item.primary.bookUrl]?.customCoverUrl
                                 ) {
                                     toggleShelf(item.primary)
                                 }
@@ -114,7 +117,7 @@ struct SearchView: View {
                                 NavigationLink {
                                     BookDetailView(item: item.primary, alternateSources: item.sources)
                                 } label: {
-                                    ComicGridCell(item: item)
+                                    ComicGridCell(item: item, customCoverUrl: shelfBooks[item.primary.bookUrl]?.customCoverUrl)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -147,6 +150,7 @@ struct SearchView: View {
                     }
                 }
             }
+            .listTransparentBackground()
             .overlay {
                 // 搜索中进度在 Section 展示；无结果占位仅出现在非搜索、无错误时
                 if !searching && results.isEmpty && !keyword.isEmpty && errorMessage == nil {
@@ -168,7 +172,7 @@ struct SearchView: View {
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
-                    .accessibilityLabel("搜索选项")
+                    .accessibilityLabel(String(localized: "搜索选项"))
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     scopeMenu
@@ -185,6 +189,7 @@ struct SearchView: View {
             .task {
                 for await books in container.books.flowBooks() {
                     shelfUrls = Set(books.map(\.bookUrl))
+                    shelfBooks = Dictionary(uniqueKeysWithValues: books.map { ($0.bookUrl, $0) })
                 }
             }
             .onAppear { consumePendingSearch() }
@@ -256,7 +261,7 @@ struct SearchView: View {
         } label: {
             Label(searchScopeLabel, systemImage: "scope")
         }
-        .accessibilityLabel("搜索范围")
+        .accessibilityLabel(String(localized: "搜索范围"))
     }
 
     private func search() {
@@ -403,11 +408,13 @@ struct SearchView: View {
 private struct SearchResultRow: View {
     let item: AggregatedSearchBook
     let isAdded: Bool
+    /// 书架上对应书籍的自定义封面（任务5，与书架行为一致）
+    let customCoverUrl: String?
     let onToggle: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            BookCoverView(name: item.name, coverUrl: item.primary.coverUrl)
+            BookCoverView(name: item.name, coverUrl: item.primary.coverUrl, customCoverUrl: customCoverUrl)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(item.name)
@@ -460,6 +467,8 @@ private struct SearchResultRow: View {
 /// 漫画搜索结果网格单元（P1-C）：大封面 + 书名 + 源数
 private struct ComicGridCell: View {
     let item: AggregatedSearchBook
+    /// 书架上对应书籍的自定义封面（任务5，与搜索结果行/书架行为一致）
+    let customCoverUrl: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -489,7 +498,14 @@ private struct ComicGridCell: View {
 
     @ViewBuilder
     private var cover: some View {
-        if let coverUrl = item.primary.coverUrl, !coverUrl.isEmpty, let url = URL(string: coverUrl) {
+        // 自定义封面优先（与文字书行一致：custom → network → placeholder）
+        if let path = customCoverUrl.flatMap({ CustomCoverStore.resolve($0) }),
+           let ui = UIImage(contentsOfFile: path) {
+            Image(uiImage: ui).resizable().scaledToFill()
+                .aspectRatio(3.0 / 4.0, contentMode: .fit)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+        } else if let coverUrl = item.primary.coverUrl, !coverUrl.isEmpty, let url = URL(string: coverUrl) {
             CachedRemoteImage(url: url) { phase, _ in
                 switch phase {
                 case .success(let ui):

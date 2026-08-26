@@ -16,6 +16,7 @@ struct BookSourceEditView: View {
     @State private var searchUrl = ""
     @State private var ruleSearch = ""
     @State private var ruleBookInfo = ""
+    @State private var coverRule = ""
     @State private var ruleToc = ""
     @State private var ruleContent = ""
     @State private var ruleExplore = ""
@@ -61,6 +62,7 @@ struct BookSourceEditView: View {
                 }
                 Section("详情 / 目录 / 正文") {
                     ruleEditor(title: String(localized: "详情规则"), text: $ruleBookInfo)
+                    ruleEditor(title: String(localized: "封面规则（coverRule）"), text: $coverRule)
                     ruleEditor(title: String(localized: "目录规则"), text: $ruleToc)
                     ruleEditor(title: String(localized: "正文规则"), text: $ruleContent)
                 }
@@ -128,6 +130,7 @@ struct BookSourceEditView: View {
         searchUrl = source.searchUrl ?? ""
         ruleSearch = source.ruleSearch ?? ""
         ruleBookInfo = source.ruleBookInfo ?? ""
+        coverRule = source.coverRule ?? ""
         ruleToc = source.ruleToc ?? ""
         ruleContent = source.ruleContent ?? ""
         ruleExplore = source.ruleExplore ?? ""
@@ -156,6 +159,7 @@ struct BookSourceEditView: View {
         s.searchUrl = emptyToNil(searchUrl)
         s.ruleSearch = emptyToNil(ruleSearch)
         s.ruleBookInfo = emptyToNil(ruleBookInfo)
+        s.coverRule = emptyToNil(coverRule)
         s.ruleToc = emptyToNil(ruleToc)
         s.ruleContent = emptyToNil(ruleContent)
         s.ruleExplore = emptyToNil(ruleExplore)

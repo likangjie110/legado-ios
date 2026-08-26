@@ -52,6 +52,7 @@ struct ReplaceRulesView: View {
                 }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("替换规则")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -230,6 +231,7 @@ struct BookmarksView: View {
                 }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("全部书签")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -331,6 +333,7 @@ struct ReadRecordView: View {
                 }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("阅读记录")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -439,6 +442,7 @@ struct CacheSettingsView: View {
                 Section { Text(message).font(.footnote).foregroundStyle(.secondary) }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("缓存管理")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: loadCookies)

@@ -26,6 +26,13 @@ extension AppDatabase {
                 try db.execute(sql: "ALTER TABLE bookmarks ADD COLUMN bookUrl TEXT")
             }
         }
+        // v3：书源增加 coverRule 列（封面规则 v2；旧库升级补列，新库也统一走此迁移）
+        migrator.registerMigration("v3") { db in
+            let columns = try db.columns(in: "book_sources")
+            if !columns.contains(where: { $0.name == "coverRule" }) {
+                try db.execute(sql: "ALTER TABLE book_sources ADD COLUMN coverRule TEXT")
+            }
+        }
         return migrator
     }
 

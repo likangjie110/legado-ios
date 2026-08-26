@@ -39,6 +39,7 @@ struct WebServerView: View {
                 Text("手机与电脑在同一局域网时，浏览器打开上述地址可访问 Web 书架（Vue3 前端）与书源编辑器。")
             }
         }
+        .listTransparentBackground()
         .navigationTitle("局域网 Web 服务")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear {
@@ -104,6 +105,7 @@ struct BackupRestoreView: View {
                 }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("备份与恢复")
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(
@@ -223,6 +225,7 @@ struct TtsSettingsView: View {
                 Text("定时到点后自动停止朗读（分钟）。")
             }
         }
+        .listTransparentBackground()
         .navigationTitle("TTS 设置")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -288,6 +291,7 @@ struct WebDavSettingsView: View {
                 }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("WebDAV")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

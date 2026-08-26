@@ -175,7 +175,8 @@ struct ChangeSourceView: View {
         do {
             if oldUrl != next.bookUrl {
                 try? container.books.deleteChapters(bookUrl: oldUrl)
-                // 主键变更：先删旧书再存新书
+                // 主键变更：先删旧书再存新书（清掉旧书本地自定义封面，避免孤儿文件）
+                CustomCoverStore.deleteCover(for: oldUrl)
                 try? container.books.deleteBook(oldUrl)
             }
             try container.books.saveBook(next)

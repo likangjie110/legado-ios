@@ -404,7 +404,11 @@ public enum WebBook {
         sb.latestChapterTitle = analyzeRule.getString(rule.lastChapter)
         sb.intro = analyzeRule.getString(rule.intro)
         sb.bookUrl = analyzeRule.getString(rule.bookUrl, isUrl: true)
-        sb.coverUrl = analyzeRule.getString(rule.coverUrl, isUrl: true)
+        sb.coverUrl = extractCoverUrl(
+            standard: analyzeRule.getString(rule.coverUrl, isUrl: true),
+            coverRule: bookSource.coverRule,
+            analyzeRule: analyzeRule
+        )
         sb.tocUrl = sb.bookUrl
         sb.time = Int64(Date().timeIntervalSince1970 * 1000)
         return sb
@@ -452,10 +456,18 @@ public enum WebBook {
             let v = analyzeRule.getString(lastChapter)
             if !v.isEmpty { newBook.latestChapterTitle = v }
         }
-        if let coverUrl = rule?.coverUrl {
-            let v = analyzeRule.getString(coverUrl, isUrl: true)
-            if !v.isEmpty { newBook.coverUrl = v }
+        // coverRule v2：封面规则优先于标准 coverUrl 规则（同源提取）。
+        // 标准 coverUrl 规则缺失时，若 coverRule 提取成功同样生效。
+        var coverCandidate: String?
+        if let coverUrlRule = rule?.coverUrl {
+            coverCandidate = analyzeRule.getString(coverUrlRule, isUrl: true)
         }
+        let resolvedCover = extractCoverUrl(
+            standard: coverCandidate ?? "",
+            coverRule: bookSource.coverRule,
+            analyzeRule: analyzeRule
+        )
+        if !resolvedCover.isEmpty { newBook.coverUrl = resolvedCover }
         if let tocUrl = rule?.tocUrl {
             let v = analyzeRule.getString(tocUrl, isUrl: true)
             if !v.isEmpty { newBook.tocUrl = v }
@@ -560,6 +572,20 @@ public enum WebBook {
     }
 
     // MARK: - 工具
+
+    /// 封面 URL 提取（v2）：优先应用书源 `coverRule` 规则提取，成功则覆盖标准 coverUrl 提取。
+    /// 空结果回退到标准提取；两者皆空返回 ""。委托 `CoverDisplayPolicy.resolveCoverUrl`（纯逻辑，保证与单测一致）。
+    private static func extractCoverUrl(
+        standard: String,
+        coverRule: String?,
+        analyzeRule: AnalyzeRule
+    ) -> String {
+        let ruleExtraction = coverRule.flatMap { !$0.isEmpty ? analyzeRule.getString($0, isUrl: true) : nil }
+        return CoverDisplayPolicy.resolveCoverUrl(
+            standardCoverUrl: standard.isEmpty ? nil : standard,
+            coverRuleUrl: ruleExtraction
+        ) ?? ""
+    }
 
     /// 判断 URL 是否为直链媒体（按扩展名，大小写不敏感）。
     /// 用于媒体书源：当 chapter.url 本身就是可播放媒体文件时，免去对整段媒体发 GET 请求。

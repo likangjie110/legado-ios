@@ -846,6 +846,25 @@ final class LegadoUITests: XCTestCase {
                       "版本号未显示")
     }
 
+    /// 检查更新：点「检查更新」→ 出现 toast/版本弹窗，不崩溃即通过。
+    /// 无网/无新版 → 失败或已最新 toast；有新版 → 弹「发现新版本」Alert（点忽略关闭）。
+    func testAboutCheckUpdate() throws {
+        openSettingsEntry("关于 Legado")
+        XCTAssertTrue(app.navigationBars["关于"].waitForExistence(timeout: 5), "关于页未打开")
+        let updateButton = app.buttons["检查更新"].firstMatch
+        XCTAssertTrue(updateButton.waitForExistence(timeout: 5), "「检查更新」按钮未出现")
+        updateButton.tap()
+
+        let toast = app.staticTexts["toastMessage"]
+        let updateAlert = app.buttons["去更新"].firstMatch
+        // HttpClient 默认超时 30s（无网/失败 toast 最迟 ~30s 才出现），等待窗口需 ≥35s 才能捕获，避免 flake
+        let appeared = toast.waitForExistence(timeout: 35) || updateAlert.waitForExistence(timeout: 35)
+        XCTAssertTrue(appeared, "点击「检查更新」后既未出现 toast 也未出现版本弹窗")
+        if updateAlert.exists {
+            app.buttons["忽略"].tap()
+        }
+    }
+
     // MARK: - 迁移功能（Phase 3）UI 测试
 
     /// 全文搜索：种子本地书缓存内容 → 关键词命中（确定性）
@@ -1012,6 +1031,26 @@ final class LegadoUITests: XCTestCase {
         XCTAssertTrue(scrollUntilFound(shelfSwitch), "自动刷新书架开关缺失")
     }
 
+    /// 任务2：多启动图标——en 模式下配置中心「App Icon」Section 存在 + 点击预置图标项不崩溃。
+    /// 模拟器/CI 不支持真换图标，`setAlternateIconName` 经 completionHandler 容错，不会崩溃。
+    func testAlternateIconSection() throws {
+        relaunchEnglish([])
+        openEnSettings("Config Center")
+        waitForNav("Config Center")
+
+        // 「App 图标」Section header 存在（en: App Icon）
+        let header = app.staticTexts["App Icon"].firstMatch
+        XCTAssertTrue(scrollUntilFound(header), "「App Icon」Section 缺失")
+
+        // 预置图标项（缩略图+名称）；点一个预置项 → 不崩溃
+        let green = app.buttons["Green"].firstMatch
+        XCTAssertTrue(scrollUntilFound(green), "「Green」图标项缺失")
+        XCTAssertTrue(green.isHittable, "「Green」图标项不可点，未能覆盖图标切换")
+        green.tap()
+        // 点击后页面仍正常（导航栏还在，且无崩溃）
+        XCTAssertTrue(app.navigationBars["Config Center"].waitForExistence(timeout: 5), "点击图标后页面异常")
+    }
+
     /// S4 语言切换：`-app_language en` 首启写持久域 AppleLanguages，二次启动读英文 → 断言英文 Tab 与入口文案
     func testEnglishLanguageSwitch() throws {
         // 首次启动：写入 app_language/AppleLanguages（en）
@@ -1129,6 +1168,45 @@ final class LegadoUITests: XCTestCase {
         }
     }
 
+    /// 等待元素（staticText 或 button）按 label 出现（种子列表/异步加载元素）。
+    @discardableResult
+    private func waitForElement(_ label: String, timeout: TimeInterval = 8) -> Bool {
+        let pred = NSPredicate(format: "label CONTAINS[c] %@", label)
+        let text = app.staticTexts.matching(pred).firstMatch
+        let button = app.buttons.matching(pred).firstMatch
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if text.exists || button.exists { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        return text.exists || button.exists
+    }
+
+    /// 等待 SwiftUI Menu 项出现（可能是 button 或 menuItem）。
+    @discardableResult
+    private func waitForMenuPhrase(_ phrase: String, timeout: TimeInterval = 5) -> Bool {
+        let pred = NSPredicate(format: "label CONTAINS[c] %@", phrase)
+        let asButton = app.buttons.matching(pred).firstMatch
+        let asItem = app.menuItems.matching(pred).firstMatch
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if asButton.exists || asItem.exists { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        return asButton.exists || asItem.exists
+    }
+
+    /// 断言搜索框 placeholder（en: Enter title/author）。`.searchable` 的搜索框在 XCTest 中经 searchFields/textFields 暴露。
+    private func assertSearchPlaceholder(_ expected: String) {
+        let searchField = app.searchFields.firstMatch
+        var placeholder = searchField.exists ? (searchField.placeholderValue ?? "") : ""
+        if placeholder.isEmpty {
+            placeholder = app.textFields.firstMatch.placeholderValue ?? ""
+        }
+        XCTAssertTrue(placeholder.contains(expected),
+                      "搜索框 placeholder 应为「\(expected)」，实际「\(placeholder)」")
+    }
+
     /// 6.1 英文 UI 逐屏校对：遍历主要页面，断言英文文案存在且无中文残留。
     func testEnglishUICoverage() throws {
         // 英文 + 确定性种子数据（书/书源/RSS/数据），含中文用户数据用于验证排除逻辑
@@ -1200,7 +1278,39 @@ final class LegadoUITests: XCTestCase {
         assertNoCJKResidual("About", maxSwipes: 2)
         backToMe()
 
-        // —— 9. 阅读设置面板（从书架打开阅读器 → Aa）——
+        // —— 9. 搜索页（静态 chrome，不触发联网搜索）——
+        let searchTab = app.tabBars.buttons["Search"]
+        XCTAssertTrue(searchTab.waitForExistence(timeout: 8), "英文「Search」Tab 未出现")
+        searchTab.tap()
+        waitForNav("Search")
+        // 搜索框 placeholder（en: Enter title/author）
+        assertSearchPlaceholder("Enter title/author")
+        // 搜索历史（seed「完美世界」，CJK 允许——确定性种子用户数据）
+        XCTAssertTrue(waitForElement("完美世界"), "搜索历史「完美世界」未出现")
+        assertNoCJKResidual("Search", maxSwipes: 2)
+        // 范围/选项菜单英文文案（Search Scope / Precise Search / Full-text Search）
+        XCTAssertTrue(app.buttons["Search Scope"].waitForExistence(timeout: 5), "「Search Scope」按钮缺失")
+        let optionsMenu = app.buttons["Search Options"].firstMatch
+        XCTAssertTrue(optionsMenu.waitForExistence(timeout: 5), "「Search Options」菜单缺失")
+        optionsMenu.tap()
+        XCTAssertTrue(waitForMenuPhrase("Precise Search"), "「Precise Search」菜单项缺失")
+        XCTAssertTrue(waitForMenuPhrase("Full-text Search"), "「Full-text Search」菜单项缺失")
+        // 关闭选项菜单（点屏幕空白处，避免遮挡后续 Tab 切换）
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.55)).tap()
+
+        // —— 10. 发现页（频道列表，不 tap 进具体源，避免请求远程 exploreUrl）——
+        let discoverTab = app.tabBars.buttons["Discover"]
+        XCTAssertTrue(discoverTab.waitForExistence(timeout: 8), "英文「Discover」Tab 未出现")
+        discoverTab.tap()
+        waitForNav("Discover")
+        // 「发现频道」header（en: Discovery Channels）存在性断言
+        XCTAssertTrue(waitForElement("Discovery Channels"), "发现频道 header「Discovery Channels」未出现")
+        // seed 源（UI源A/UI源B，CJK 白名单）
+        XCTAssertTrue(waitForElement("UI源A"), "发现频道「UI源A」未出现")
+        XCTAssertTrue(waitForElement("UI源B"), "发现频道「UI源B」未出现")
+        assertNoCJKResidual("Discover", maxSwipes: 2)
+
+        // —— 11. 阅读设置面板（从书架打开阅读器 → Aa）——
         bookshelfTab.tap()
         let row = app.cells.containing(.staticText, identifier: "UI测试书").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 8), "种子书未显示")

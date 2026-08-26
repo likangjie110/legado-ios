@@ -14,14 +14,44 @@ final class AppContainer: ObservableObject {
     /// 仅当存在 JS 替换规则时才触发创建；bridge key 按当前书源分流。
     /// P1-b 修复：改为按 `sourceKey` 缓存，避免不同书源共用同一 executor ——
     /// 否则首个创建的书源会占住缓存的 bridge（`key`/`source.put/get` 存储泄漏到其它书源）。
+    /// 替换规则 JS 执行器缓存锁：读写 `_replaceRuleJsExecutors` / `_replaceJsExecutorDiscardCount` 时加锁，
+    /// 避免主线程 `discardReplaceRuleJsExecutor` 与（Swift 5 宽松模式下可能来自后台的）
+    /// `replaceRuleJsExecutor` 并发访问字典造成数据竞争（P2-1）。
+    private let replaceJsExecutorLock = NSLock()
     private var _replaceRuleJsExecutors: [String: any JSScriptExecutor] = [:]
+    /// 各 sourceKey 的替换规则 JS 执行器已弃用次数（超时重建次数）。
+    private var _replaceJsExecutorDiscardCount: [String: Int] = [:]
+    /// 同一书源的重建上限 K：超时弃用达该次数后，本会话内不再为该源重建 JS 执行器
+    /// （视为卡死源，放弃 JS 替换），避免「新建 engine→卡死→再弃用」的孤儿线程/JSContext 泄漏循环。
+    /// ponytail: 每个被弃用且在途卡死的 executor 会泄漏 1 个忙碌队列线程；因有 K 上限，
+    /// 同一书源的孤儿线程数硬上限为 K（而非「每源 1 个」或随重试次数无限增长）。
+    private static let replaceJsExecutorMaxRebuilds = 3
+
     func replaceRuleJsExecutor(sourceKey: String) -> (any JSScriptExecutor)? {
         let key = sourceKey.isEmpty ? "replace-rule" : sourceKey
+        replaceJsExecutorLock.lock()
+        defer { replaceJsExecutorLock.unlock() }
+        // 超时弃用达到上限：本会话内不再为该源重建（避免泄漏循环），返回 nil 走无 JS 字面替换路径
+        if (_replaceJsExecutorDiscardCount[key] ?? 0) >= Self.replaceJsExecutorMaxRebuilds {
+            return nil
+        }
         if let cached = _replaceRuleJsExecutors[key] { return cached }
         let bridge = DefaultJavaSourceBridge(key: key, client: httpClient)
         let engine = LegadoScriptEngine(bridge: bridge)
         _replaceRuleJsExecutors[key] = engine
         return engine
+    }
+
+    /// 替换规则 JS 求值超时弃用（由 `ContentProcessor.onExecutorTimeout` 注入回调）。
+    /// 超时后从缓存移除对应 executor 并累计弃用次数；下次 `replaceRuleJsExecutor` 惰性重建新 engine
+    /// （重建次数达到 `replaceJsExecutorMaxRebuilds` 后不再重建）。
+    private func discardReplaceRuleJsExecutor(oid: ObjectIdentifier) {
+        replaceJsExecutorLock.lock()
+        defer { replaceJsExecutorLock.unlock() }
+        if let key = _replaceRuleJsExecutors.first(where: { ObjectIdentifier($0.value) == oid })?.key {
+            _replaceRuleJsExecutors.removeValue(forKey: key)
+            _replaceJsExecutorDiscardCount[key, default: 0] += 1
+        }
     }
 
     // 数据访问层
@@ -93,6 +123,12 @@ final class AppContainer: ObservableObject {
         tts = TtsViewModel()
         localPassword = LocalPassword()
         cookieBox = CookieProviderBox(repo: cache)
+        // 替换规则 JS 超时 → 弃用缓存的执行器（下次惰性重建新 engine）；回调可能来自任意线程，切回主线程处理
+        ContentProcessor.onExecutorTimeout = { [weak self] oid in
+            Task { @MainActor in
+                self?.discardReplaceRuleJsExecutor(oid: oid)
+            }
+        }
         // 首次启动安装默认书源（搜索可用）与默认 TXT 目录规则（本地/远程导入可用）
         try? DefaultData.installDefaultSources(into: sources)
         try? DefaultData.installDefaultTxtTocRules(into: system)
@@ -387,11 +423,12 @@ final class AppContainer: ObservableObject {
         return context
     }
 
-    /// 级联删除书籍：书（外键级联章节）+ 该书书签（按 bookUrl）+ 章节内容缓存文件（遗留1）
+    /// 级联删除书籍：书（外键级联章节）+ 该书书签（按 bookUrl）+ 章节内容缓存文件（遗留1）+ 自定义封面文件（任务5）
     func deleteBookCascading(_ bookUrl: String) {
         try? books.deleteBook(bookUrl)
         try? bookmarks.deleteBookmarks(bookUrl: bookUrl)
         try? contentStore.deleteBook(bookUrl: bookUrl)
+        CustomCoverStore.deleteCover(for: bookUrl)
     }
 
     /// B11 规则订阅应用（手动/自动更新共用）：抓取 URL → 按 type 解析 → 保存对应仓库。

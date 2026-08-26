@@ -64,6 +64,7 @@ struct FullTextSearchView: View {
                 }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("全文搜索")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $keyword, prompt: "搜索书架书籍内容")
@@ -587,6 +588,7 @@ struct BookSourceDebugView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .listTransparentBackground()
         .navigationTitle("书源调试")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -703,6 +705,7 @@ struct SourceLoginView: View {
                 Section { Text(message).font(.footnote).foregroundStyle(.secondary) }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("书源登录")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -942,6 +945,22 @@ private struct LoginWebViewContainer: UIViewRepresentable {
 
 // MARK: - 配置中心（等价 Android ConfigActivity，精选常用项 + P2 主题/封面/Web）
 
+/// 任务2：预置 App 图标选项。`storageValue` 与 Info.plist CFBundleAlternateIcons 键一致（"default" 表示主图标）。
+private struct AppIconOption: Identifiable {
+    let nameKey: String
+    let imageName: String
+    let storageValue: String
+    var id: String { storageValue }
+
+    static let all: [AppIconOption] = [
+        .init(nameKey: "默认", imageName: "icon_default", storageValue: "default"),
+        .init(nameKey: "红色", imageName: "icon1", storageValue: "icon1"),
+        .init(nameKey: "绿色", imageName: "icon2", storageValue: "icon2"),
+        .init(nameKey: "橙色", imageName: "icon3", storageValue: "icon3"),
+        .init(nameKey: "深色", imageName: "icon4", storageValue: "icon4"),
+    ]
+}
+
 /// 设置中心：主题（强调色）、封面、搜索、阅读默认、Web 端口、缓存
 struct ConfigSettingsView: View {
     @AppStorage("accent_color") private var accentHex = ""
@@ -967,7 +986,11 @@ struct ConfigSettingsView: View {
     @AppStorage("book_export_file_name") private var exportFileNameJS = ""
     /// S4 i18n：语言（system/zh/en），启动时经 LegadoAppDelegate 写 AppleLanguages，重启生效
     @AppStorage("app_language") private var appLanguage = "system"
+    /// 任务2：多启动图标。"default" 表示主图标，其余为预置备选图标名（与 Info.plist CFBundleAlternateIcons 键一致）。
+    @AppStorage("app_icon") private var appIcon = "default"
     @State private var showRestartAlert = false
+    /// 任务2：图标切换失败提示（系统限制/模拟器不支持，try? 容错后经 toast 反馈）。
+    @State private var iconToast: String?
     /// 4.2：相册选壁纸（PhotosPicker，系统框架，无需相册读权限）
     @State private var showWallpaperPicker = false
     @State private var pickedPhoto: PhotosPickerItem?
@@ -1009,6 +1032,37 @@ struct ConfigSettingsView: View {
                 Text("壁纸")
             } footer: {
                 Text("从相册选择图片作为 App 全局背景（书架/设置等基础页面），可调模糊强度。")
+            }
+            Section {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 10)], spacing: 10) {
+                    ForEach(AppIconOption.all) { option in
+                        Button {
+                            appIcon = option.storageValue
+                        } label: {
+                            VStack(spacing: 4) {
+                                Image(uiImage: UIImage(named: option.imageName) ?? UIImage())
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 48, height: 48)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .stroke(appIcon == option.storageValue ? Color.primary : Color.gray.opacity(0.3),
+                                                    lineWidth: appIcon == option.storageValue ? 2.5 : 1)
+                                    )
+                                Text(LocalizedStringKey(option.nameKey))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Text("App 图标")
+            } footer: {
+                Text("选择后立即切换启动图标；恢复默认可随时换回。")
             }
             Section {
                 Picker("界面语言", selection: $appLanguage) {
@@ -1123,6 +1177,7 @@ struct ConfigSettingsView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .listTransparentBackground()
         .navigationTitle("配置中心")
         .navigationBarTitleDisplayMode(.inline)
         .photosPicker(isPresented: $showWallpaperPicker, selection: $pickedPhoto, matching: .images)
@@ -1142,6 +1197,17 @@ struct ConfigSettingsView: View {
         } message: {
             Text("语言切换需重启 App 后生效。")
         }
+        .onChange(of: appIcon) { newValue in
+            // 任务2：切换启动图标。"default" → nil（恢复主图标）；其余为 CFBundleAlternateIcons 键。
+            // 模拟器/CI 可能不支持真换图标，setAlternateIconName 用 completionHandler 容错，失败时 toast。
+            let name = newValue == "default" ? nil : newValue
+            UIApplication.shared.setAlternateIconName(name) { error in
+                if error != nil {
+                    DispatchQueue.main.async { iconToast = String(localized: "图标切换失败") }
+                }
+            }
+        }
+        .toast(iconToast)
     }
 
     /// 强调色色块网格（4.2 日/夜共用）。`selectedHex` 为绑定，写入对应存储 key。
@@ -1159,7 +1225,7 @@ struct ConfigSettingsView: View {
                                 Circle().stroke(selectedHex.wrappedValue == preset.hex ? Color.primary : Color.gray.opacity(0.3),
                                                 lineWidth: selectedHex.wrappedValue == preset.hex ? 2.5 : 1)
                             )
-                        Text(NSLocalizedString(preset.name, comment: ""))
+                        Text(LocalizedStringKey(preset.name))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -1216,6 +1282,7 @@ struct FileManageView: View {
                 Section { Text(message).font(.footnote).foregroundStyle(.secondary) }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("文件管理")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

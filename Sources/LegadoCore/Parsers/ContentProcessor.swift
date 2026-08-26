@@ -112,6 +112,31 @@ public enum ContentProcessor {
         }.filter { !$0.isEmpty }
     }
 
+    /// 判断 replacement 是否为 JS 表达式（`@js:` 前缀或整体 `{{ ... }}`）。
+    /// 供上层在「JS 规则存在但 executor 因重试上限为 nil」时判断安全降级路径。
+    public static func isJSReplacement(_ replacement: String) -> Bool {
+        jsExpression(replacement) != nil
+    }
+
+    /// 应用替换规则到文本；当「存在 JS 规则但无可用 executor」（如因重试上限被禁用）时，
+    /// 跳过这些 JS 规则（保留原文），仅应用非 JS 的字面/正则规则——避免把 `@js:`/`{{ }}` 表达式
+    /// 当作字面替换字符串写入正文/标题（污染用户可见内容）。
+    /// - 有 executor：行为与 `apply(...jsExecutor:)` 一致（JS 规则照常求值）。
+    /// - 无 executor 且无 JS 规则：行为与 `apply(...jsExecutor: nil)` 一致（字面/正则替换）。
+    public static func applySkippingJS(
+        _ text: String,
+        rules: [ReplaceRule],
+        isTitle: Bool,
+        book: Book? = nil,
+        jsExecutor: (any JSScriptExecutor)?
+    ) -> String {
+        if let executor = jsExecutor {
+            return apply(text, rules: rules, isTitle: isTitle, book: book, jsExecutor: executor)
+        }
+        let nonJS = rules.filter { !isJSReplacement($0.replacement) }
+        return apply(text, rules: nonJS, isTitle: isTitle, book: book, jsExecutor: nil)
+    }
+
     /// 判断 replacement 是否为 JS 表达式。支持 `@js:` 前缀与整体 `{{ ... }}` 两种形式。
     private static func jsExpression(_ replacement: String) -> String? {
         let t = replacement.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -126,10 +151,29 @@ public enum ContentProcessor {
         return nil
     }
 
-    /// 串行执行 JS 求值的队列（P1-c 修复：JavaScriptCore 的 `JSContext` 非线程安全，
+    /// 按 executor 身份隔离的串行 JS 求值队列（P1-c 修复：JavaScriptCore 的 `JSContext` 非线程安全，
     /// 若多个规则/章节并发调用 shared executor 会并发访问同一 context 导致崩溃/数据竞争）。
-    /// 用独立串行队列把同一 executor 的求值串行化；超时仍走 semaphore 非中断兜底（语义不变）。
-    private static let jsEvalQueue = DispatchQueue(label: "legado.contentprocessor.jsEval", qos: .userInitiated)
+    /// 用每个 executor 独立的串行队列把「同一 executor」的求值串行化（同 executor 内仍串行，
+    /// 一个书源 JS 卡死不再阻塞其它书源）；超时仍走 semaphore 非中断兜底（语义不变）。
+    /// `queues` 以 `ObjectIdentifier(executor)` 作 key，跨线程访问用 `queueLock` 保护。
+    private static let queueLock = NSLock()
+    private static var queues: [ObjectIdentifier: DispatchQueue] = [:]
+
+    private static func queue(for executor: any JSScriptExecutor) -> DispatchQueue {
+        let key = ObjectIdentifier(executor)
+        queueLock.lock()
+        defer { queueLock.unlock() }
+        if let q = queues[key] { return q }
+        let q = DispatchQueue(label: "legado.contentprocessor.jsEval.\(UInt(bitPattern: key))", qos: .userInitiated)
+        queues[key] = q
+        return q
+    }
+
+    /// 替换规则 JS 求值超时弃用回调（由上层 `AppContainer` 注入）。
+    /// 当某 executor 的求值超时（调用方放弃等待）后回调其 `ObjectIdentifier`，
+    /// 上层据此移除缓存的 executor → 下次惰性重建新 engine。
+    /// 非隔离：可能从任意线程被调用（超时发生在调用方线程），注入方需自行切回主线程。
+    public static var onExecutorTimeout: ((ObjectIdentifier) -> Void)?
 
     /// 执行 JS，带墙上时钟超时。超时返回 nil（不中断 JS 线程，作为安全兜底）。
     private static func evaluateJS(
@@ -141,11 +185,20 @@ public enum ContentProcessor {
         let timeout = max(TimeInterval(timeoutMs) / 1000.0, 0.05)
         let semaphore = DispatchSemaphore(value: 0)
         let box = ValueBox()
-        jsEvalQueue.async {
+        queue(for: executor).async {
             box.value = executor.evaluate(script, bindings: bindings)
             semaphore.signal()
         }
         if semaphore.wait(timeout: .now() + timeout) == .timedOut {
+            // ponytail: 调用方放弃等待，但卡死的 JS 调用仍留在该 executor 的 per-executor 队列 worker 上
+            // （JavaScriptCore 无中断 API）。每个「被弃用且在途卡死」的 executor 会泄漏 1 个忙碌线程。
+            // 刻意【不】移除 `queues` 中的队列条目：若移除，同 executor 的下一次并发 apply 会经
+            // `queue(for:)` 新建队列 Q2，与 Q 上仍在运行的卡死 block 并发访问同一 JSContext（JavaScriptCore
+            // 非线程安全），破坏 per-executor 串行不变量。因此超时后保留该队列条目，后续 apply 天然复用同一
+            // 队列（串行不变量保持）。代价：每个被弃用 executor 的队列条目及其强引用的 engine+JSContext 会
+            // 保留至会话结束；配合上层 `AppContainer` 的「重试上限 K」（见 `replaceJsExecutorMaxRebuilds`），
+            // 同一书源最多产生 K 个此类条目/引擎，泄漏有界（由 K 上限压制）。
+            onExecutorTimeout?(ObjectIdentifier(executor))
             return nil
         }
         return box.value

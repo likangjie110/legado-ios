@@ -816,3 +816,32 @@
 "正在查询 %@…" = "Looking up %@…";
 "黑名单命中一律拦截；白名单非空时仅放行白名单。每行一条规则。" = "Blocklist always blocks; when the allowlist is non-empty, only allowlisted URLs pass. One rule per line.";
 "示例：example.com 或 *.example.com 或 https://example.com/图片/" = "Example: example.com, or *.example.com, or https://example.com/images/";
+
+/* Task 1: Check for updates (AboutView) */
+"检查更新" = "Check for updates";
+"发现新版本 %@" = "A new version %@ is available";
+"已是最新版本" = "You're up to date";
+"检查更新失败" = "Update check failed";
+"去更新" = "Update";
+"忽略" = "Later";
+
+/* Task 2: Alternate app icons (Config Settings section) */
+"App 图标" = "App Icon";
+"红色" = "Red";
+"绿色" = "Green";
+"橙色" = "Orange";
+"深色" = "Dark";
+"图标切换失败" = "Failed to switch icon";
+"选择后立即切换启动图标；恢复默认可随时换回。" = "Switches the home screen icon immediately; you can restore the default any time.";
+
+/* Task 5: Custom cover (BookshelfBookDetailView) */
+"从相册选择封面" = "Choose cover from photos";
+"恢复默认封面" = "Restore default cover";
+"自定义封面" = "Custom cover";
+"已设置自定义封面" = "Custom cover set";
+"保存封面失败" = "Failed to save cover";
+"已恢复默认封面" = "Default cover restored";
+"选择或处理图片失败" = "Failed to select or process image";
+
+/* Task 5: Cover rule (BookSourceEditView) */
+"封面规则（coverRule）" = "Cover rule (coverRule)";

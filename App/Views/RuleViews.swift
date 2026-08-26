@@ -44,6 +44,7 @@ struct TxtTocRulesView: View {
                 }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("TXT 目录规则")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -196,6 +197,7 @@ struct DictRulesView: View {
                 }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("词典规则")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

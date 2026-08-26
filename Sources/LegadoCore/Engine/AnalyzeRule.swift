@@ -1,8 +1,9 @@
 import Foundation
 import SwiftSoup
 
-/// JS 执行器抽象（v1：JavaScriptCore 实现见 `LegadoScriptEngine`）
-public protocol JSScriptExecutor {
+/// JS 执行器抽象（v1：JavaScriptCore 实现见 `LegadoScriptEngine`）。
+/// 约束为类类型：执行器以对象身份作 per-executor 队列/超时弃用的 key（`ObjectIdentifier`）。
+public protocol JSScriptExecutor: AnyObject {
     func evaluate(_ script: String, bindings: [String: Any]) -> Any?
 }
 

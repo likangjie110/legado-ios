@@ -32,6 +32,7 @@ struct LocalPasswordView: View {
                 Section { Text(message).font(.footnote).foregroundStyle(.secondary) }
             }
         }
+        .listTransparentBackground()
         .navigationTitle("本地密码")
         .navigationBarTitleDisplayMode(.inline)
     }
