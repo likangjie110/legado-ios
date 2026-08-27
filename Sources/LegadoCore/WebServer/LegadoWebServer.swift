@@ -11,24 +11,69 @@ public final class LegadoWebServer {
     private let searchProvider: ((String) -> [SearchBook])?
     private let bookSourceProvider: (() -> [BookSource])?
     private let rssSourceProvider: (() -> [RssSource])?
+    private let allowedOrigins: [String]
 
     public let port: UInt16
+    /// 访问令牌：REST API 需 `Authorization: Bearer <token>` 或 `?token=`；WebSocket 需 `?token=`。
+    /// 同一个服务器实例启动后不变（测试可注入固定值）。
+    public let authToken: String
     public private(set) var isRunning = false
     /// 实际绑定端口（port 传 0 时由系统分配）
     public private(set) var boundPort: UInt16 = 0
 
+    /// 默认允许的浏览器 Origin（WebSocket 握手校验；忽略端口，仅比对 scheme+host）
+    public static let defaultAllowedOrigins = ["http://localhost", "http://127.0.0.1"]
+
     public init(
         port: UInt16 = 8080,
         router: WebServerRouter,
+        authToken: String? = nil,
+        allowedOrigins: [String] = LegadoWebServer.defaultAllowedOrigins,
         bookSourceProvider: (() -> [BookSource])? = nil,
         rssSourceProvider: (() -> [RssSource])? = nil,
         searchProvider: ((String) -> [SearchBook])? = nil
     ) {
         self.port = port
         self.router = router
+        self.authToken = authToken ?? UUID().uuidString
+        self.allowedOrigins = allowedOrigins
         self.searchProvider = searchProvider
         self.bookSourceProvider = bookSourceProvider
         self.rssSourceProvider = rssSourceProvider
+    }
+
+    // MARK: - 鉴权（可测纯逻辑）
+
+    /// 静态资源路径免令牌（Web 前端壳本身不含敏感数据）。
+    /// 判定：根路径 `/index.html`、`/assets/` 前缀、或已知静态扩展名。
+    static func isStaticPath(_ path: String) -> Bool {
+        let p = path == "/" ? "/index.html" : path
+        if p == "/index.html" { return true }
+        if p.hasPrefix("/assets/") { return true }
+        let ext = (p as NSString).pathExtension.lowercased()
+        if ext.isEmpty { return false }
+        return ["html", "js", "css", "png", "jpg", "jpeg", "gif", "svg", "ico", "webmanifest", "map"].contains(ext)
+    }
+
+    /// 请求是否携带有效令牌（header `Authorization: Bearer` 或 query `token`）。
+    func isAuthorized(_ request: WebRequest) -> Bool {
+        // parseHTTP 会小写化 header key；外部构造的请求可能保留原大小写，两个都查
+        let auth = request.headers["authorization"] ?? request.headers["Authorization"]
+        if let auth {
+            if auth.hasPrefix("Bearer ") && String(auth.dropFirst(7)) == authToken { return true }
+        }
+        if let token = request.query["token"], token == authToken { return true }
+        return false
+    }
+
+    /// WS 握手 Origin 是否允许：无 Origin 头视为不允许（浏览器握手必带 Origin）。
+    /// 允许规则 = 允许列表最前匹配（`scheme://host`，忽略端口与路径）。
+    func isAllowedOrigin(_ origin: String?) -> Bool {
+        guard let origin, let url = URL(string: origin), let host = url.host, let scheme = url.scheme else {
+            return false
+        }
+        let candidate = "\(scheme.lowercased())://\(host.lowercased())"
+        return allowedOrigins.contains { $0.lowercased() == candidate }
     }
 
     public func start() throws {
@@ -70,13 +115,34 @@ public final class LegadoWebServer {
         conn.start(queue: .global())
         readRequest(conn, buffer: Data()) { [weak self] request in
             guard let self else { return }
-            if request.method == "GET", request.path.hasPrefix("/searchBook"), isWebSocketUpgrade(request) {
+            if isWebSocketPath(request.path), request.method == "GET", isWebSocketUpgrade(request) {
+                // WS 握手同样要求令牌 + Origin 白名单（浏览器无法为 WS 设 header，令牌走 query）
+                guard self.isAuthorized(request) else {
+                    self.sendResponse(WebResponse(status: 401, body: Data("Unauthorized".utf8)), to: conn)
+                    return
+                }
+                guard self.isAllowedOrigin(request.headers["origin"]) else {
+                    self.sendResponse(WebResponse(status: 403, body: Data("Forbidden Origin".utf8)), to: conn)
+                    return
+                }
                 self.handleWebSocket(conn, request)
+            } else if Self.isStaticPath(request.path) {
+                let response = self.router.handle(request)
+                self.sendResponse(response, to: conn)
             } else {
+                // API：非静态路径一律要求令牌
+                guard self.isAuthorized(request) else {
+                    self.sendResponse(WebResponse(status: 401, body: Data("Unauthorized".utf8)), to: conn)
+                    return
+                }
                 let response = self.router.handle(request)
                 self.sendResponse(response, to: conn)
             }
         }
+    }
+
+    private func isWebSocketPath(_ path: String) -> Bool {
+        path.hasPrefix("/searchBook") || path == "/bookSourceDebug" || path == "/rssSourceDebug"
     }
 
     // MARK: - HTTP 读取
@@ -155,6 +221,8 @@ public final class LegadoWebServer {
         switch code {
         case 200: return "OK"
         case 201: return "Created"
+        case 401: return "Unauthorized"
+        case 403: return "Forbidden"
         case 404: return "Not Found"
         case 405: return "Method Not Allowed"
         default: return "OK"

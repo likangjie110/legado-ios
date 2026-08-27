@@ -29,6 +29,14 @@ struct WebServerView: View {
                     Button("复制地址") {
                         UIPasteboard.general.string = controller.urlString
                     }
+                    LabeledContent("访问令牌") {
+                        Text(controller.authToken)
+                            .font(.caption3.monospaced())
+                            .textSelection(.enabled)
+                    }
+                    Button("复制令牌") {
+                        UIPasteboard.general.string = controller.authToken
+                    }
                 }
                 if let errorMessage = controller.errorMessage {
                     Text(errorMessage)
@@ -36,7 +44,7 @@ struct WebServerView: View {
                         .foregroundStyle(.red)
                 }
             } footer: {
-                Text("手机与电脑在同一局域网时，浏览器打开上述地址可访问 Web 书架（Vue3 前端）与书源编辑器。")
+                Text("手机与电脑在同一局域网时，浏览器打开上述地址可访问 Web 书架（Vue3 前端）与书源编辑器。首次访问需在页面输入访问令牌（API 与 WebSocket 均要求令牌，浏览器 WS 握手还会校验 Origin）。")
             }
         }
         .listTransparentBackground()

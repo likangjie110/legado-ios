@@ -23,14 +23,19 @@ public enum UpdateCheckError: Error, Equatable {
 
 /// 更新检测器：版本号纯比较 + GitHub Releases/latest 查询。
 public struct UpdateChecker {
-    /// 复用注入的 HttpClient（便于单测 mock 网络层）
-    public let httpClient: HttpClient
+    /// 标准 TLS 校验的独立会话（不沿用 App 的 TrustAll HttpClient——防止升级通道被 MITM 伪造响应）。
+    /// 测试可注入自定义 session（URLProtocol 桩）。
+    private let session: URLSession
     /// 发布仓库
     public let repo: String
 
-    public init(httpClient: HttpClient, repo: String = "likangjie110/legado-ios-release") {
-        self.httpClient = httpClient
+    public init(repo: String = "likangjie110/legado-ios-release", session: URLSession = UpdateChecker.defaultSession()) {
         self.repo = repo
+        self.session = session
+    }
+
+    public static func defaultSession() -> URLSession {
+        URLSession(configuration: .ephemeral)
     }
 
     /// 比较两个版本号（纯函数）。
@@ -71,13 +76,14 @@ public struct UpdateChecker {
 
     /// 请求 GitHub Releases/latest 并解码为 UpdateInfo。
     public func latestRelease() async throws -> UpdateInfo {
-        let res = try await httpClient.request(
-            url: "https://api.github.com/repos/\(repo)/releases/latest",
-            headers: ["Accept": "application/vnd.github+json"]
-        )
-        guard (200..<300).contains(res.code) else {
-            throw UpdateCheckError.http(res.code)
+        let url = URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!
+        var request = URLRequest(url: url)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await session.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else {
+            throw UpdateCheckError.http(code)
         }
-        return try JSONDecoder().decode(UpdateInfo.self, from: Data(res.body.utf8))
+        return try JSONDecoder().decode(UpdateInfo.self, from: data)
     }
 }

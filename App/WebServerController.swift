@@ -6,6 +6,7 @@ import LegadoCore
 final class WebServerController: ObservableObject {
     @Published private(set) var isRunning = false
     @Published private(set) var urlString = ""
+    @Published private(set) var authToken = ""
     @Published private(set) var errorMessage: String?
 
     private let container: AppContainer
@@ -18,9 +19,15 @@ final class WebServerController: ObservableObject {
     func start() {
         let router = buildRouter()
         let port = Self.webPort()
+        // 允许的 WS Origin：默认 localhost/127.0.0.1 + 本机局域网 IP（浏览器访问 Web 前端时 Origin 为该 IP）
+        var allowedOrigins = LegadoWebServer.defaultAllowedOrigins
+        if let ip = Self.localIPAddress(), ip != "127.0.0.1" {
+            allowedOrigins.append("http://\(ip)")
+        }
         let server = LegadoWebServer(
             port: port,
             router: router,
+            allowedOrigins: allowedOrigins,
             bookSourceProvider: { [weak self] in self?.debugBookSources() ?? [] },
             rssSourceProvider: { [weak self] in self?.debugRssSources() ?? [] },
             searchProvider: { [weak self] key in self?.search(key) ?? [] }
@@ -29,6 +36,7 @@ final class WebServerController: ObservableObject {
             try server.start()
             self.server = server
             isRunning = true
+            authToken = server.authToken
             // 获取本机局域网 IP 展示
             urlString = "http://\(Self.localIPAddress() ?? "127.0.0.1"):\(port)"
         } catch {

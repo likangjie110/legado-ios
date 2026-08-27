@@ -157,6 +157,10 @@ public final class WebServerRouter {
         case ("GET", "/cover"), ("GET", "/image"):
             let url = request.query["url"] ?? request.query["src"] ?? ""
             guard !url.isEmpty else { return WebResponse(status: 404, body: Data()) }
+            guard Self.isAllowedImageProxyURL(url) else {
+                // SSRF/file:// 等非白名单地址拒绝（400）
+                return WebResponse(status: 400, body: Data("Forbidden URL".utf8))
+            }
             if let data = api.imageProxy?(url), !data.isEmpty {
                 return WebResponse(status: 200, headers: ["Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400"],
                                    body: data)
@@ -183,14 +187,55 @@ public final class WebServerRouter {
         return arr
     }
 
+    // MARK: - 图片代理白名单
+
+    /// `/image`、`/cover` 代理 URL 白名单（防 SSRF / file:// 本地文件读取）。
+    ///
+    /// - 仅允许 `http`/`https`；
+    /// - 拒绝带 userinfo（`user:pass@`）的 URL；
+    /// - 拒绝回环/本机/内网/链路本地/组播/未指定地址的**字面 IP** 与 `localhost`；
+    /// - 域名（非字面 IP）暂不解析 DNS（命中内网的域名经用户自定义 hosts 属 S5 特性，风险可接受并在注释标注）。
+    public static func isAllowedImageProxyURL(_ urlString: String) -> Bool {
+        guard let url = URL(string: urlString), let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() else {
+            return false
+        }
+        guard scheme == "http" || scheme == "https" else { return false }
+        guard url.user == nil, url.password == nil else { return false }
+        if host == "localhost" { return false }
+        // IPv6：::1（回环）、fc00::/7（ULA）、fe80::/10（链路本地）。
+        // Foundation 的 URL.host 对 IPv6 可能带方括号也可能不带，统一剥离后判断。
+        let ipv6 = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        if ipv6.contains(":") {
+            if ipv6 == "::1" { return false }
+            if ipv6.hasPrefix("fc") || ipv6.hasPrefix("fd") { return false }
+            if ipv6.hasPrefix("fe8") || ipv6.hasPrefix("fe9") || ipv6.hasPrefix("fea") || ipv6.hasPrefix("feb") { return false }
+            return true
+        }
+        // IPv4 字面量：内网/回环/链路本地/未指定/组播/保留网段
+        let octets = host.split(separator: ".").compactMap { Int($0) }
+        if octets.count == 4, octets.allSatisfy({ (0...255).contains($0) }) {
+            let a = octets[0]
+            if a == 0 { return false }                       // 0.0.0.0/8
+            if a == 10 { return false }                      // 10/8
+            if a == 127 { return false }                     // 127/8 回环
+            if a == 169, octets[1] == 254 { return false }   // 169.254/16 链路本地
+            if a == 172, (16...31).contains(octets[1]) { return false } // 172.16/12
+            if a == 192, octets[1] == 168 { return false }   // 192.168/16
+            if a >= 224 { return false }                     // 224/4 组播 + 240/4 保留
+        }
+        return true
+    }
+
     // MARK: - 静态文件
 
     private func serveStatic(_ path: String) -> WebResponse? {
         guard let root = staticRoot else { return nil }
-        // 防目录穿越
+        // 防目录穿越：标准化后再校验真实前缀（`..` 分量在 standardized 后已归并）
         let clean = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let fileURL = root.appendingPathComponent(clean)
-        guard fileURL.path.hasPrefix(root.path) else { return nil }
+        let fileURL = root.appendingPathComponent(clean).standardizedFileURL
+        let rootURL = root.standardizedFileURL
+        guard fileURL.path.hasPrefix(rootURL.path + "/") else { return nil }
+        guard !clean.split(separator: "/").contains("..") else { return nil }
         guard let data = try? Data(contentsOf: fileURL) else {
             return nil
         }

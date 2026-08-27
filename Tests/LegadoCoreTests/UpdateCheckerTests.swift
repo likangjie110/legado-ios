@@ -21,10 +21,10 @@ final class ReleaseMockProtocol: URLProtocol {
 
 @Suite("UpdateChecker", .serialized)
 struct UpdateCheckerTests {
-    private func makeClient() -> HttpClient {
+    private func makeSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ReleaseMockProtocol.self]
-        return HttpClient(session: URLSession(configuration: config))
+        return URLSession(configuration: config)
     }
 
     // MARK: - compareVersions 纯函数（步骤 1/2/3）
@@ -44,7 +44,7 @@ struct UpdateCheckerTests {
     func latestReleaseSuccess() async throws {
         ReleaseMockProtocol.statusCode = 200
         ReleaseMockProtocol.body = Data(#"{"tag_name":"v1.1.0","html_url":"https://github.com/likangjie110/legado-ios-release/releases/tag/v1.1.0","name":"v1.1.0","body":"fixes"}"#.utf8)
-        let checker = UpdateChecker(httpClient: makeClient())
+        let checker = UpdateChecker(session: makeSession())
         let info = try await checker.latestRelease()
         #expect(info.tagName == "v1.1.0")
         #expect(info.htmlUrl == "https://github.com/likangjie110/legado-ios-release/releases/tag/v1.1.0")
@@ -56,7 +56,7 @@ struct UpdateCheckerTests {
     func latestReleaseRateLimit() async throws {
         ReleaseMockProtocol.statusCode = 403
         ReleaseMockProtocol.body = Data(#"{"message":"API rate limit exceeded"}"#.utf8)
-        let checker = UpdateChecker(httpClient: makeClient())
+        let checker = UpdateChecker(session: makeSession())
         await #expect(throws: UpdateCheckError.http(403)) {
             _ = try await checker.latestRelease()
         }

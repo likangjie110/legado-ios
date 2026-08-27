@@ -370,7 +370,7 @@ struct LegadoWebServerIntegrationTests {
     @Test func servesOverHTTP() async throws {
         var api = WebServerRouter.ApiHandlers()
         api.getBookshelf = { [["name": "书A"]] }
-        let server = LegadoWebServer(port: 0, router: WebServerRouter(api: api))
+        let server = LegadoWebServer(port: 0, router: WebServerRouter(api: api), authToken: "test-token")
         try server.start()
         // 等待 ready
         var waited = 0
@@ -383,11 +383,14 @@ struct LegadoWebServerIntegrationTests {
             return
         }
         let base = "http://127.0.0.1:\(server.boundPort)"
-        // API
-        let (apiData, apiResp) = try await URLSession.shared.data(from: URL(string: base + "/getBookshelf")!)
+        // 无令牌 → 401
+        let (_, noTokenResp) = try await URLSession.shared.data(from: URL(string: base + "/getBookshelf")!)
+        #expect((noTokenResp as? HTTPURLResponse)?.statusCode == 401)
+        // 带令牌 → API 200
+        let (apiData, apiResp) = try await URLSession.shared.data(from: URL(string: base + "/getBookshelf?token=test-token")!)
         #expect((apiResp as? HTTPURLResponse)?.statusCode == 200)
         #expect(String(data: apiData, encoding: .utf8)?.contains("书A") == true)
-        // 静态 index.html
+        // 静态 index.html 免令牌
         let (htmlData, htmlResp) = try await URLSession.shared.data(from: URL(string: base + "/")!)
         #expect((htmlResp as? HTTPURLResponse)?.statusCode == 200)
         #expect(!htmlData.isEmpty)

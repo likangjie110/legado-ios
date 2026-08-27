@@ -94,7 +94,7 @@ struct AboutView: View {
     @MainActor
     private func checkUpdate() async {
         do {
-            let latest = try await UpdateChecker(httpClient: AppContainer.shared.httpClient).latestRelease()
+            let latest = try await UpdateChecker().latestRelease()
             if UpdateChecker.compareVersions(latest.tagName, version) == .orderedDescending {
                 updateInfo = latest
             } else {
