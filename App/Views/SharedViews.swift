@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import ImageIO
 import LegadoCore
 
 // MARK: - 触觉反馈（P1-8：成功操作轻量反馈）
@@ -162,30 +163,67 @@ struct CachedRemoteImage<Content: View>: View {
     }
 }
 
-/// 全局图片缓存：内存字典 + URLCache 磁盘缓存（20MB 内存 / 100MB 磁盘）
+/// 全局图片缓存：NSCache 内存缓存（带字节上限 + 内存警告清空）+ URLCache 磁盘缓存（20MB 内存 / 100MB 磁盘）。
+/// 解码统一走 ImageIO 降采样（视图尺寸 × scale × 2 为上限），避免漫画全分辨率图只进不出导致 OOM。
 @MainActor
 final class RemoteImageCache {
     static let shared = RemoteImageCache()
 
     private let session: URLSession
-    private var memory: [URL: UIImage] = [:]
+    private let memory: NSCache<NSURL, UIImage>
+    private let memoryWarningObserver: NSObjectProtocol
 
     private init() {
         let cfg = URLSessionConfiguration.default
         cfg.urlCache = URLCache(memoryCapacity: 20 * 1024 * 1024, diskCapacity: 100 * 1024 * 1024)
         session = URLSession(configuration: cfg)
+        memory = NSCache<NSURL, UIImage>()
+        memory.totalCostLimit = ImageDecoding.costLimit(physicalMemory: ProcessInfo.processInfo.physicalMemory)
+        memory.evictsObjectsWithDiscardedContent = true
+        memoryWarningObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+        ) { [weak memory] _ in
+            memory?.removeAllObjects()
+        }
     }
 
-    func image(url: URL) async -> UIImage? {
-        if let hit = memory[url] { return hit }
+    /// 加载图片（优先内存/磁盘缓存；磁盘命中后同样入内存缓存并降采样）。
+    /// - Parameter maxPixelDimension: 缩略图最大边长；nil 时按屏幕尺寸 × scale × 2 计算。
+    func image(url: URL, maxPixelDimension: CGFloat? = nil) async -> UIImage? {
+        if let hit = memory.object(forKey: url as NSURL) {
+            return hit
+        }
         do {
             let (data, _) = try await session.data(from: url)
-            guard let ui = UIImage(data: data) else { return nil }
-            memory[url] = ui
+            let cap = maxPixelDimension
+                ?? ImageDecoding.maxPixelDimension(
+                    forViewPointSize: UIScreen.main.bounds.size,
+                    scale: UIScreen.main.scale)
+            guard let ui = Self.decode(data, maxPixelDimension: cap) ?? UIImage(data: data) else {
+                return nil
+            }
+            memory.setObject(ui, forKey: url as NSURL, cost: ImageDecoding.byteCount(of: ui.size, scale: ui.scale))
             return ui
         } catch {
             return nil
         }
+    }
+
+    /// ImageIO 降采样解码：目标尺寸 ≥ 原图时同样返回原图（不放大不降质）。
+    private static func decode(_ data: Data, maxPixelDimension: CGFloat) -> UIImage? {
+        guard maxPixelDimension > 0,
+              let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            return nil
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelDimension,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage)
     }
 }
 
