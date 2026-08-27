@@ -498,6 +498,9 @@ final class LegadoUITests: XCTestCase {
             print("WEBSERVER-DIAG: \(texts)")
             XCTFail("服务器未显示访问地址/复制按钮")
         }
+        // 鉴权：设置页应展示访问令牌与复制令牌入口
+        XCTAssertTrue(app.staticTexts["访问令牌"].waitForExistence(timeout: 5), "访问令牌行缺失")
+        XCTAssertTrue(app.buttons["复制令牌"].exists, "复制令牌按钮缺失")
         // 关闭
         let off = app.switches["启用 Web 服务"]
         if off.waitForExistence(timeout: 5) {
