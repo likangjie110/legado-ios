@@ -31,7 +31,7 @@ struct WebServerView: View {
                     }
                     LabeledContent("访问令牌") {
                         Text(controller.authToken)
-                            .font(.caption3.monospaced())
+                            .font(Font.system(size: 12).monospaced())
                             .textSelection(.enabled)
                     }
                     Button("复制令牌") {
