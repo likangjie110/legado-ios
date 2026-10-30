@@ -1,0 +1,139 @@
+# Harness 技术债台账
+
+> 状态：阶段 1 初始盘点（2026-10-31）。只登记有当前仓库证据的问题；未测量项明确标作未知，不推断为通过或失败。
+> 维护：每项修复后更新状态、验收证据；行为修复与行为变更必须分开提交。
+
+| ID | 标题 | 位置 | 类别 | 严重度 |
+|---|---|---|---|---|
+| TD-GOV-001 | 原始 Git 元数据缺失，历史无法恢复；当前 Harness 已建立新本地追溯基线 | 根提交 `4e9a85d`、分支 `harnessing` | 依赖 / 流程 | P0 |
+| TD-GOV-002 | 生成物与本地状态缺少忽略规则 | `.gitignore`；`project.yml:1` 说明工程由 XcodeGen 生成 | 流程 | P1 |
+| TD-ARCH-001 | Core 禁止 UIKit 的规则与分页引擎平台字体适配冲突 | `AGENTS.md:66`、`Sources/LegadoCore/Reader/PageLayoutEngine.swift:1-9` | 架构 | P1 |
+| TD-SIZE-001 | 阅读器 UI 文件行数高，职责边界需度量与拆分评估 | `App/Views/Reader/ReaderView.swift:1`（1,333 行）；`ReaderContainerView.swift:1`（1,086 行） | 复杂度 | P1 |
+| TD-SIZE-002 | 大型视图与依赖容器集中多项职责 | `App/Views/Phase3Views.swift:1`（1,356 行）；`App/DI/Container.swift:1`（757 行） | 复杂度 | P1 |
+| TD-SIZE-003 | UI 测试集中在单个大型文件，维护与场景隔离成本高 | `Tests/LegadoUITests/LegadoUITests.swift:1`（1,945 行） | 测试 / 复杂度 | P1 |
+| TD-SIZE-004 | 规则解析与 WebBook 编排是高行为风险的大型模块 | `Sources/LegadoCore/Engine/AnalyzeRule.swift:1`（768 行）；`Sources/LegadoCore/WebBook/WebBook.swift:1`（724 行） | 复杂度 | P1 |
+| TD-TEST-001 | iOS Core 测试 bundle 未纳入 Xcode scheme | `project.yml:193`；Core tests 当前由 SwiftPM `swift test` 运行 | 测试 | P1 |
+| TD-TEST-002 | 外网书源与真机 / 系统集成场景无法作为稳定本地门禁 | `docs/client_doc/16-testing.md:6`（测试边界说明）；`docs/release-checklist.md` | 测试 | P1 |
+| TD-CI-001 | 没有可发现的 CI、hook、lint 与格式门禁 | 无 `.github/workflows/`、`scripts/`、pre-commit / pre-push 配置 | 流程 | P1 |
+| TD-SEC-001 | 依赖已知漏洞状态未经审计 | `Package.swift:19-24`；没有依赖审计配置或本轮漏洞扫描结果 | 安全 / 依赖 | P1 |
+| TD-DOC-001 | Core 边界与测试现状文档需要统一并更新日期 | `README.md:24,38`、`docs/client_doc/00-overview.md:30-44`、`docs/client_doc/16-testing.md:1-4` | 文档 | P1 |
+| TD-METRIC-001 | 函数复杂度、重复率、深嵌套和动态性能没有统一基线 | 全仓；当前仅完成 Swift 文件行数盘点 | 复杂度 / 性能 | P2 |
+
+## 条目详情
+
+### TD-GOV-001 — 缺少 Git 元数据
+
+- **证据：** 初始化前仓库根及上级没有 legado-ios `.git`；当前分支为 `harnessing`，根提交为 `4e9a85d`。
+- **修复建议：** 原始历史没有可恢复副本；保留本地导入基线并从本次 Harness 变更开始逐提交追溯。不配置未经确认的 remote。
+- **业务行为影响：** 无。
+- **关联批次：** G0。
+- **验收方式：** `git status` 正常；分支为 `harnessing`；根基线及后续每个改造提交可查；无 remote 被擅自添加。
+- **状态：** 已完成（原始历史不可恢复）。
+
+### TD-GOV-002 — 缺少生成物忽略规则
+
+- **证据：** `.gitignore` 已新增并覆盖 `.build`、`.build-xcode`、`.swiftpm/xcode`、`.engram`、`Legado.xcodeproj`、`prompt-history.txt` 等生成或本地状态；`git check-ignore -v` 已验证命中。
+- **修复建议：** 维护忽略规则时只排除本地产物和凭据，不忽略源码、测试、规则文档或快照基线。
+- **业务行为影响：** 无。
+- **关联批次：** G0。
+- **验收方式：** `git check-ignore -v` 命中生成工程、两类构建目录、Engram 缓存、Xcode 用户状态与 prompt 记录；`git ls-files` 包含源码、测试和文档。
+- **状态：** 已完成。
+
+### TD-ARCH-001 — Core 与平台 UI 框架边界冲突
+
+- **证据：** `AGENTS.md:66` 禁止 Core 引入 UIKit / SwiftUI；`PageLayoutEngine.swift:1-9` 当前导入 AppKit / UIKit 取字体。项目规则已确定目标为 Core 不依赖 UI 框架。
+- **修复建议：** 保留 CoreText 分页算法，在 CoreText 类型上建立字体度量接口；UIKit 字体适配实现移入 App，采用 Core 默认实现与 iOS adapter 两个真实实现；分页结果对拍。
+- **业务行为影响：** 预期无；若移动测量实现，分页结果必须保持一致。
+- **关联批次：** D1、R1。
+- **验收方式：** `ARCHITECTURE.md` 与 AGENTS 约束只保留一个明确口径；架构结构测试允许 / 拒绝目标 import；分页回归测试通过。
+- **状态：** 待处理（目标已决定，排入 R1）。
+
+### TD-SIZE-001 — 阅读器 UI 文件过大
+
+- **证据：** `ReaderView.swift` 1,333 行；`ReaderContainerView.swift` 1,086 行。函数复杂度尚未测量。
+- **修复建议：** 在 R1 阶段按状态所有权、渲染、手势和导航职责建立拆分草图；仅拆有独立接口且可单独验证的职责。
+- **业务行为影响：** 无；保持分页、翻页、进度、手势和 TTS 行为。
+- **关联批次：** R1。
+- **验收方式：** 阶段 3 固化文件 / 函数指标；拆分前后 Core 与相关 UI 测试通过，阅读器快照一致，热点指标下降。
+- **状态：** 待处理。
+
+### TD-SIZE-002 — 视图与 DI 文件职责集中
+
+- **证据：** `Phase3Views.swift` 1,356 行；`Container.swift` 757 行。当前只确认行数，职责耦合需沿调用链复核。
+- **修复建议：** R4 按视图域或服务生命周期切分；不在同一批次改变依赖装配行为。
+- **业务行为影响：** 无。
+- **关联批次：** R4。
+- **验收方式：** 依赖解析和启动相关测试通过；文件指标下降；App build 成功。
+- **状态：** 待处理。
+
+### TD-SIZE-003 — UI 测试集中于大型文件
+
+- **证据：** `LegadoUITests.swift` 1,945 行；当前 Xcode target 包含 UI 测试。
+- **修复建议：** T1 按书架、导入、阅读器、WebDAV、Share 等场景拆测试文件，先维持用例语义和启动约定。
+- **业务行为影响：** 无。
+- **关联批次：** T1。
+- **验收方式：** 用例数与运行结果不丢失；相关分组可独立筛选；模拟器签名 / App Group 约束仍有效。
+- **状态：** 待处理。
+
+### TD-SIZE-004 — 规则解析与 WebBook 编排热点
+
+- **证据：** `AnalyzeRule.swift` 768 行；`WebBook.swift` 724 行。项目已有规则安全、书源兼容、搜索与详情测试。
+- **修复建议：** R2 先绘制调用链并采集复杂度；只拆有稳定边界的子职责，按改动建立真实规则 fixture 对拍。
+- **业务行为影响：** 无；任何兼容性缺陷另开 bug 条目。
+- **关联批次：** R2。
+- **验收方式：** 规则解析、默认书源回归、详情重定向、搜索聚合测试通过；复杂度与重复指标改善。
+- **状态：** 待处理。
+
+### TD-TEST-001 — iOS Core 测试 target 不在 scheme
+
+- **证据：** `project.yml:193` 明确说明 iOS `LegadoCoreTests` bundle 有 GRDB / ZIPFoundation 链接问题并暂不进入 scheme；`swift test` 可运行 Core 测试，本轮 746 / 127 通过。
+- **修复建议：** 阶段 3 评估是否有必要恢复 iOS Core test bundle；若没有明确需求，保留 SwiftPM 作为 Core 唯一入口并将架构规则覆盖到 `swift test`。
+- **业务行为影响：** 无。
+- **关联批次：** Q1、T1。
+- **验收方式：** Core 测试入口在 `docs/CI.md` 和本地门禁中唯一、可复现；若恢复 Xcode target，则完整 scheme 构建与测试成功。
+- **状态：** 待处理。
+
+### TD-TEST-002 — 网络与设备验证边界
+
+- **证据：** 模块测试说明区分外网书源用例与 Core mock；真机音频、后台任务、系统 Share 面板等需设备 / 系统环境。本轮只运行 Core 测试和通用 iOS Simulator build。
+- **修复建议：** 将确定性测试纳入常规门禁；外网和真机项作为独立验收矩阵，记录环境、用例及失败归属。
+- **业务行为影响：** 无。
+- **关联批次：** Q1、T1。
+- **验收方式：** 门禁清楚区分离线 / 外网 / 真机层；离线主门禁不依赖不可控书源镜像；发布前设备清单有结果记录。
+- **状态：** 待处理。
+
+### TD-CI-001 — 自动化门禁缺失
+
+- **证据：** 未找到 `.github/workflows/`、hooks、`scripts/` 或 lint / format 配置；`docs/CI.md` 记录框架和当前发布链路。
+- **修复建议：** Q1 先定义本地单命令门禁，再决定托管运行器；包含 Swift build / test、XcodeGen 与 App build、文档链接、依赖审计和架构检查。
+- **业务行为影响：** 无。
+- **关联批次：** Q1。
+- **验收方式：** 干净环境按文档执行成功；注入越层依赖、死链、超限文件能被门禁拦截并输出修复提示。
+- **状态：** 待处理。
+
+### TD-SEC-001 — 依赖漏洞状态未知
+
+- **证据：** `Package.swift:19-24` 声明 GRDB、SwiftSoup、Fuzi、ZIPFoundation；本轮静态密钥模式扫描未发现候选项，但没有执行依赖漏洞数据库检查。
+- **修复建议：** Q1 确认适用于 SwiftPM / Xcode 的可维护扫描方式，固定报告格式和更新频率；先审计锁定依赖，再决定是否升级。
+- **业务行为影响：** 仅审计无行为影响；依赖升级须单独验证解析、备份和数据库行为。
+- **关联批次：** Q1；如发现漏洞，按实际风险另立修复项。
+- **验收方式：** 依赖清单与漏洞报告可复现；未处理项含严重度、影响版本与处置理由。
+- **状态：** 待处理（未知状态不代表已发现漏洞）。
+
+### TD-DOC-001 — 架构与测试文档口径漂移
+
+- **证据：** README 对 Core 使用“纯 Swift”概括；`PageLayoutEngine.swift` 有平台 UI 字体类型。`docs/client_doc/16-testing.md` 状态日期为 2026-10-24，而本轮测试基线是 2026-10-31。
+- **修复建议：** D1 确认 Core 边界后，D1 文档批次统一 README、架构总览、AGENTS 与测试文档；每条当前态事实附文件行号。
+- **业务行为影响：** 无。
+- **关联批次：** D1。
+- **验收方式：** 对齐后的陈述与源码一致；索引和行号检查通过；测试日期与引用日志一致。
+- **状态：** 待处理。
+
+### TD-METRIC-001 — 复杂度、重复与性能基线缺失
+
+- **证据：** 本轮采集 Swift 文件行数和项目结构；没有运行函数级复杂度、重复代码、动态性能或依赖漏洞审计工具。
+- **修复建议：** Q1 选择可在本地稳定运行的分析器；记录工具版本、扫描范围与误报处理。阶段 4 前冻结基线，不以行数单独判断拆分收益。
+- **业务行为影响：** 无。
+- **关联批次：** Q1，之后按 R1-R4 排序。
+- **验收方式：** 同一工具可重跑并产生基线报告；每个重构域有可比较的前后数值。
+- **状态：** 待处理。

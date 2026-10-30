@@ -1,0 +1,147 @@
+# Harness 工程化改造计划
+
+## 0. 元信息
+
+- 项目 / 仓库：legado-ios（SwiftPM Core + iOS App）
+- 分支：`harnessing`（本地初始化，未设置 remote）
+- 计划版本 / 日期：v1 / 2026-10-31
+- 状态：执行中（阶段 1 已归档为本地提交，阶段 2 进行中）
+- 适用规则：[`docs/turn-project-to-harness-rules.md`](../../turn-project-to-harness-rules.md)
+- 当前范围：按完整目标推进五阶段；当前进行文档对齐，尚未修改业务源码
+
+## 1. 项目概况
+
+### 技术栈与入口
+
+legado-ios 是 legado（阅读）的 iOS 原生重写。Core 是 SwiftPM 包 `LegadoCore`；iOS App、Widget、Share 扩展由 XcodeGen 的 `project.yml` 生成 Xcode 工程。最低部署版本为 iOS 16，Swift 源码使用 Swift 5 语言模式。核心依赖为 GRDB、SwiftSoup、Fuzi、ZIPFoundation；快照测试使用 swift-snapshot-testing。
+
+| 职责 | 位置 / 入口 | 验证或运行方式 |
+|---|---|---|
+| Core 数据、规则、解析、WebBook、阅读、备份、媒体、RSS、WebServer | `Sources/LegadoCore/`；包定义 `Package.swift` | `swift build`、`swift test` |
+| iOS 启动与依赖装配 | `App/LegadoApp.swift`、`App/DI/Container.swift` | Xcode / XcodeGen |
+| App 界面 | `App/Views/` | Legado scheme、iOS Simulator |
+| Widget 与 Share 扩展 | `Widget/`、`Share/` | 随 Legado scheme 构建 |
+| Core 测试 | `Tests/LegadoCoreTests/` | `swift test`；Xcode scheme 未包含该 bundle |
+| UI 与快照测试 | `Tests/LegadoUITests/`、`Tests/LegadoSnapshotTests/` | Xcode + iOS Simulator；测试需保留默认签名和 App Group entitlement |
+| 工程定义 | `project.yml` | `xcodegen generate` 生成 `Legado.xcodeproj` |
+| 发布说明 | `docs/release.md` | 手动归档、签名、导出与上传 TestFlight |
+
+常用验证命令为 `swift build`、`swift test`、`xcodegen generate`，以及 `xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build`。本轮验证记录见第 3 节；发布准备还依赖 Apple Developer 账号、签名和 App Store Connect 配置。
+
+### 模块依赖图
+
+```mermaid
+flowchart TD
+  App[SwiftUI App<br/>App/] --> Core[LegadoCore<br/>Sources/LegadoCore/]
+  Widget[Widget extension<br/>Widget/] --> Core
+  Share[Share extension<br/>Share/ + ShareImportInbox.swift source]
+  Core --> Deps[GRDB · SwiftSoup · Fuzi · ZIPFoundation]
+  CoreTests[SwiftPM Core tests<br/>Tests/LegadoCoreTests/] --> Core
+  UITests[UI tests<br/>Tests/LegadoUITests/] --> App
+  Snapshots[Snapshot tests<br/>Tests/LegadoSnapshotTests/] --> App
+  XcodeCoreTests[iOS Core test target<br/>not in active scheme] -.-> Core
+```
+
+图依据 `Package.swift` 与 `project.yml`。Share target 直接编译 `Sources/LegadoCore/Data/ShareImportInbox.swift`，不能据此描述为依赖整个 Core 产品。当前未发现可验证的循环依赖；缺少 Git 和自动架构检查，阶段 3 需建立可重复的依赖边校验。
+
+### 当前验证基线（2026-10-31）
+
+- `swift test --scratch-path .build-xcode`：746 tests / 127 suites 通过。
+- `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/legado-harness-phase1-derived build`：`BUILD SUCCEEDED`。
+- 未在本轮运行完整 UI / 快照套件、真机测试或外网书源用例；相关历史记录不能替代本轮结果。
+- 当前 `xcode-select` 指向 CommandLineTools 时，`xcodebuild` 不可用；显式指定已安装的 Xcode Developer Directory 后构建成功。
+
+## 2. 框架判定与 CI 现状
+
+- 判定：**其他类型（原生 iOS / SwiftPM + XcodeGen），非 Tauri**。
+- 证据：根目录有 `Package.swift`、`project.yml`；没有 `package.json`、`src-tauri/` 或 `src-tauri/tauri.conf.json`。详细记录见 [`docs/CI.md`](../../CI.md)。
+- 未发现 `.github/workflows/`、`scripts/`、pre-commit / pre-push hooks 或项目级 lint / format 配置。
+- `docs/release.md` 记载的是人工 TestFlight 步骤；未发现自动发布链路或发布 workflow。
+- 按规则 §3.4，Tauri 多平台打包与 Release 流程不适用；阶段 3 仍需评估并落地本项目所需的基础质量门禁。此处没有把“未发现现有 CI”解释为用户拒绝 CI。
+
+## 3. 现状诊断
+
+### 架构与复杂度
+
+已确认的主要边界是 SwiftPM Core 与 SwiftUI App / 扩展分层。项目根 `AGENTS.md:66` 明确禁止 Core 引入 UIKit / SwiftUI，因此它是本次改造的目标不变量。当前 `Sources/LegadoCore/Reader/PageLayoutEngine.swift:1-9` 条件导入 AppKit / UIKit 做字体测量，属于待修架构违规；R1 将保留 CoreText 分页算法，在 Core 以窄字体度量接口接收 CoreText 字体，UIKit 字体创建移至 App adapter，并用分页测试及 UI 回归确认行为守恒。`README.md:24,38` 与总览文档随后按该边界对齐。
+
+文件行数扫描发现以下重构候选。行数是定位信号，不等同于圈复杂度或 God Object 结论；函数复杂度、嵌套深度与重复代码尚未用统一工具度量，阶段 3 建立基线后再排序和设阈值。
+
+| 文件 | 行数 | 初步关注点 |
+|---|---:|---|
+| `Tests/LegadoUITests/LegadoUITests.swift` | 1,945 | 测试场景集中在单文件，测试组织与隔离维护成本 |
+| `App/Views/Phase3Views.swift` | 1,356 | 多个界面职责集中 |
+| `App/Views/Reader/ReaderView.swift` | 1,333 | 阅读器 UI 职责边界待拆解 |
+| `App/Views/Reader/ReaderContainerView.swift` | 1,086 | 阅读器装配与状态边界待核实 |
+| `App/DI/Container.swift` | 757 | 依赖装配、运行时缓存与服务职责较多 |
+| `Sources/LegadoCore/Engine/AnalyzeRule.swift` | 768 | 规则解析职责，行为兼容风险高 |
+| `Sources/LegadoCore/WebBook/WebBook.swift` | 724 | WebBook 编排职责，需结合调用链分析 |
+
+### 文档、测试、安全与可靠性
+
+- 文档基础较完整：根 `AGENTS.md` 为 81 行，`docs/client_doc/00-17` 覆盖主要模块；但 README 与总览对 Core 的“纯 Swift”描述需和平台字体测量实现统一。`docs/client_doc/16-testing.md` 的状态日期为 2026-10-24，应在文档对齐阶段按新鲜证据更新。
+- Core 自动化测试覆盖面较广，当前 `swift test` 全绿；Xcode scheme 有 UI / 快照入口，但 iOS `LegadoCoreTests` 因现存链接问题未纳入 scheme。六个依赖书源外网的 UI 场景、真机音频 / 后台任务 / 系统 Share 面板等不适合作为稳定的每次提交门禁，需分层记录。
+- 在 `Sources/`、`App/`、`Share/`、`Widget/` 与 `project.yml` 扫描常见静态密钥模式，未发现候选项。该结果不证明没有所有类型的凭据泄露。
+- 没有依赖漏洞扫描配置；本轮未运行漏洞数据库审计，因此依赖安全状态未知。
+- 没有完整运行时性能剖析或统一的超时 / 并发 / 查询复杂度扫描；当前未形成可量化性能结论。
+- 全仓 Engram 辅助图谱抽取范围选择为整个仓库（344 个文件，约 296,786 词）。AST 提取完成；语义抽取 15 批中 9 批未能启动，按技能阈值停止，未生成完整图谱。`.engram/` 留有不完整中间文件，本计划不将其作为审计结论，也不自动删除。
+
+### 扫描边界
+
+已完成框架、构建入口、主要模块、长文件、常见密钥模式、测试入口与 CI 现状扫描。尚无足够证据给出函数级圈复杂度、全仓重复率、依赖漏洞状态、动态性能剖析和 Git 差异审计；这些缺口已列入 [`tech-debt-tracker.md`](../tech-debt-tracker.md)。
+
+## 4. 改造批次划分
+
+| 批次 | 覆盖范围 | 主要目标 | 前置条件 | 回滚方式 |
+|---|---|---|---|---|
+| G0 | 仓库治理基础 | 已建立本地 Git 元数据、`harnessing` 分支、源快照基线与生成物忽略规则；未配置 remote | 已完成；原始 Git 历史不存在且无法恢复 | 新治理提交可逐个 revert；源快照作为根提交保留 |
+| D1 | 入口、架构与工程文档 | 以代码证据对齐 `AGENTS.md`、新增 `ARCHITECTURE.md`、索引与 core beliefs，记录质量基线 | G0；用户裁决 Core 平台适配边界 | 每类文档单独提交，可 revert 对应文档提交 |
+| Q1 | 构建、测试与文档门禁 | 本地可复现 lint / 文档 / 架构检查；设计非 Tauri 基础 CI | D1；CI 方案按规则在阶段 3 落盘 | 每个门禁单独提交；回退具体配置或脚本提交 |
+| R1 | 阅读器与分页 | 拆分阅读器 UI / 装配热点，保持分页与阅读行为 | Q1；边界决策与回归基线齐备 | 每个文件职责拆分独立提交，以测试对拍后 revert |
+| R2 | 规则引擎与 WebBook | 评估规则解析、书源调度的臃肿和重复，优先加固兼容性测试 | Q1；规则行为基线与真实书源 fixture | 单域小提交；任何行为差异另立缺陷条目和提交 |
+| R3 | 数据、导入备份与扩展 | 复核数据库、Share 收件箱、备份和扩展边界 | Q1；迁移与失败路径测试可执行 | 按数据 / Share / 备份子批次 revert；不得回滚已发布数据格式 |
+| R4 | 其他 App UI 与装配 | 按测量结果拆分 `Phase3Views`、DI 等剩余热点 | Q1；R1-R3 的拆分模式和门禁稳定 | 单业务域提交，可逐提交 revert |
+| T1 | 全域测试补全与覆盖率 | 补关键失败 / 边界路径，接入覆盖率和结构测试 | R1-R4；覆盖率阈值基于实际基线确认 | 测试与门禁分别提交；暂时豁免需记录原因和期限 |
+
+任何重构批次若发现需改变业务行为的 bug 或产品语义，先登记独立台账项并单独提交；不得混入纯重构。数据库迁移、书源兼容和阅读分页属于行为敏感区域，必须先有对拍 / 回归测试再拆分。
+
+## 5. 五阶段任务拆解
+
+每阶段均由执行智能体负责，用户负责阶段决策与验收。提交、分支和回滚验收在 Git 元数据恢复前不可执行。
+
+| 阶段 | 工作与产出 | 可机械检查的验收标准 |
+|---|---|---|
+| 1. 全量扫描与问题清单 | 本计划、[`tech-debt-tracker.md`](../tech-debt-tracker.md)、[`docs/CI.md`](../../CI.md)；登记量化未完成项 | 三份文件存在；计划含五阶段、批次、回滚、决策与证据；CI 判定有路径证据；台账每项字段齐全；未改业务源码。Git diff 自证因当前无 Git 仓库不可运行，登记为 P0 |
+| 2. 文档对齐 | 精简 `AGENTS.md`、建立 `ARCHITECTURE.md`、设计文档索引与 core beliefs、质量评分和文档校验 | `AGENTS.md` ≤200 行；索引链接脚本全通过；抽查至少 3 条依赖边；随机核对 3 篇旧文档；故意制造死链可使校验失败 |
+| 3. 门禁与自动化质量校验 | 明确本地构建 / 测试 / lint / 依赖扫描 / 文档和架构检查；按 §3.4 不配置 Tauri 打包发布；更新 `docs/CI.md` | 干净环境可复现一条入口命令；故意越层依赖、超长文件、死链可被拦截；失败信息含修复指引；CI 决策与配置相符 |
+| 4. 分域修复与重构 | 依次执行 R1-R4；每个业务域单独提交，更新模块文档与债务状态 | 每批全量 Core 测试通过；相关 UI / 快照定向测试通过；输入输出对拍一致；每个提交仅一个主题；复杂度与重复度有前后数值 |
+| 5. 测试补全与门禁接入 | 执行 T1，补失败与边界路径，建立分层测试、覆盖率阈值、结构检查和 flaky 记录 | 覆盖率报告可复算并达到确认阈值；至少抽样 3 处故意破坏实现使测试失败；连续 3 次约定套件通过；架构和覆盖率门禁能拦截注入缺陷 |
+
+阶段 2-5 必须串行，前一阶段验收并由用户确认后再进入下一阶段。非 Tauri 的阶段 3 不触发规则 §3.3 的三个 Tauri 问题，也不生成多平台桌面 Release 流水线。
+
+## 6. 待人工决策
+
+| 编号 | 决策 | 原因与影响 |
+|---|---|---|
+| D1 | Git 追溯如何建立？ | 已执行：当前目录和上级无可恢复的 legado-ios Git 元数据；按完整 Harness 目标在本地建立 `harnessing`，将现有项目文件作为导入基线，不猜测或配置 remote。原始历史无法恢复。 |
+| D2 | Core 是否允许 UIKit 字体适配？ | 已依据 `AGENTS.md:66` 决定不允许。分页算法继续留在 Core；UIKit 字体构造移至 App adapter，通过 CoreText 类型的窄接口注入。阶段 4 实施并验证输出行为。 |
+
+其他实现阈值（文件长度、覆盖率和复杂度门限）在阶段 3 基于全量基线提出并写入计划，由用户验收，不在本轮臆定。
+
+## 7. 进度与决策日志
+
+| 日期 | 阶段 | 动作 | 关联 commit | 决策与理由 |
+|---|---|---|---|---|
+| 2026-10-31 | 1 | 完成项目框架、主要模块、测试与门禁现状扫描；新增计划、债务台账和 CI 现状记录 | `docs(harness): record phase 1 audit`（本地提交） | 全仓 Engram 语义抽取 9/15 批未启动，按阈值停止；未把不完整图谱用于结论 |
+| 2026-10-31 | G0 | 初始化本地 Git `harnessing`，导入 373 个项目文件为根基线；加入生成物与本地状态忽略规则 | `4e9a85d` | 未找到原始 Git 元数据；不设置 remote，不把 `.engram`、构建目录、用户态或 prompt 记录纳入版本库 |
+| 2026-10-31 | 2 | 开始文档对齐 | 待提交 | 完整 Harness 目标继续推进；Core 的 UIKit / SwiftUI 禁止规则作为目标不变量，字体适配在 R1 按窄接口隔离 |
+
+## 8. 阶段 1 验收状态
+
+- [x] 五阶段任务、产出和可机械验收条件已列出。
+- [x] 非 Tauri 框架证据与 CI / 发布现状已写入 `docs/CI.md`。
+- [x] 已登记有文件路径与行数证据的主要热点、架构边界和验证缺口。
+- [x] 已为每个拟议业务域批次写明独立回滚方式。
+- [x] Git 元数据和 `harnessing` 分支已建立；原始历史不可恢复，当前改造从根基线开始可追溯。
+- [ ] 函数圈复杂度、重复率、依赖漏洞与动态性能基线：当前没有可复核测量，列入台账并在门禁工具就绪后补齐。
+- [x] D1、D2 已依据当前工作区和项目级 `AGENTS.md` 落实为执行决定，并记录理由。
