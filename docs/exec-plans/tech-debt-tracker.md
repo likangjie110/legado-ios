@@ -14,9 +14,9 @@
 | TD-SIZE-004 | 规则解析与 WebBook 编排是高行为风险的大型模块 | `Sources/LegadoCore/Engine/AnalyzeRule.swift:1`（768 行）；`Sources/LegadoCore/WebBook/WebBook.swift:1`（724 行） | 复杂度 | P1 |
 | TD-TEST-001 | iOS Core 测试 bundle 未纳入 Xcode scheme | `project.yml:193`；Core tests 当前由 SwiftPM `swift test` 运行 | 测试 | P1 |
 | TD-TEST-002 | 外网书源与真机 / 系统集成场景无法作为稳定本地门禁 | `docs/client_doc/16-testing.md:6`（测试边界说明）；`docs/release-checklist.md` | 测试 | P1 |
-| TD-CI-001 | 没有可发现的 CI、hook、lint 与格式门禁 | 无 `.github/workflows/`、`scripts/`、pre-commit / pre-push 配置 | 流程 | P1 |
+| TD-CI-001 | 基础构建、测试、架构与依赖门禁缺失 | 无 `.github/workflows/` 或提交 hooks；当前仅有本地文档检查器 | 流程 | P1 |
 | TD-SEC-001 | 依赖已知漏洞状态未经审计 | `Package.swift:19-24`；没有依赖审计配置或本轮漏洞扫描结果 | 安全 / 依赖 | P1 |
-| TD-DOC-001 | Core 边界与测试现状文档需要统一并更新日期 | `README.md:24,38`、`docs/client_doc/00-overview.md:30-44`、`docs/client_doc/16-testing.md:1-4` | 文档 | P1 |
+| TD-DOC-001 | Core 边界与测试现状文档需要统一并更新日期 | README、架构地图、Reader / 测试模块文档与检查器 | 文档 | P1 |
 | TD-METRIC-001 | 函数复杂度、重复率、深嵌套和动态性能没有统一基线 | 全仓；当前仅完成 Swift 文件行数盘点 | 复杂度 / 性能 | P2 |
 
 ## 条目详情
@@ -32,7 +32,7 @@
 
 ### TD-GOV-002 — 缺少生成物忽略规则
 
-- **证据：** `.gitignore` 已新增并覆盖 `.build`、`.build-xcode`、`.swiftpm/xcode`、`.engram`、`Legado.xcodeproj`、`prompt-history.txt` 等生成或本地状态；`git check-ignore -v` 已验证命中。
+- **证据：** `.gitignore` 覆盖 `.build`、`.build-xcode`、`.swiftpm/xcode`、`.engram`、`Legado.xcodeproj`、`prompt-history.txt`、Python bytecode 等生成或本地状态；`git check-ignore -v` 已验证项目生成物与本地状态命中。
 - **修复建议：** 维护忽略规则时只排除本地产物和凭据，不忽略源码、测试、规则文档或快照基线。
 - **业务行为影响：** 无。
 - **关联批次：** G0。
@@ -41,7 +41,7 @@
 
 ### TD-ARCH-001 — Core 与平台 UI 框架边界冲突
 
-- **证据：** `AGENTS.md:66` 禁止 Core 引入 UIKit / SwiftUI；`PageLayoutEngine.swift:1-9` 当前导入 AppKit / UIKit 取字体。项目规则已确定目标为 Core 不依赖 UI 框架。
+- **证据：** `AGENTS.md:45` 禁止 Core 引入 UIKit / SwiftUI；`PageLayoutEngine.swift:1-9` 当前导入 AppKit / UIKit 取字体。项目规则已确定目标为 Core 不依赖 UI 框架。
 - **修复建议：** 保留 CoreText 分页算法，在 CoreText 类型上建立字体度量接口；UIKit 字体适配实现移入 App，采用 Core 默认实现与 iOS adapter 两个真实实现；分页结果对拍。
 - **业务行为影响：** 预期无；若移动测量实现，分页结果必须保持一致。
 - **关联批次：** D1、R1。
@@ -104,8 +104,8 @@
 
 ### TD-CI-001 — 自动化门禁缺失
 
-- **证据：** 未找到 `.github/workflows/`、hooks、`scripts/` 或 lint / format 配置；`docs/CI.md` 记录框架和当前发布链路。
-- **修复建议：** Q1 先定义本地单命令门禁，再决定托管运行器；包含 Swift build / test、XcodeGen 与 App build、文档链接、依赖审计和架构检查。
+- **证据：** `.github/workflows/` 和提交 hooks 仍不存在；阶段 2 新增的 `scripts/check_docs.py` 只覆盖文档完整性，尚无 Swift build / test、XcodeGen、架构或依赖审计门禁；`docs/CI.md` 记录当前状态。
+- **修复建议：** Q1 建立本地单命令门禁，再结合托管环境决定是否接 CI；包含 Swift build / test、XcodeGen 与 App build、文档、依赖审计和架构检查。
 - **业务行为影响：** 无。
 - **关联批次：** Q1。
 - **验收方式：** 干净环境按文档执行成功；注入越层依赖、死链、超限文件能被门禁拦截并输出修复提示。
@@ -122,12 +122,12 @@
 
 ### TD-DOC-001 — 架构与测试文档口径漂移
 
-- **证据：** README 对 Core 使用“纯 Swift”概括；`PageLayoutEngine.swift` 有平台 UI 字体类型。`docs/client_doc/16-testing.md` 状态日期为 2026-10-24，而本轮测试基线是 2026-10-31。
-- **修复建议：** D1 确认 Core 边界后，D1 文档批次统一 README、架构总览、AGENTS 与测试文档；每条当前态事实附文件行号。
+- **证据：** README、架构总览、Reader 模块说明和测试模块说明已核对 `PageLayoutEngine.swift` 的 UIKit / AppKit 依赖及 `swift test` 746 / 127 基线；`docs/index.md` 与模块索引连接当前文档树；文档检查器验证全部 Markdown、源码锚点和 45 天模块复核期限。
+- **修复建议：** 已完成入口、架构地图、文档索引和本轮抽查文档的口径对齐；新文档持续按检查器反馈更新链接、锚点和复核日期。
 - **业务行为影响：** 无。
 - **关联批次：** D1。
 - **验收方式：** 对齐后的陈述与源码一致；索引和行号检查通过；测试日期与引用日志一致。
-- **状态：** 待处理。
+- **状态：** 已完成（阶段 2；2026-10-31 抽查 README、总览、Reader、测试模块与依赖关系；文档检查覆盖 61 篇 Markdown，单测 7/7 通过）。
 
 ### TD-METRIC-001 — 复杂度、重复与性能基线缺失
 

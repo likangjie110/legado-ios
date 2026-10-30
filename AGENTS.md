@@ -1,81 +1,60 @@
 # AGENTS.md — legado-ios
 
-> 本文件是项目级代理行为入口，优先级高于全局 AGENTS.md 中较远的规则。项目定位：把 legado-E（Android 阅读 App，Kotlin）重写为 iOS 原生阅读 App（SwiftUI + 纯 Swift Core）。
+legado-ios 是 legado Android 阅读 App 的 iOS 原生实现，使用 SwiftUI、SwiftPM 与 XcodeGen。
 
-## 1. 项目速览
+## 从这里开始
 
-- 仓库根：`legado-ios`
-- 两个构建面：
-  - `LegadoCore`（SwiftPM，`Sources/LegadoCore/`）：数据层、规则引擎、WebBook、解析器、阅读引擎、TTS/媒体、备份、WebServer。纯 Swift 业务逻辑、不依赖 SwiftUI，可在 macOS 上 `swift build` / `swift test`；阅读分页的字体测量在平台条件下使用 CoreText/UIKit(NSFont/UIFont)。
-  - App 层（`App/`、`Widget/`、`Share/`）：SwiftUI 壳 + WidgetKit/Share 扩展，需 Xcode + XcodeGen（`project.yml`）。
-- 依赖：GRDB 7、SwiftSoup、Fuzi、ZIPFoundation；快照测试用 swift-snapshot-testing。
-- 数据库对齐 Android Room schema v89（`schema-v1.sql`），GRDB 迁移链到 v4（新增 Share 导入收据表）。
-- 语言模式：工具链 Swift 6，源码 Swift 5 语言模式（`Package.swift` 显式 `.swiftLanguageMode(.v5)`）。
+- 分层、模块关系与允许的依赖方向：[`ARCHITECTURE.md`](ARCHITECTURE.md)
+- 长期架构原则：[`docs/design-docs/core-beliefs.md`](docs/design-docs/core-beliefs.md)
+- 文档入口：[`docs/index.md`](docs/index.md)
+- 当前改造计划与债务：[`docs/exec-plans/active/harness-migration.md`](docs/exec-plans/active/harness-migration.md)、[`docs/exec-plans/tech-debt-tracker.md`](docs/exec-plans/tech-debt-tracker.md)
+- 构建与 CI 决定：[`docs/CI.md`](docs/CI.md)
+- 按业务域查模块文档：[`docs/client_doc/INDEX.md`](docs/client_doc/INDEX.md)
 
-## 2. 构建与验证
+## 常用命令
 
 ```bash
 swift build
 swift test
-```
-
-```bash
-brew install xcodegen
+python3 scripts/check_docs.py
+python3 -m unittest discover -s scripts/tests
 xcodegen generate
 xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build
 ```
 
-- 日常以 `swift test` 为主要验证手段（Core 层，无需 Xcode 工程）。
-- App 层改动至少跑一次 `xcodebuild` 或在模拟器验证；
-- iOS UI/快照测试使用模拟器默认签名，不要附加 `CODE_SIGNING_ALLOWED=NO`（App Group entitlement 失效会破坏共享数据库与 Share 导入验证）。
-- iOS 的 `LegadoCoreTests` bundle 目前存在 GRDB/ZIPFoundation 链接问题、未进 scheme（`project.yml:193`），不要把它当作可用测试入口。
+Core 日常测试走 SwiftPM。App、Widget、Share 改动需运行 Xcode build；UI / 快照测试使用模拟器默认签名和 App Group entitlement。环境要求与可复现命令见 [`docs/testing.md`](docs/testing.md)。
 
-## 3. 模块 → 文档映射（改代码前先读）
+## 代码地图
 
-| 模块 | 源码位置 | 文档 |
+| 路径 | 职责 | 修改前阅读 |
 |---|---|---|
-| 项目总览 | 全仓 | `docs/client_doc/00-overview.md` |
-| 数据层 | `Sources/LegadoCore/Data/`、`Resources/schema-v1.sql` | `docs/client_doc/01-data-layer.md` |
-| 规则引擎 | `Sources/LegadoCore/Engine/` | `docs/client_doc/02-rule-engine.md` |
-| 书源调度 | `Sources/LegadoCore/WebBook/` | `docs/client_doc/03-webbook.md` |
-| 网络与基础服务 | `Sources/LegadoCore/Http/`、`Image/`、`Theme/`、`Dict/`、`Update/` | `docs/client_doc/04-http-foundation.md` |
-| 本地解析器 | `Sources/LegadoCore/Parsers/` | `docs/client_doc/05-parsers.md` |
-| 阅读引擎 | `Sources/LegadoCore/Reader/` | `docs/client_doc/06-reader-engine.md` |
-| 朗读与媒体核心 | `Sources/LegadoCore/Tts/`、`Media/` | `docs/client_doc/07-tts-media-core.md` |
-| RSS | `Sources/LegadoCore/Rss/` | `docs/client_doc/08-rss.md` |
-| 备份与同步 | `Sources/LegadoCore/Backup/` | `docs/client_doc/09-backup-sync.md` |
-| 局域网 Web 服务 | `Sources/LegadoCore/WebServer/`、`Resources/web/` | `docs/client_doc/10-webserver.md` |
-| App 壳层 | `App/*.swift`、`App/DI/`、`App/Services/`、`App/Theme/` | `docs/client_doc/11-app-shell.md` |
-| App 主界面 | `App/Views/*.swift`（不含 Reader/Media） | `docs/client_doc/12-app-ui-core.md` |
-| 阅读器 UI | `App/Views/Reader/` | `docs/client_doc/13-reader-ui.md` |
-| 媒体 UI | `App/Views/Media/` | `docs/client_doc/14-media-ui.md` |
-| Widget / Share | `Widget/`、`Share/` | `docs/client_doc/15-widget-share.md` |
-| 测试体系 | `Tests/` | `docs/client_doc/16-testing.md` |
-| 书源兼容性 | `Sources/LegadoCore/Engine/`、`Sources/LegadoCore/WebBook/` | `docs/client_doc/17-book-source-compatibility.md` |
+| `Sources/LegadoCore/Data/` | 数据库、迁移、记录、Repository | `docs/client_doc/01-data-layer.md` |
+| `Sources/LegadoCore/Engine/` | 规则解析与脚本执行 | `docs/client_doc/02-rule-engine.md` |
+| `Sources/LegadoCore/WebBook/` | 书源搜索、详情、目录、导入 | `docs/client_doc/03-webbook.md`、`17-book-source-compatibility.md` |
+| `Sources/LegadoCore/Http/`、`Image/`、`Theme/`、`Dict/`、`Update/` | 网络与基础能力 | `docs/client_doc/04-http-foundation.md` |
+| `Sources/LegadoCore/Parsers/` | TXT / EPUB 与内容处理 | `docs/client_doc/05-parsers.md` |
+| `Sources/LegadoCore/Reader/` | 分页、阅读状态与策略 | `docs/client_doc/06-reader-engine.md` |
+| `Sources/LegadoCore/Tts/`、`Media/`、`Rss/`、`Backup/`、`WebServer/` | Core 功能域 | 对应 `docs/client_doc/07-10-*.md` |
+| `App/` | SwiftUI、启动、依赖装配与系统适配 | `docs/client_doc/11-14-*.md` |
+| `Widget/`、`Share/` | 系统扩展 | `docs/client_doc/15-widget-share.md` |
+| `Tests/` | Core、UI、快照测试 | `docs/client_doc/16-testing.md` |
+| `project.yml`、`Package.swift` | XcodeGen / SwiftPM 工程事实来源 | `docs/CI.md` |
 
-## 4. 文档维护规则
+## 必须保持的不变量
 
-1. 编号只增不改；新模块新增 `NN-topic.md` 并更新 `docs/client_doc/INDEX.md` 与本表。
-2. 模块文档只保留**当前态口径**：直接写“现在是什么”，不写变更过程；过程记录留在 `docs/roadmap.md`、`docs/gap-analysis.md`、`docs/aegis/` 原处。
-3. 每个要点带 `file:line` 锚点；行号必须真实，不确定就写 `TODO(待核实)`，未补全的 `TODO(待核实)` 不得当作结论引用。
-4. 修改任一模块后同批更新对应文档；口径冲突显式标注两个口径。
-5. `docs/` 下现有规划类文档（roadmap/gap-analysis/migration-map/aegis/testing/release/ux-optimization）保留原名与原口径，不被模块文档替代。
+- Core 不得导入 UIKit、SwiftUI 或 AppKit；现有 CoreText、CoreGraphics、JavaScriptCore、AVFoundation、Network、WebKit 与业务库依赖按 [`ARCHITECTURE.md`](ARCHITECTURE.md) 登记。新增平台框架前先说明必要性和测试边界。
+- Core 业务逻辑不得复制到 App 或扩展；依赖只沿 [`ARCHITECTURE.md`](ARCHITECTURE.md) 的允许方向流动。
+- 数据库使用串行 `DatabaseQueue`；schema 变更新增迁移，不改变已发布 schema 的语义。
+- 书源、规则、网络请求和导入文件均在输入边界校验；外部数据不得导致进程崩溃。
+- WebDAV 默认标准 TLS 并拒绝明文 HTTP；书源网络策略的例外只经显式策略表达。
+- Share 使用 App Group 独立任务文件；主 App 成功消费后删除，失败保留重试。
+- 书源类型读取映射为 3→0、4→3；导出保留源值。重构保持这些既有业务行为。
+- 生成的 `Legado.xcodeproj`、构建缓存、`.engram/` 和用户态文件不入版本库；忽略规则见 `.gitignore`。
+- 修 bug、变更产品行为与纯重构分别登记、分别提交；完成的检查必须来自本轮命令输出。
 
-## 5. 关键约束（写代码前必读）
+## 文档和计划
 
-- 分层：Core 层不得引入 UIKit/SwiftUI；App 层只做接线，不复制业务逻辑。
-- 数据库：单个 `DatabaseQueue`，读写串行；schema 变更需新增迁移，不要改 `schema-v1.sql` 已发布语义。
-- 规则引擎/JS：外部输入不得触发崩溃——`RuleAnalyzer` 对不平衡规则记录 `parseError` 并容错返回，`AnalyzeRule.setContent(nil)` 按空内容处理；书源输入仍须在边界校验。
-- 网络：默认会话信任任意证书（书源场景取舍）；更新检查与 WebDAV 备份/同步使用标准 TLS，WebDAV 默认拒绝 `http://`（需显式开启 `allowInsecureHTTP`）。
-- Share 导入：扩展写 App Group `ShareInbox/` 独立任务文件，主 App 导入成功后才删除，失败保留重试；旧固定文件仅读兼容。
-- 书源类型：`BookSource.getBookType` 做读取侧映射（3→0、4→3），导出保留原值。
-- 平台：iOS 16+，Swift 5 语言模式；App Group `group.io.legado.app` 真机需签名。
-- 不提交生成物：`Legado.xcodeproj` 由 `xcodegen generate` 生成。
-
-## 6. 常用入口
-
-- 启动/DI/深链：`App/LegadoApp.swift`、`App/DI/Container.swift`、`App/AppRouter.swift`
-- 规则解析：`Sources/LegadoCore/Engine/AnalyzeRule.swift`
-- 书源调度：`Sources/LegadoCore/WebBook/WebBook.swift`
-- 分页：`Sources/LegadoCore/Reader/PageLayoutEngine.swift`
-- 阅读器装配：`App/Views/Reader/ReaderContainerView.swift`
+- 开始模块任务时先读 `docs/client_doc/INDEX.md` 对应文档；改实现后同批校正文档和真实 `file:line` 锚点。
+- 文档入口、当前质量分与 CI 决策分别见 `docs/index.md`、`docs/QUALITY_SCORE.md`、`docs/CI.md`。
+- 阶段计划写在 `docs/exec-plans/active/`；结项后归档到 `completed/`，技术债统一维护在 `tech-debt-tracker.md`。
+- `CLAUDE.md` 通过导入复用本文件，规则只在 `AGENTS.md` 维护。

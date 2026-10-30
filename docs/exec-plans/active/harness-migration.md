@@ -42,7 +42,7 @@ flowchart TD
   XcodeCoreTests[iOS Core test target<br/>not in active scheme] -.-> Core
 ```
 
-图依据 `Package.swift` 与 `project.yml`。Share target 直接编译 `Sources/LegadoCore/Data/ShareImportInbox.swift`，不能据此描述为依赖整个 Core 产品。当前未发现可验证的循环依赖；缺少 Git 和自动架构检查，阶段 3 需建立可重复的依赖边校验。
+图依据 `Package.swift` 与 `project.yml`。Share target 直接编译 `Sources/LegadoCore/Data/ShareImportInbox.swift`，不能据此描述为依赖整个 Core 产品。当前本地 Git 可追溯但无 remote；未发现可验证的循环依赖，自动架构检查仍待阶段 3 建立。
 
 ### 当前验证基线（2026-10-31）
 
@@ -55,7 +55,7 @@ flowchart TD
 
 - 判定：**其他类型（原生 iOS / SwiftPM + XcodeGen），非 Tauri**。
 - 证据：根目录有 `Package.swift`、`project.yml`；没有 `package.json`、`src-tauri/` 或 `src-tauri/tauri.conf.json`。详细记录见 [`docs/CI.md`](../../CI.md)。
-- 未发现 `.github/workflows/`、`scripts/`、pre-commit / pre-push hooks 或项目级 lint / format 配置。
+- 阶段 1 扫描时未发现 `.github/workflows/`、`scripts/`、pre-commit / pre-push hooks 或项目级 lint / format 配置。阶段 2 已增加文档检查脚本；构建、测试、架构和托管门禁仍列入阶段 3。
 - `docs/release.md` 记载的是人工 TestFlight 步骤；未发现自动发布链路或发布 workflow。
 - 按规则 §3.4，Tauri 多平台打包与 Release 流程不适用；阶段 3 仍需评估并落地本项目所需的基础质量门禁。此处没有把“未发现现有 CI”解释为用户拒绝 CI。
 
@@ -63,7 +63,7 @@ flowchart TD
 
 ### 架构与复杂度
 
-已确认的主要边界是 SwiftPM Core 与 SwiftUI App / 扩展分层。项目根 `AGENTS.md:66` 明确禁止 Core 引入 UIKit / SwiftUI，因此它是本次改造的目标不变量。当前 `Sources/LegadoCore/Reader/PageLayoutEngine.swift:1-9` 条件导入 AppKit / UIKit 做字体测量，属于待修架构违规；R1 将保留 CoreText 分页算法，在 Core 以窄字体度量接口接收 CoreText 字体，UIKit 字体创建移至 App adapter，并用分页测试及 UI 回归确认行为守恒。`README.md:24,38` 与总览文档随后按该边界对齐。
+已确认的主要边界是 SwiftPM Core 与 SwiftUI App / 扩展分层。项目根 `AGENTS.md:45` 明确禁止 Core 引入 UIKit / SwiftUI，因此它是本次改造的目标不变量。当前 `Sources/LegadoCore/Reader/PageLayoutEngine.swift:1-9` 条件导入 AppKit / UIKit 做字体测量，属于待修架构违规；R1 将保留 CoreText 分页算法，在 Core 以窄字体度量接口接收 CoreText 字体，UIKit 字体创建移至 App adapter，并用分页测试及 UI 回归确认行为守恒。`README.md:24,38` 与总览文档随后按该边界对齐。
 
 文件行数扫描发现以下重构候选。行数是定位信号，不等同于圈复杂度或 God Object 结论；函数复杂度、嵌套深度与重复代码尚未用统一工具度量，阶段 3 建立基线后再排序和设阈值。
 
@@ -79,7 +79,7 @@ flowchart TD
 
 ### 文档、测试、安全与可靠性
 
-- 文档基础较完整：根 `AGENTS.md` 为 81 行，`docs/client_doc/00-17` 覆盖主要模块；但 README 与总览对 Core 的“纯 Swift”描述需和平台字体测量实现统一。`docs/client_doc/16-testing.md` 的状态日期为 2026-10-24，应在文档对齐阶段按新鲜证据更新。
+- 文档基础较完整：根 `AGENTS.md` 在阶段 1 基线为 81 行，阶段 2 已压缩至 60 行；`docs/client_doc/00-17` 覆盖主要模块。阶段 2 已让 README 与总览说明 Core 的 UIKit / AppKit 字体依赖违规，并把 `docs/client_doc/16-testing.md` 更新至 2026-10-31 的实测基线。
 - Core 自动化测试覆盖面较广，当前 `swift test` 全绿；Xcode scheme 有 UI / 快照入口，但 iOS `LegadoCoreTests` 因现存链接问题未纳入 scheme。六个依赖书源外网的 UI 场景、真机音频 / 后台任务 / 系统 Share 面板等不适合作为稳定的每次提交门禁，需分层记录。
 - 在 `Sources/`、`App/`、`Share/`、`Widget/` 与 `project.yml` 扫描常见静态密钥模式，未发现候选项。该结果不证明没有所有类型的凭据泄露。
 - 没有依赖漏洞扫描配置；本轮未运行漏洞数据库审计，因此依赖安全状态未知。
@@ -107,12 +107,12 @@ flowchart TD
 
 ## 5. 五阶段任务拆解
 
-每阶段均由执行智能体负责，用户负责阶段决策与验收。提交、分支和回滚验收在 Git 元数据恢复前不可执行。
+每阶段均由执行智能体负责，用户负责产品语义决策与最终验收。本地 Git 元数据已恢复；原始历史无法恢复的限制见 TD-GOV-001。
 
 | 阶段 | 工作与产出 | 可机械检查的验收标准 |
 |---|---|---|
-| 1. 全量扫描与问题清单 | 本计划、[`tech-debt-tracker.md`](../tech-debt-tracker.md)、[`docs/CI.md`](../../CI.md)；登记量化未完成项 | 三份文件存在；计划含五阶段、批次、回滚、决策与证据；CI 判定有路径证据；台账每项字段齐全；未改业务源码。Git diff 自证因当前无 Git 仓库不可运行，登记为 P0 |
-| 2. 文档对齐 | 精简 `AGENTS.md`、建立 `ARCHITECTURE.md`、设计文档索引与 core beliefs、质量评分和文档校验 | `AGENTS.md` ≤200 行；索引链接脚本全通过；抽查至少 3 条依赖边；随机核对 3 篇旧文档；故意制造死链可使校验失败 |
+| 1. 全量扫描与问题清单 | 本计划、[`tech-debt-tracker.md`](../tech-debt-tracker.md)、[`docs/CI.md`](../../CI.md)；登记量化未完成项 | 三份文件存在；计划含五阶段、批次、回滚、决策与证据；CI 判定有路径证据；台账每项字段齐全；`git diff 4e9a85d..9a16db0 -- Sources App Share Widget Tests` 为空，证明阶段 1 未改业务源码 |
+| 2. 文档对齐 | 精简 `AGENTS.md`、建立 `ARCHITECTURE.md`、设计文档索引与 core beliefs、质量评分和文档校验 | `AGENTS.md` ≤200 行；所有 Markdown 可从 `docs/index.md` 到达；死链、缺索引文档、缺必需章节、过期模块复核日期与失效源码锚点均触发检查失败；抽查至少 3 条依赖边及 3 篇旧模块文档 |
 | 3. 门禁与自动化质量校验 | 明确本地构建 / 测试 / lint / 依赖扫描 / 文档和架构检查；按 §3.4 不配置 Tauri 打包发布；更新 `docs/CI.md` | 干净环境可复现一条入口命令；故意越层依赖、超长文件、死链可被拦截；失败信息含修复指引；CI 决策与配置相符 |
 | 4. 分域修复与重构 | 依次执行 R1-R4；每个业务域单独提交，更新模块文档与债务状态 | 每批全量 Core 测试通过；相关 UI / 快照定向测试通过；输入输出对拍一致；每个提交仅一个主题；复杂度与重复度有前后数值 |
 | 5. 测试补全与门禁接入 | 执行 T1，补失败与边界路径，建立分层测试、覆盖率阈值、结构检查和 flaky 记录 | 覆盖率报告可复算并达到确认阈值；至少抽样 3 处故意破坏实现使测试失败；连续 3 次约定套件通过；架构和覆盖率门禁能拦截注入缺陷 |
@@ -124,7 +124,7 @@ flowchart TD
 | 编号 | 决策 | 原因与影响 |
 |---|---|---|
 | D1 | Git 追溯如何建立？ | 已执行：当前目录和上级无可恢复的 legado-ios Git 元数据；按完整 Harness 目标在本地建立 `harnessing`，将现有项目文件作为导入基线，不猜测或配置 remote。原始历史无法恢复。 |
-| D2 | Core 是否允许 UIKit 字体适配？ | 已依据 `AGENTS.md:66` 决定不允许。分页算法继续留在 Core；UIKit 字体构造移至 App adapter，通过 CoreText 类型的窄接口注入。阶段 4 实施并验证输出行为。 |
+| D2 | Core 是否允许 UIKit 字体适配？ | 已依据 `AGENTS.md:45` 决定不允许。分页算法继续留在 Core；UIKit 字体构造移至 App adapter，通过 CoreText 类型的窄接口注入。阶段 4 实施并验证输出行为。 |
 
 其他实现阈值（文件长度、覆盖率和复杂度门限）在阶段 3 基于全量基线提出并写入计划，由用户验收，不在本轮臆定。
 
@@ -134,7 +134,7 @@ flowchart TD
 |---|---|---|---|---|
 | 2026-10-31 | 1 | 完成项目框架、主要模块、测试与门禁现状扫描；新增计划、债务台账和 CI 现状记录 | `docs(harness): record phase 1 audit`（本地提交） | 全仓 Engram 语义抽取 9/15 批未启动，按阈值停止；未把不完整图谱用于结论 |
 | 2026-10-31 | G0 | 初始化本地 Git `harnessing`，导入 373 个项目文件为根基线；加入生成物与本地状态忽略规则 | `4e9a85d` | 未找到原始 Git 元数据；不设置 remote，不把 `.engram`、构建目录、用户态或 prompt 记录纳入版本库 |
-| 2026-10-31 | 2 | 开始文档对齐 | 待提交 | 完整 Harness 目标继续推进；Core 的 UIKit / SwiftUI 禁止规则作为目标不变量，字体适配在 R1 按窄接口隔离 |
+| 2026-10-31 | 2 | 建立代理入口、架构与设计索引、质量评分、文档检查器；校准 README / 总览 / Reader / 测试文档 | 待提交 | Core 的 UIKit / SwiftUI 禁止规则作为目标不变量；分页字体适配留待 R1，以窄接口隔离 |
 
 ## 8. 阶段 1 验收状态
 
@@ -145,3 +145,12 @@ flowchart TD
 - [x] Git 元数据和 `harnessing` 分支已建立；原始历史不可恢复，当前改造从根基线开始可追溯。
 - [ ] 函数圈复杂度、重复率、依赖漏洞与动态性能基线：当前没有可复核测量，列入台账并在门禁工具就绪后补齐。
 - [x] D1、D2 已依据当前工作区和项目级 `AGENTS.md` 落实为执行决定，并记录理由。
+
+## 9. 阶段 2 验收状态
+
+- [x] `AGENTS.md` 为 60 行，保留入口、命令、目录地图、不变量与索引指针。
+- [x] `docs/index.md` 可通过分类索引到达仓库全部 61 篇 Markdown；Aegis 索引补入两份遗漏记录。
+- [x] 抽查 App / Widget 对 Core 的 SwiftPM 依赖、Share 对 inbox 源文件的直接编译、Core Repository 对共享数据库的依赖，均与工程定义和源码一致。
+- [x] 对 `00-overview.md`、`06-reader-engine.md`、`16-testing.md` 抽查源码与测试入口；将 Reader 的 ComicFilter 锚点和两个缺路径锚点改为有效路径，并修正过时的分页 adapter 状态描述。
+- [x] `python3 -B scripts/check_docs.py` 通过，覆盖 61 篇 Markdown、死链、索引可达性、必需章节、45 天模块复核期限及源码锚点。
+- [x] 检查器单测 7/7 通过，注入死链、漏索引文档、缺失必需章节、缺失源码锚点、越界行号、过期模块日期与超长 `AGENTS.md` 均被拦截。

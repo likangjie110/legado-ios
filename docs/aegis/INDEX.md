@@ -23,3 +23,8 @@
 | 2026-08-22 | [b4-export-enhancements](plans/2026-08-22-b4-export-enhancements.md) | Batch B · B4 导出增强（B4-1 已实施，B4-2/3 子切片） |
 | 2026-08-22 | [b6-explore-kinds](plans/2026-08-22-b6-explore-kinds.md) | Batch B · B6 探索页 exploreKinds（需 ExploreScreen 规范样例） |
 | 2026-08-22 | [b5-share-extension](plans/2026-08-22-b5-share-extension.md) | Batch B · B5 Share Extension（需签名/分发决策） |
+
+## 会话记录
+
+- [2026-08-23 会话完成记录](2026-08-23-session-completion.md)
+- [2026-08-25 未完成 Batch 2 记录](plans/2026-08-25-unfinished-batch2.md)

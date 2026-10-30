@@ -21,9 +21,9 @@
 └──────────────┬─────────────────────────────────────────────────┘
                │
 ┌──────────────▼─────────────────────────────────────────────────┐
-│              Core 层（LegadoCore 纯 Swift，可独立测试）          │
+│              Core 层（LegadoCore SwiftPM，可独立测试）           │
 │  Parsers ：TXT(编码探测/目录) EPUB(OPF/spine) 分页 本地导入       │
-│  Reader  ：PageLayoutEngine（字符宽度分页）                      │
+│  Reader  ：PageLayoutEngine（CoreText 断行分页）                  │
 │  Tts/Media：AVSpeech/HTTP TTS 队列 · 音频播放列表                │
 │  Backup  ：JSON 备份/恢复 · Android zip 兼容 · WebDAV · 下载     │
 │  WebServer：HTTP/WS 局域网服务器 + Vue3 前端（复用 modules/web） │
@@ -35,13 +35,13 @@
 └────────────────────────────────────────────────────────────────┘
 ```
 
-**分层原则**：Core 层承载纯 Swift 业务逻辑（数据层/规则/WebBook/解析/阅读/备份/WebServer），不依赖 SwiftUI，可在 macOS 上 `swift test` 独立验证；阅读分页与字体测量在平台条件下使用 CoreText/UIKit（见 `docs/client_doc/06-reader-engine.md`）。App 层只做 SwiftUI 接线；网络层统一 `HttpClient`（可注入 mock session，全链路单测）。
+**分层原则**：Core 层承载可由 SwiftPM 独立验证的业务逻辑，不依赖 SwiftUI。Core 目前导入 UIKit / AppKit 仅用于分页字体构造，违反项目 Core 规则；Harness 计划会将字体构造移入 App adapter，并通过 CoreText 字体接口保持分页行为（见 [`ARCHITECTURE.md`](ARCHITECTURE.md)）。网络层统一 `HttpClient`（可注入 mock session）。
 
 ## 技术栈
 
 | 层 | 选型 | 对应 Android |
 |---|---|---|
-| 语言 | Swift 5.9（语言模式 v5） | Kotlin |
+| 语言 | Swift 5 语言模式（Swift tools 6） | Kotlin |
 | UI | SwiftUI（iOS 16+） | XML + ViewBinding |
 | 数据库 | GRDB 7（SQLite） | Room 2.7.1（89 版 schema） |
 | JS 引擎 | JavaScriptCore | Rhino |
@@ -65,7 +65,7 @@
 - ✅ TXT：编码探测（BOM/UTF-8/GBK/GB18030/UTF-16）、TxtTocRule 目录（规则评分选优 + JS 标题格式化）、大文件字节偏移分段读取
 - ✅ EPUB：container→OPF→nav/NCX 目录→spine 章节（命名空间扁平化）
 - ✅ 本地导入（fileImporter）：TXT/EPUB → 书架
-- ✅ 阅读器：横向翻页（字符宽度分页引擎）、字号/行距/四主题（白纸/羊皮纸/护眼绿/夜间）、目录弹层、进度保存、边缘滑切章、章节内容缓存
+- ✅ 阅读器：横向翻页（CoreText 分页引擎）、字号/行距/四主题（白纸/羊皮纸/护眼绿/夜间）、目录弹层、进度保存、边缘滑切章、章节内容缓存
 
 ### 🔊 朗读与媒体
 - ✅ TTS：AVSpeechSynthesizer 队列（逐段/暂停/恢复/停止）、HTTP TTS 规则、后台播放（AVAudioSession playback）、读完自动切章
@@ -105,7 +105,7 @@ swift build          # 编译 LegadoCore
 swift test           # 全量单测，当前规模与实测结果见 docs/client_doc/16-testing.md
 ```
 
-**App（需 Xcode 16+）**：
+**App（需 Xcode）**：
 
 ```bash
 brew install xcodegen
@@ -140,6 +140,8 @@ xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build
 
 ## 测试体系
 
-- **746 个 Core 测试 / 127 suites**，Debug/Release 均通过；覆盖数据、规则、WebBook、解析/分页、媒体、恢复与 Web 服务，并包含导入事务、Share 重试、旧库迁移、短超时撤权、Release XML 解析和异步取消回归。运行规模与验证命令统一见 `docs/client_doc/16-testing.md`。
+- **746 个 Core 测试 / 127 suites**；2026-10-31 最近一次 `swift test` 全通过。此结果不代表同日 Release 构建或 UI 套件通过；当前验证日期与边界见 `docs/client_doc/16-testing.md`。
 - App 层：76 个 UI 测试（含数据库失败重试、Share 收件箱、深链、阅读器滚动往返）+ 6 个快照（配置中心 4 组合 + 阅读器页 2 组合）。
 - Core 网络使用 URLProtocol mock；UI 中 6 个书源网络用例依赖外网，运行时应与确定性回归区分。共享 Mock 由 `@Suite(.serialized)` 隔离。
+
+项目文档总入口见 [`docs/index.md`](docs/index.md)，当前模块图见 [`ARCHITECTURE.md`](ARCHITECTURE.md)。

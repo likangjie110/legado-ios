@@ -1,16 +1,17 @@
 # 06 阅读引擎（Core 层分页与阅读交互逻辑）
 
-> 状态：已核实（2026-10-22，基于当前工作区源码）
+> 状态：行为与测试映射于 2026-10-31 复核；Core 字体依赖违规仍待修复。
 > 来源：`Sources/LegadoCore/Reader/`（10 文件、约 804 行）；`Tests/LegadoCoreTests/` 对应套件
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 
 ## 1. 职责与边界
 
-分页与阅读交互的纯逻辑层：分页算法、自动翻页、音量键翻页、预下载策略、目录过滤、阅读时长统计、朗读句映射、点击区、繁简转换、漫画滤镜。无 UI、无网络、无持久化（由 App 层接线）。
+分页与阅读交互策略：分页算法、自动翻页、音量键翻页、预下载策略、目录过滤、阅读时长统计、朗读句映射、点击区、繁简转换、漫画滤镜。除分页字体选择的已知违规外，这些类型不持有 UI 状态；网络和持久化由相应模块 / App 接线。
 
 ## 2. 分页引擎（PageLayoutEngine）
 
 - 设置项：字号、行高倍数、页宽高、水平/垂直内边距、段间距、`fontDesign`（`Sources/LegadoCore/Reader/PageLayoutEngine.swift:11-42`）。
+- 当前实现通过 UIKit / AppKit 创建字体（`PageLayoutEngine.swift:1-9`、`:175-191`），违反根 `AGENTS.md` 的 Core 依赖规则。Harness 改造保留 CoreText 分页接口，将 UIKit 字体构造移到 App adapter；完成前不要把 Core 描述为无 UI 框架依赖。
 - 算法：可用宽 = 页宽 − 2×水平内边距；用 `CTTypesetterSuggestLineBreak` 按段建议断行（与 UITextView/TextKit 同一排版引擎，测量与渲染一致），`\n` 保留在行尾、段落边界不拆开（`PageLayoutEngine.swift:78-112`、`:114-155`）；CoreText 断点（UTF-16）经 `characterIndexMap` 转回 Character 索引（`:86`、`:157-172`）；行高 = `font.lineHeight + fontSize×(lineHeight−1)`（macOS 用 ascender−descender+leading），段尾加 `paragraphSpacing`，按可用高打包成页（`:89-112`）；`slice` 按 Character 偏移（`:205-209`）。
 - 字体由 `fontSize/fontDesign` 决定（`:175-191`，macOS 忽略 design）；CTFont 由同一平台字体名构造，保证断行字体与渲染字体一致。
 - 引擎无缓存；`ReaderView` 在内容、字号、行高、段距、字体、尺寸、控件条变化时全量重算（`App/Views/Reader/ReaderView.swift:424-475`、`:638`）。
@@ -31,7 +32,7 @@
 | `ReaderTTSContinuationGate` | 异步续章许可 | 绑定朗读 session、当前章和可见状态，停止或离开后拒绝迟到起播 | `Sources/LegadoCore/Reader/ReaderTTSContinuationGate.swift:4`、`:23` |
 | `ReaderTapZone` / `ReaderProgress` | 点击区/进度 | 三列 = 上页/菜单/下页，九宫仅中心为菜单；进度线性映射 | `ReaderTapZone.swift:26-61`、`:70-95` |
 | `ChineseConverter` | 繁简转换 | OpenCC 字符级 JSON 懒加载、Bundle 多级回退 | `ChineseConverter.swift:19-113` |
-| `ComicFilter` | 漫画滤镜 | CGImage + 共享 `CIContext`，模式 0 原图/1 Mono/2 Noir/3 护眼，失败原图 | `ComicFilter.swift:9-40` |
+| `ComicFilter` | 漫画滤镜 | CGImage + 共享 `CIContext`，模式 0 原图/1 Mono/2 Noir/3 护眼，失败原图 | `Sources/LegadoCore/Reader/ComicFilter.swift:9-40` |
 
 ## 4. 与 App / Data / WebBook 的交互
 

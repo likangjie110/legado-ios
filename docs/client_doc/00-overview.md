@@ -1,8 +1,8 @@
 # 00 项目总览
 
-> 状态：已核实（2026-10-22，基于当前工作区源码与新鲜测试证据）
-> 来源：README.md、Package.swift、project.yml、docs/roadmap.md、docs/gap-analysis.md、docs/migration-map.md、全仓模块探查
-> 维护：修改项目结构/构建方式/模块边界后同批更新；映射表见根目录 `AGENTS.md`。
+> 状态：结构与入口于 2026-10-31 复核；各模块细节以 `docs/client_doc/INDEX.md` 中对应文档的核验状态为准。
+> 来源：`Package.swift`、`project.yml`、源码入口、模块文档与 2026-10-31 构建 / 测试输出。
+> 维护：修改项目结构、构建方式或模块依赖后同批更新；维护规则见根目录 `AGENTS.md`。
 
 ## 1. 项目定位
 
@@ -27,9 +27,9 @@
 └───────────────┬──────────────────────────────────────────────┘
                 │
 ┌───────────────▼──────────────────────────────────────────────┐
-│ Core 层（LegadoCore 纯 Swift，可 macOS 独立测试）              │
+│ Core 层（LegadoCore SwiftPM；可 macOS 独立测试）                │
 │ Parsers：TXT/EPUB/本地导入/编码探测/正文净化/章节缓存            │
-│ Reader ：PageLayoutEngine 字符宽度分页 + 阅读交互纯逻辑          │
+│ Reader ：PageLayoutEngine/CoreText 分页 + 阅读交互策略           │
 │ Tts/Media：AVSpeech/HTTP TTS 队列 · 音频播放列表 · 弹幕解析      │
 │ Backup ：JSON/Android zip/WebDAV/下载/导出/进度同步             │
 │ WebServer：NWListener HTTP/1.1 + JSON API + WS + Vue3 静态站    │
@@ -41,7 +41,7 @@
 └──────────────────────────────────────────────────────────────┘
 ```
 
-**分层原则**：Core 业务逻辑与 SwiftUI 解耦，可在 macOS 独立验证；分页测量按平台使用 CoreText 与 UIFont/NSFont（`Sources/LegadoCore/Reader/PageLayoutEngine.swift:1`）；App 负责界面接线，网络统一经可注入的 `HttpClient`（`Sources/LegadoCore/Http/HttpClient.swift:47`）。
+**分层原则**：Core 业务逻辑与 SwiftUI 解耦，可在 macOS 独立验证。当前分页文件仍条件导入 UIKit / AppKit 选择字体（`Sources/LegadoCore/Reader/PageLayoutEngine.swift:1-9`），与 `AGENTS.md` 的 Core 约束冲突；Harness 计划将字体创建移入 App adapter，Core 保留 CoreText 分页并接受字体度量接口。网络经可注入的 `HttpClient`（`Sources/LegadoCore/Http/HttpClient.swift:47`）。
 
 ## 3. 技术栈
 
@@ -69,7 +69,7 @@
 │   ├── Http/                     # HttpClient + CustomHosts(URLProtocol)
 │   ├── WebBook/                  # AnalyzeUrl + WebBook + Rules + 导入/检测/聚合
 │   ├── Parsers/                  # TXT/EPUB/导入/净化/章节缓存
-│   ├── Reader/                   # 分页与阅读交互纯逻辑
+│   ├── Reader/                   # 分页与阅读交互策略（字体 adapter 待隔离）
 │   ├── Tts/ · Media/             # 朗读队列 · 音频播放列表 · 弹幕解析
 │   ├── Rss/                      # RSS 抓取/导入/过滤/分类
 │   ├── Backup/                   # 备份/Android 兼容/WebDAV/下载/导出/进度
@@ -98,28 +98,27 @@ xcodegen generate
 xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build
 ```
 
-- Core 层不需要 Xcode 工程；App 层需 Xcode 16+ 与 XcodeGen。
+- Core 层不需要 Xcode 工程；App 层需 Xcode 与 XcodeGen。
 - `Legado.xcodeproj` 为生成物，不入库。
 - 测试环境与命令细节见 `docs/testing.md`；测试架构见 `16-testing.md`。
 
 ## 6. 当前状态
 
-- README 的里程碑表（P0–P6）全部标记完成，但该表停留在较早时点；`docs/roadmap.md` 的执行跟踪表显示 P6 之后又完成了一批增强：媒体真实源接线、视频弹幕、Cloudflare 检测、日夜主题色/壁纸、封面规则 v2、替换规则增强、RSS 增强、朗读联动高亮、更新检查、多启动图标、快照测试、全量 i18n、Share 扩展、进度同步等。
-- **README 中的测试数量等统计口径已过时**；本目录文档以当前源码与 `swift test` 新鲜结果为准。
+- `README.md` 的 P0–P6 里程碑是历史完成表，不代表发布验收状态；当前构建、测试和设备缺口以 `docs/client_doc/16-testing.md`、`docs/release-checklist.md` 为准。
 - 未完成/受限项（详见各模块文档与 `docs/roadmap.md`）：
   - 真机验证项：音量键翻页、横竖屏锁定、真实 Cloudflare 挑战、Cookie 桥接、后台 TTS、音频锁屏控制。
-  - 自动刷新/自动备份/规则订阅均为进程内 `Task.sleep` 循环，未接 `BGTaskScheduler`，App 挂起时不保证执行。
+  - `BackgroundTasksCoordinator` 注册并排期 `BGAppRefreshTask`；书架刷新、WebDAV 备份和规则订阅仍有 App 活跃期间的进程内轮询，后台执行时间由系统调度决定（`App/BackgroundTasksCoordinator.swift:15-34`、`App/ShelfAutoRefresher.swift:17-24`、`App/WebDavAutoBackup.swift:18-25`、`App/RuleSubAutoRefresher.swift:17-24`）。
   - 局域网 WebServer 无 TLS；Share 仅支持文本/单 URL；`docs/release-checklist.md` 列有发布前门禁。
 
 ## 7. 质量与验证
 
-- Core 层：2026-10-24 实测 Debug/Release **746 tests / 127 suites 全通过**，含失败路径、并发、取消和优化构建 XML 回归；命令和验证边界统一见 `16-testing.md` §3（`Tests/LegadoCoreTests/MigrationTests.swift:84`、`Tests/LegadoCoreTests/ContentProcessorTests.swift:316`、`Tests/LegadoCoreTests/MarkupParsingTests.swift:6`）。
+- Core 层：2026-10-31 实测 `swift test --scratch-path .build-xcode` 为 **746 tests / 127 suites 全通过**；本轮未重跑 Release 配置。命令和验证边界统一见 `16-testing.md` §3。
 - App 层有 76 个 XCUITest 和 6 个快照；包含数据库失败重试、滚动 A→B→A、Share、深链与中英文覆盖（`Tests/LegadoUITests/LegadoUITests.swift:34`、`:1765`；`Tests/LegadoSnapshotTests/LegadoSnapshotTests.swift:66`），实测结果见 `16-testing.md`。
 - iOS `LegadoCoreTests` bundle 目前存在 GRDB/ZIPFoundation 链接问题、未进 scheme（`project.yml:193`）。
 - Core 网络以 URLProtocol mock 注入；UI 有 6 个调用书源镜像/搜索的外网用例，不能把只排除两个 EndToEnd 的运行称为无网络（`Tests/LegadoUITests/LegadoUITests.swift:99`、`:268`、`:299`、`:338`、`:381`、`:782`）。
 
 ## 8. 文档体系
 
-- `docs/client_doc/`：编号式模块文档（00–16），一篇一个模块，当前态口径，要点带 `file:line`。
+- `docs/client_doc/`：编号式模块文档（00–17），一篇一个模块，当前态口径，要点带 `file:line`。
 - `docs/roadmap.md`：未完成功能与执行跟踪；`docs/gap-analysis.md`：Android→iOS 差距盘点；`docs/migration-map.md`：逐项映射；`docs/aegis/`：计划与结论记录；`docs/testing.md`：环境与测试运行；`docs/release*.md`：发布。
 - 规划类文档保留原始口径，不迁入模块文档；模块文档不记录变更过程。
