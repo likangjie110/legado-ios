@@ -1,0 +1,201 @@
+# XcodeGen 项目定义 —— 生成 Legado.xcodeproj（本文件为源，生成物已 gitignore）
+name: Legado
+
+options:
+  bundleIdPrefix: io.legado
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+packages:
+  LegadoCore:
+    path: .
+  SnapshotTesting:
+    url: https://github.com/pointfreeco/swift-snapshot-testing
+    from: 1.17.0
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"          # Swift 5 语言模式（与 LegadoCore 包一致）
+
+targets:
+  Legado:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+    entitlements:
+      path: App/Legado.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.io.legado.app
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: 阅读
+        CFBundleIcons:
+          CFBundlePrimaryIcon:
+            CFBundleIconName: AppIcon
+          CFBundleAlternateIcons:
+            icon1: { CFBundleIconFiles: [icon1] }
+            icon2: { CFBundleIconFiles: [icon2] }
+            icon3: { CFBundleIconFiles: [icon3] }
+            icon4: { CFBundleIconFiles: [icon4] }
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        CFBundleURLTypes:
+          - CFBundleURLName: io.legado.app
+            CFBundleURLSchemes:
+              - legado
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Text
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.plain-text
+              - public.text
+              - org.idpf.epub-container
+        NSCameraUsageDescription: 用于扫描书源二维码进行导入
+        NSLocalNetworkUsageDescription: 用于局域网 Web 服务（浏览器访问书架与书源编辑）
+        NSPhotoLibraryAddUsageDescription: 用于把内置浏览器中的图片保存到相册
+        UIBackgroundModes:
+          - audio
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - io.legado.app.autobackup
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    dependencies:
+      - package: LegadoCore
+        product: LegadoCore
+      - target: LegadoWidget
+        embed: true
+      - target: LegadoShare
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.legado.app
+        PRODUCT_NAME: Legado
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1,2"
+
+  LegadoWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+    dependencies:
+      - package: LegadoCore
+        product: LegadoCore
+    entitlements:
+      path: Widget/LegadoWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.io.legado.app
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: 书架
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.legado.app.widget
+        TARGETED_DEVICE_FAMILY: "1,2"
+
+  LegadoShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Share
+      - path: Sources/LegadoCore/Data/ShareImportInbox.swift
+    entitlements:
+      path: Share/LegadoShare.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.io.legado.app
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: 导入到阅读
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).ShareViewController"
+          NSExtensionActivationRule:
+            NSExtensionActivationSupportsText: true
+            NSExtensionActivationSupportsWebURLWithMaxCount: 1
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.legado.app.share
+        TARGETED_DEVICE_FAMILY: "1,2"
+
+  LegadoCoreTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/LegadoCoreTests
+    dependencies:
+      - target: Legado
+        embed: false
+      - package: LegadoCore
+        product: LegadoCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Legado.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Legado"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+  LegadoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/LegadoUITests
+    dependencies:
+      - target: Legado
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.legado.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Legado
+        SWIFT_VERSION: "5.0"
+
+  LegadoSnapshotTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/LegadoSnapshotTests
+        excludes:
+          - __Snapshots__
+    dependencies:
+      - target: Legado
+      - package: SnapshotTesting
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.legado.app.snapshottests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Legado.app/Legado"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        SWIFT_VERSION: "5.0"
+
+schemes:
+  Legado:
+    build:
+      targets:
+        Legado: all
+        LegadoWidget: all
+        LegadoShare: all
+        LegadoUITests: [test]
+    test:
+      gatherCoverageData: true
+      targets:
+        # 单元测试经 `swift test`（macOS）运行；iOS LegadoCoreTests bundle 链接存在既有问题（GRDB/ZIPFoundation 符号未解析），修复前不进 scheme
+        - LegadoUITests
+        - LegadoSnapshotTests
+    run:
+      config: Debug

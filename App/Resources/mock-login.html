@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock 书源登录页</title>
+<style>
+  body { font-family: -apple-system, "PingFang SC", sans-serif; padding: 24px; }
+  h1 { font-size: 20px; }
+  label { display: block; margin-top: 12px; font-size: 14px; }
+  input { display: block; width: 100%; padding: 8px; margin-top: 4px; font-size: 16px;
+          box-sizing: border-box; }
+  button { margin-top: 16px; padding: 10px 20px; font-size: 16px; }
+</style>
+</head>
+<body>
+  <h1>Mock 书源登录页</h1>
+  <p id="hint">请在下方完成登录（含验证码）。</p>
+  <form id="loginForm" onsubmit="return false;">
+    <label>用户名<input id="user" type="text" placeholder="用户名" autocomplete="username"></label>
+    <label>密码<input id="pass" type="password" placeholder="密码" autocomplete="current-password"></label>
+    <label>验证码<input id="captcha" type="text" placeholder="验证码"></label>
+    <button id="loginBtn" type="button" onclick="mockLogin()">登录</button>
+  </form>
+  <p id="result" hidden></p>
+  <script>
+    function mockLogin() {
+      var result = document.getElementById('result');
+      result.hidden = false;
+      result.textContent = '登录成功';
+    }
+  </script>
+</body>
+</html>

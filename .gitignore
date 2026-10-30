@@ -1,0 +1,30 @@
+# SwiftPM and Xcode generated state
+.build
+.build-*/
+.swiftpm/xcode/
+Legado.xcodeproj/
+DerivedData/
+**/DerivedData/
+build/
+
+# Xcode user state and signing artifacts
+xcuserdata/
+*.xcuserstate
+*.xcarchive/
+*.ipa
+*.dSYM/
+*.mobileprovision
+*.p12
+*.p8
+
+# Local analysis cache and private prompts
+.engram/
+/prompt-history.txt
+
+# Local secrets
+.env
+.env.*
+!.env.example
+
+# Operating system files
+.DS_Store
