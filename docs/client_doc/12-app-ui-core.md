@@ -57,7 +57,7 @@
 ## 7. 与 Core 层的交互
 
 - 入口注入：`AppStartup` 成功打开持久库后装配容器和路由，再注入业务页面；失败只有重试界面（`App/DI/AppStartup.swift:16`、`App/LegadoApp.swift:20`）。
-- 书架文件导入与文件深链共用后台解析/写入入口，security scope 保持到异步工作结束，错误回显文件名及原因（`App/Views/BookshelfView.swift:499`、`App/DI/Container.swift:510`）。
+- 书架文件导入与文件深链共用后台解析/写入入口，security scope 保持到异步工作结束，错误回显文件名及原因（`App/Views/BookshelfView.swift:499`、`App/DI/Container.swift:491`）。
 - 读取：GRDB `ValueObservation` → `AsyncStream`（`Sources/LegadoCore/Data/Database.swift:41-43`），视图 `.task` 订阅。
 - 写入：MainActor 直接调 Repository（`try?`）。
 - 网络/规则：经 `container.webBookContext()` 传入异步 API（`App/Views/SearchView.swift:304`、`App/Views/ExploreView.swift:254`、`App/Views/BookDetailView.swift:197-200`）。

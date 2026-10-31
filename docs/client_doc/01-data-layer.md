@@ -24,7 +24,7 @@
 - `Database.open` 创建 `DatabaseQueue`，启用外键，以 `inDatabase` 设置 WAL 与 `busy_timeout=5000`（`Sources/LegadoCore/Data/Database.swift:15-24`）；`inMemory` 供测试（`:27-32`）；`init` 统一执行迁移（`:34-37`）。
 - 单个 `DatabaseQueue`（非 `DatabasePool`），读写均经 `read/write` 串行化，无读写分离；`saveChapters` 在单次 `write` 内批量写入（`Sources/LegadoCore/Data/Repositories/BookRepository.swift:93-99`）。`AppDatabase` 标记 `@unchecked Sendable`（`Database.swift:9`）。
 - `AppGroup.sharedDatabaseURL` 优先 App Group 容器，回退 Application Support；主 App 可创建父目录，Widget 使用只解析位置的私有入口（`Sources/LegadoCore/Data/AppGroup.swift:28-45`）。
-- 启动打开数据库前调用 `try AppGroup.migrateLegacyDatabase(fileManager:)`；可测核心 `migrateDatabase(from:to:fileManager:)` 同样为 `throws`。无 App Group、无旧库或源目标相同则不迁移；目录、SQLite、快照及安装失败都向启动调用方抛错，不能吞错后继续建空库（`Sources/LegadoCore/Data/AppGroup.swift:50-71`、`:78-101`；`App/DI/Container.swift:94`）。
+- 启动打开数据库前调用 `try AppGroup.migrateLegacyDatabase(fileManager:)`；可测核心 `migrateDatabase(from:to:fileManager:)` 同样为 `throws`。无 App Group、无旧库或源目标相同则不迁移；目录、SQLite、快照及安装失败都向启动调用方抛错，不能吞错后继续建空库（`Sources/LegadoCore/Data/AppGroup.swift:50-71`、`:78-101`；`App/DI/Container.swift:53`）。
 - 已有目标不凭文件存在跳过：只有合法 `books` 表且含 `bookUrl`/`name` 字段才视为已初始化，即使表为空也不覆盖。零字节、无业务 schema 的 SQLite 和空 `grdb_migrations` 目标允许修复；其他用户对象缺少合法 `books`、有迁移记录却无业务表、损坏或不可读取的目标会抛错，保留文件。旧库同样检查必需字段并执行 `quick_check`，兼容旧版其余列尚未补全的书表（`Sources/LegadoCore/Data/AppGroup.swift:105-150`）。
 - 迁移读取旧库已提交 WAL，经 SQLite backup 写入目标同目录的临时数据库，再切为 DELETE journal、验证快照、关闭连接后安装。安装前重新检查目标；仅空目标清理旧 sidecar，已存在目标用 `replaceItemAt`，缺失目标移动完整快照。旧库主文件及 WAL 不逐个搬移，成功后仍保留为备份；失败只清理临时快照，可再次重试（`Sources/LegadoCore/Data/AppGroup.swift:56-101`）。启动迁移应先于任何共享库写连接，同进程调用由锁串行化（`:25`、`:60-61`）。
 - Widget 的 `recentReading(databaseURL:)` 和 `coverURL(forBook:databaseURL:)` 都使用 `Configuration.readonly = true`，不创建缺失数据库或父目录，不做 schema 迁移；缺表/无记录/读取失败返回空态或 nil，可读取主 App 尚未 checkpoint 的已提交 WAL（`Sources/LegadoCore/Data/AppGroup.swift:34-39`、`:153-157`、`:176-212`）。
@@ -58,7 +58,7 @@
 ## 6. 跨模块依赖
 
 - 数据层只依赖 GRDB/Foundation/CryptoKit（`Package.swift:19`、`:28`），不反向依赖业务模块。
-- 使用方：`AppContainer` 创建 `AppDatabase` 与全部 Repository（`App/DI/Container.swift:87-118`）；Widget 仅用 `AppGroup` 只读查询（`Widget/LegadoWidget.swift:33-35`）；`BackupManager` / `AndroidBackupImporter` 直接使用 `AppDatabase` 与 Repository；`ProgressSync` 写 `BookRepository`（`ProgressSync.swift:68`）；`ReadRecordTracker` 写 `SystemRepository`；WebBook 的 `DefaultData` / `ImportService` / `BookSourceImporter` 依赖书源、RSS、搜索、系统 Repository。
+- 使用方：`AppContainer` 创建 `AppDatabase` 与全部 Repository（`App/DI/Container.swift:83-90`）；Widget 仅用 `AppGroup` 只读查询（`Widget/LegadoWidget.swift:33-35`）；`BackupManager` / `AndroidBackupImporter` 直接使用 `AppDatabase` 与 Repository；`ProgressSync` 写 `BookRepository`（`ProgressSync.swift:68`）；`ReadRecordTracker` 写 `SystemRepository`；WebBook 的 `DefaultData` / `ImportService` / `BookSourceImporter` 依赖书源、RSS、搜索、系统 Repository。
 - App 视图直接使用排序器与 `ColorHex`（`App/Views/BookshelfView.swift:37`；`App/Theme/AppTheme.swift:46`）。
 
 ## 7. 当前状态与限制
@@ -113,6 +113,6 @@
 - `PersistableSupport.swift:6` — 非 mutating 持久化包装
 - `BookshelfSorter.swift:25` — 内置/自定义分组过滤
 - `LocalPassword.swift:41` — SHA256 摘要
-- `App/DI/Container.swift:87` — App Group 迁移与容器装配
+- `App/DI/Container.swift:83` — App Group 迁移与容器装配
 - `Widget/LegadoWidget.swift:34` — Widget 读取共享库
 - `Tests/LegadoCoreTests/MigrationTests.swift:14` — schema 断言

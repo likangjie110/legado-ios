@@ -30,7 +30,7 @@
 
 ## 5. 与 Data / WebBook / App 的交互
 
-- `Container.importLocalFile` 导入后 `saveBook/saveChapters` 并写 `ChapterContentStore`（`App/DI/Container.swift:496-503`）。
+- `Container.importLocalFile` 导入后 `saveBook/saveChapters` 并写 `ChapterContentStore`（`App/DI/Container.swift:495-512`）。
 - `loc_book` 阅读时用 `TextFileReader` 直读文件，其余先查 store；网络正文经 `WebBook.getContentAwait`（`Sources/LegadoCore/WebBook/WebBook.swift:177`）后缓存原文，展示层再做替换净化（`App/Views/Reader/ReaderContainerView.swift:352-385`、`:434`）。
 - `ChapterDownloader` 复用 store 的 `exists/save`（`Sources/LegadoCore/Backup/ChapterDownloader.swift:14-33`）；`BookExporter` 应用 `ContentProcessor`（`BookExporter.swift:39`）；`BookSourceImporter.fetchText` 用 `TextDecoder` 处理 GBK（`BookSourceImporter.swift:207`）。
 - `TxtTocRule`/`ReadRecord` 定义于 `Sources/LegadoCore/Data/Records/System.swift:5`/`:36`，落库见 `BookRepository.swift:44`/`:93`。
@@ -75,4 +75,4 @@
 - `ContentProcessor.swift:185` — 入队前创建规则绝对 deadline
 - `Sources/LegadoCore/Parsers/ChapterContentStore.swift:48` — md5 缓存路径
 - `Sources/LegadoCore/WebBook/WebBook.swift:177` — 网络正文入口
-- `App/DI/Container.swift:496` — 本地导入落库并写缓存
+- `App/DI/Container.swift:495` — 本地导入落库并写缓存

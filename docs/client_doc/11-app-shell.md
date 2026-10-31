@@ -1,7 +1,7 @@
 # 11 App 壳层、依赖注入与全局服务
 
-> 状态：已核实（2026-10-24，基于当前工作区源码与启动失败/重试 UI 回归）
-> 来源：`App/*.swift`、`App/DI/Container.swift`、`App/Services/BookshelfRefresh.swift`、`App/Theme/AppTheme.swift`；README.md；docs/roadmap.md
+> 状态：已核实（2026-10-31，基于当前工作区源码与启动失败/重试 UI 回归）
+> 来源：`App/*.swift`、`App/DI/Container.swift`、`App/DI/ReplaceRuleExecutorStore.swift`、`App/DI/TtsViewModel.swift`、`App/DI/CookieProviderBox.swift`、`App/Services/BookshelfRefresh.swift`、`App/Theme/AppTheme.swift`；README.md；docs/roadmap.md
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 
 ## 1. 职责与边界
@@ -14,14 +14,14 @@ App 壳层负责进程启动、依赖容器构建、路由/深链分发、全局
 - 仅持久库成功打开后才挂载 `RootTabView` 并注入容器与路由；失败显示错误与重试，不提供可写书架（`App/LegadoApp.swift:22`、`:33`）。
 - 成功界面出现和回前台时异步消费 Share 文件；前台激活另补跑自动任务并排期后台刷新；本地文件 security scope 覆盖整个后台导入（`App/LegadoApp.swift:40`、`:48`、`:66`）。
 - `LegadoAppDelegate` 经 `@UIApplicationDelegateAdaptor` 接入：`willFinishLaunching` 按 `app_language` 写 `AppleLanguages`（重启生效）并注册 `BGTaskScheduler` 后台刷新，`supportedInterfaceOrientationsFor` 返回 `LegadoOrientation.current`（`App/LegadoAppDelegate.swift:19-35`）。
-- `AppContainer.load()` 只缓存成功容器；私有可抛错构造器迁移 App Group 旧库、打开持久库，成功后才装配 Repository 和服务；失败传给 `AppStartup.retry`，不回退内存库（`App/DI/Container.swift:11`、`:92`、`App/DI/AppStartup.swift:16`）。
-- 初始化后半段：安装默认书源/TXT 规则、按 `-uitest-seed-*` 预置测试数据，启动 `WebDavAutoBackup`、`ShelfAutoRefresher`、`RuleSubAutoRefresher` 三个常驻执行器（进程内轮询只在 App 活跃时执行），并按 `cleanup_cache_on_launch` 异步清缓存（`App/DI/Container.swift:133-189`）。
+- `AppContainer.load()` 只缓存成功容器；私有可抛错构造器迁移 App Group 旧库、打开持久库，成功后才装配 Repository 和服务；失败传给 `AppStartup.retry`，不回退内存库（`App/DI/Container.swift:11`、`:51`、`App/DI/AppStartup.swift:16`）。
+- 初始化后半段：安装默认书源/TXT 规则、按 `-uitest-seed-*` 预置测试数据，启动 `WebDavAutoBackup`、`ShelfAutoRefresher`、`RuleSubAutoRefresher` 三个常驻执行器（进程内轮询只在 App 活跃时执行），并按 `cleanup_cache_on_launch` 异步清缓存（`App/DI/Container.swift:105-162`）。
 - WebServer 不在启动时自动开启，由设置页手动 start/stop。
 
 ## 3. 依赖注入与响应式数据流
 
 - 视图通过 `@EnvironmentObject` 获取成功装配的容器与显式注入的路由；Web 服务页也显式传入该容器（`App/LegadoApp.swift:35`、`App/AppRouter.swift:24`、`App/Views/ToolViews.swift:10`）。
-- `AppContainer` 持有 `database`、`httpClient`、`books`、`sources`、`search`、`bookmarks`、`rss`、`cache`、`system`、`contentStore`、`tts`、`localPassword` 等（`App/DI/Container.swift:58-73`），并提供 `webBookContext()` 给网络/规则异步 API（`App/Views/SearchView.swift:304`）。
+- `AppContainer` 持有 `database`、`httpClient`、`books`、`sources`、`search`、`bookmarks`、`rss`、`cache`、`system`、`contentStore`、`tts`、`localPassword` 等（`App/DI/Container.swift:18-43`），并提供 `webBookContext()` 给网络/规则异步 API（`App/DI/Container.swift:423`、`App/Views/SearchView.swift:304`）。
 - 读取侧统一走 GRDB `ValueObservation` 包装的 `AsyncStream`（`Sources/LegadoCore/Data/Database.swift:41-43`），视图在 `.task { for await ... }` 中订阅（`App/Views/BookshelfView.swift:115-125`、`App/Views/SourceManagementView.swift:196-200`、`App/Views/RssViews.swift:98-102`）。
 - 写入侧直接在 MainActor 调仓库并用 `try?`（`App/Views/BookshelfView.swift:141`、`App/Views/SearchView.swift:401`）。
 - 跨页状态仅 `AppRouter` 的 `@Published`（tab / 深链 / pendingSearchText）与 `@AppStorage`/UserDefaults；无 ViewModel 层，页面以本地 `@State` 为主（`App/AppRouter.swift:11-20`）。
@@ -37,7 +37,7 @@ App 壳层负责进程启动、依赖容器构建、路由/深链分发、全局
   - `addToBookshelf` → 按 URL 匹配书源拉详情入架（`App/AppRouter.swift:85-99`）；
   - 未知 host 回书架。
 - 远程内容抓取/类型识别在 `App/AppRouter.swift:103-132`；主题导入写 `AppTheme.currentHex`（`App/AppRouter.swift:135-148`）。
-- 文件 URL 不走 Router：`LegadoApp.handleOpenURL` 对 txt/text/md/epub 开启安全作用域并异步调用 `importLocalFile`（解析/写库在后台任务，scope 覆盖整个任务；`App/LegadoApp.swift:44-57`、`App/DI/Container.swift:530-552`）。Share 收件箱同理异步消费（`App/DI/Container.swift:500-528`）。
+- 文件 URL 不走 Router：`LegadoApp.handleOpenURL` 对 txt/text/md/epub 开启安全作用域并异步调用 `importLocalFile`（解析/写库在后台任务，scope 覆盖整个任务；`App/LegadoApp.swift:44-57`、`App/DI/Container.swift:491-512`）。Share 收件箱同理异步消费（`App/DI/Container.swift:467-481`）。
 - URL scheme `legado` 由 XcodeGen 注册（`project.yml:52-54`）；未发现 Universal Link/Associated Domains。
 - UI 侧联动：`TabView(selection: $router.selectedTab)`（`App/Views/RootTabView.swift:40-53`）；`pendingOpenBook` 用 fullScreenCover 打开阅读器（`App/Views/RootTabView.swift:80-94`）；`pendingOpenURL` 确认后 `UIApplication.open`（`App/Views/RootTabView.swift:110-125`）；`importMessage` 用 toast 展示（`App/Views/RootTabView.swift:95`）。
 - `-uitest-deeplink` 启动参数由 `handleLaunchArgumentIfPresent()` 消费（`App/AppRouter.swift:29-37`；调用点 `App/Views/RootTabView.swift:55-57`）。
@@ -80,6 +80,9 @@ App 壳层负责进程启动、依赖容器构建、路由/深链分发、全局
 | `App/LegadoApp.swift` | App 入口、注入、URL/分享消费 |
 | `App/LegadoAppDelegate.swift` | 语言与方向 |
 | `App/DI/Container.swift` | 依赖容器与启动副作用 |
+| `App/DI/ReplaceRuleExecutorStore.swift` | 替换规则 JS 执行器缓存、超时弃用与重建上限 |
+| `App/DI/TtsViewModel.swift` | TTS SwiftUI 状态、高亮映射与定时停止 |
+| `App/DI/CookieProviderBox.swift` | 网络线程安全读取书源 Cookie |
 | `App/AppRouter.swift` | 深链路由与导入分发 |
 | `App/Views/RootTabView.swift` | 根容器与首启流程 |
 | `App/NetworkMonitor.swift`、`App/AudioSessionManager.swift`、`App/AudioNowPlayingManager.swift`、`App/WallpaperStore.swift` | 系统能力单例 |

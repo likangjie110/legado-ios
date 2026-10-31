@@ -1,7 +1,7 @@
 # 07 朗读与媒体核心（TTS / 音频播放 / 弹幕解析）
 
 > 状态：TTS / 音频状态机已核实（2026-10-24，基于当前工作区源码）；真机音频限制见第 8 节
-> 来源：`Sources/LegadoCore/Tts/`（2 文件）、`Sources/LegadoCore/Media/`（2 文件）；`App/DI/Container.swift` 中的 TTS 视图模型
+> 来源：`Sources/LegadoCore/Tts/`（2 文件）、`Sources/LegadoCore/Media/`（2 文件）；`App/DI/TtsViewModel.swift` 中的 TTS 视图模型
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 
 ## 1. TtsController 与引擎
@@ -9,13 +9,13 @@
 - `TtsEngine` 保留无参数 `onFinished` / `onWillSpeakRange` 协议，现有 fake 无需增加方法（`Sources/LegadoCore/Tts/TtsController.swift:5`）。系统引擎逐段保存 utterance 及回调快照（`:37`），`didFinish` / 范围通知仅接受当前 synthesizer + utterance；`didCancel` 清理当前段，不触发自然完成（`:69`、`:76`、`:81`）。
 - 队列由控制器维护 `texts/currentIndex/state`。公开只读 `sessionID: UUID` 在每次 `start` / `stop` / `jump` 时更新，包括 idle 时 stop、无文本时 jump；暂停恢复、段间推进及自然完成保持身份（`Sources/LegadoCore/Tts/TtsController.swift:103`、`:129`、`:139`、`:153`、`:166`、`:199`、`:232`）。
 - 每段回调捕获会话和段身份，旧会话及重复结束不进入新段；暂停期间属于当前段的终结事件只记一次，恢复后消费，避免 HTTP 下载失败或自然结束恰好撞上暂停后永久无声。stop/new start/jump 清除待消费事件（`Sources/LegadoCore/Tts/TtsController.swift:147`、`:206`、`:225`）。`onComplete` 仅在自然读到末段后触发并保留 session（`:245`）。
-- 定时停止用 deadline + 注入时钟，到期调用同一个 `stop()`，即使队列已自然结束也更新身份、取消旧续章等待（`Sources/LegadoCore/Tts/TtsController.swift:179`、`:189`）；App 每秒 tick（`App/DI/Container.swift:716`）。
+- 定时停止用 deadline + 注入时钟，到期调用同一个 `stop()`，即使队列已自然结束也更新身份、取消旧续章等待（`Sources/LegadoCore/Tts/TtsController.swift:179`、`:189`）；App 每秒 tick（`App/DI/TtsViewModel.swift:179-200`）。
 
 ## 2. 朗读与阅读器联动
 
-- `ReadAloudMapper`：视图模型按 `\n` 切段（`App/DI/Container.swift:621`），`segments(for:)` 构建映射（`Sources/LegadoCore/Reader/ReadAloudMapper.swift:82`）。
-- `willSpeakRange` 的段内 UTF-16 经 `sentence(forParagraph:)` 换算整章范围（`App/DI/Container.swift:678`；`ReadAloudMapper.swift:55`），阅读器据此高亮 / 自动翻页（`App/Views/Reader/ReaderView.swift:670`）。
-- 自动切章：自然完成回调携带完成时 UUID，在登记任务前、等待下一章后均与当前 session 比较；停止、新会话或离开可取消持有任务，迟到完成事件不得获取新会话许可（`App/DI/Container.swift:608`、`:742`；`App/Views/Reader/ReaderContainerView.swift:598`、`:616`）。
+- `ReadAloudMapper`：视图模型按 `\n` 切段（`App/DI/TtsViewModel.swift:90`），`segments(for:)` 构建映射（`Sources/LegadoCore/Reader/ReadAloudMapper.swift:82`）。
+- `willSpeakRange` 的段内 UTF-16 经 `sentence(forParagraph:)` 换算整章范围（`App/DI/TtsViewModel.swift:147`；`ReadAloudMapper.swift:55`），阅读器据此高亮 / 自动翻页（`App/Views/Reader/ReaderView.swift:670`）。
+- 自动切章：自然完成回调携带完成时 UUID，在登记任务前、等待下一章后均与当前 session 比较；停止、新会话或离开可取消持有任务，迟到完成事件不得获取新会话许可（`App/DI/TtsViewModel.swift:59-65`、`:202`；`App/Views/Reader/ReaderContainerView.swift:598`、`:616`）。
 - 后台：`.playback/.spokenAudio`（`App/AudioSessionManager.swift:13`）+ 启动调用（`App/LegadoApp.swift:12`）+ `UIBackgroundModes=audio`（`App/Info.plist:110`）；锁屏控制仅音频书接入（`App/Views/Media/MediaViews.swift:106`），TTS 未接。
 
 ## 3. HttpTtsEngine
@@ -43,7 +43,7 @@
 ## 6. 依赖
 
 - Rss 模型/仓库：`Sources/LegadoCore/Data/Records/Rss.swift:5`、`:147`、`Sources/LegadoCore/Data/Repositories/RssRepository.swift:33`、`:57`；`HttpTTS` 模型：`Sources/LegadoCore/Data/Records/System.swift:53`。
-- `RssSourceImporter` 由导入服务持久化 RSS 配置（`Sources/LegadoCore/WebBook/ImportService.swift:62`），App 通过 `importContent` 调用该服务（`App/DI/Container.swift:476`），局域网服务也直接解析 RSS 配置（`App/WebServerController.swift:216`）。
+- `RssSourceImporter` 由导入服务持久化 RSS 配置（`Sources/LegadoCore/WebBook/ImportService.swift:62`），App 通过 `importContent` 调用该服务（`App/DI/Container.swift:458`），局域网服务也直接解析 RSS 配置（`App/WebServerController.swift:216`）。
 - 三模块 Core 源文件不依赖 Parsers。
 
 ## 7. 当前状态与限制
@@ -80,9 +80,9 @@
 - `AudioPlayerController.swift:144` — `playPause` 未装载先 play
 - `AudioPlayerController.swift:196` — 按播放模式自动切歌及状态校验
 - `Sources/LegadoCore/Media/DanmakuParser.swift:42` — XML/JSON 格式判定入口
-- `App/DI/Container.swift:600` — `onComplete` 触发自动续章
+- `App/DI/TtsViewModel.swift:59` — `onComplete` 触发自动续章
 - `App/Views/Reader/ReaderContainerView.swift:599` — 按会话身份自动切章并续读
-- `App/DI/Container.swift:628` — `ReadAloudMapper` 高亮映射构建
+- `App/DI/TtsViewModel.swift:90` — `ReadAloudMapper` 高亮映射构建
 - `App/Views/Reader/ReaderView.swift:670` — 按朗读句自动翻页
 - `App/AudioSessionManager.swift:13` — 后台音频会话配置
 - `App/Info.plist:110` — `UIBackgroundModes audio`

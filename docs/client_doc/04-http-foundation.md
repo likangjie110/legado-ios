@@ -26,7 +26,7 @@
 - 解析支持 `ip domain` 与 `domain=ip` 两种写法，忽略空行与 `#` 注释；以“首个 token 含点即视为 IP”判定，因此 `example.com 1.2.3.4` 会被误判（`Sources/LegadoCore/Http/CustomHosts.swift:12-34`）。
 - `resolve` 命中时返回“改写 host 的 URL + 原 Host 值”（`CustomHosts.swift:37-43`）。
 - `CustomHostsURLProtocol`：静态 hosts 由 `NSLock` 保护（`CustomHostsURLProtocol.swift:12-17`）；`canInit` 要求命中映射且无 `handledKey`（`:32-35`）；`canonicalRequest` 重建请求、写 Host 头、复制 method/headers/timeout/body 并打 `handledKey` 防重入（`:37-48`），未复制 `httpBodyStream`；`startLoading` 经专属 ephemeral + TrustAll 会话发网（`:26-30`、`:50-68`）。
-- 映射为进程级全局单份；仅命中 host 的请求被拦截。App 在 DI 与配置中心写入（`App/DI/Container.swift:120-121`、`App/Views/ConfigSettingsView.swift:218-223`）。
+- 映射为进程级全局单份；仅命中 host 的请求被拦截。App 在 DI 与配置中心写入（`App/DI/Container.swift:91-94`、`App/Views/ConfigSettingsView.swift:218-223`）。
 
 ## 4. 图片与主题策略
 

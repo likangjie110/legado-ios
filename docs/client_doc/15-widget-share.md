@@ -27,7 +27,7 @@
 - 内容与专用 `share_import_receipts` 收据在同一 SQLite 事务内写入；收据键由任务路径和内容的 SHA-256 生成，缓存清理不会影响它。提交/读取失败保留文件；任务删除失败保留收据，重试仅清理已提交任务，不重复插入无 `id` 规则。任务删除成功后才清理收据，收据清理失败只留下无害记录。事务内还检查任务文件是否存在，防止文件/收据清理完成后旧快照重复入库（`Sources/LegadoCore/WebBook/ImportService.swift:36-49`、`:95-117`；`Sources/LegadoCore/Data/ShareInboxConsumer.swift:51-63`）。
 - `Report.imported` 是本次实际提交条数，`processed` 是成功清理的任务数，`failures` 包含任务 URL 与错误，`isEmpty` 表示无处理结果；删除失败时 `imported` 可大于 0，随后只做清理的重试返回 `imported = 0`（`Sources/LegadoCore/Data/ShareInboxConsumer.swift:5-18`、`:51-63`）。
 - 旧固定文件 `legado-share-import.txt` 在消费前先原子移动为独立任务；崩溃或导入失败后仍可扫描重试，后续相同文本的新投递拥有新任务身份。旧 `pendingItems` 读取 API 保留；正式消费者使用会报告目录/文件读取错误的入口（`Sources/LegadoCore/Data/ShareImportInbox.swift:39-54`、`:62-92`）。
-- 主 App 前台激活时调用异步 `container.importShareFile()`，后台执行 Core 消费，结果写入 `router.importMessage`；App 层只负责调度和展示（`App/LegadoApp.swift:41-48`；`App/DI/Container.swift:485-503`）。
+- 主 App 前台激活时调用异步 `container.importShareFile()`，后台执行 Core 消费，结果写入 `router.importMessage`；App 层只负责调度和展示（`App/LegadoApp.swift:41-48`；`App/DI/Container.swift:467-481`）。
 - 订阅应用复用 `RuleSubscriptionService(importService:).apply(text:type:) -> (applied: Int, error: String?)`，类型为 0 书源、1 RSS、2 正文替换、3 TXT 目录；解析/保存/提交失败返回 0 和错误，不写订阅元数据。普通导入继续兼容单对象/数组及书源、RSS 的宽松解析（`Sources/LegadoCore/WebBook/RuleSubscriptionService.swift:3-23`；`Sources/LegadoCore/WebBook/ImportService.swift:27-29`、`:57-86`、`:131-136`）。
 
 ## 3. 当前状态与限制
@@ -59,6 +59,6 @@
 - `Sources/LegadoCore/WebBook/ImportService.swift:95` — 内容与专用收据同事务
 - `Sources/LegadoCore/WebBook/RuleSubscriptionService.swift:13` — 可测订阅应用
 - `App/LegadoApp.swift:47` — 前台激活消费 Share 文件
-- `App/DI/Container.swift:485` — `importShareFile` 后台调度 Core 消费
+- `App/DI/Container.swift:467` — `importShareFile` 后台调度 Core 消费
 - `project.yml:117` — Share target 共享 Foundation 入队源文件
 - `project.yml:52` — 注册 `legado` URL scheme

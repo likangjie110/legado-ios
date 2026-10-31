@@ -40,15 +40,15 @@
 
 - `BookSourceImporter.parse` 支持数组或单对象，`bookSourceUrl` 为空则丢弃（`BookSourceImporter.swift:7-17`、`:30-34`）；rule 字段字符串原样、对象/数组序列化为字符串（`:71-78`）；export 反向还原为对象（`:20-26`、`:101-142`）。
 - 网络导入仅接受 http(s)（`:191-194`）；`rawData + TextDecoder` 自动编码（`:197-208`）；`importParsed` 先快照已有 `bookSourceUrl`，逐条计 new/updated 并 upsert（`:228-255`）；主键 `bookSourceUrl`，仓库用 `grdbUpsert`（`BookSourceRepository.swift:61-64`）。二维码/粘贴由 `importScanned` 按 http 前缀路由（`:266-276`）。
-- `ImportRecognizer` 按字段判型（`ImportRecognizer.swift:31-64`）；六类 `ImportService` 导入在目标仓库单事务提交，失败返回错误和 0，避免部分写入或成功误报（`Sources/LegadoCore/WebBook/ImportService.swift:24`、`:91`）。订阅复用 `RuleSubscriptionService.apply`，只返回真实提交条数，失败不推进更新时间（`Sources/LegadoCore/WebBook/RuleSubscriptionService.swift:13`、`App/DI/Container.swift:461`、`App/RuleSubAutoRefresher.swift:51`）。
+- `ImportRecognizer` 按字段判型（`ImportRecognizer.swift:31-64`）；六类 `ImportService` 导入在目标仓库单事务提交，失败返回错误和 0，避免部分写入或成功误报（`Sources/LegadoCore/WebBook/ImportService.swift:24`、`:91`）。订阅复用 `RuleSubscriptionService.apply`，只返回真实提交条数，失败不推进更新时间（`Sources/LegadoCore/WebBook/RuleSubscriptionService.swift:13`、`App/DI/Container.swift:442`、`App/RuleSubAutoRefresher.swift:51`）。
 - `DefaultData` 仅在书源表为空时安装内置 `defaultBookSources.json`（`DefaultData.swift:8-18`；资源已由 `Package.swift:33-38` 声明并进入 bundle）。TXT 目录默认 4 条、按 name 幂等补缺（`:21-61`）；默认词典规则（`:66-88`）。
 - `CheckSource` 默认 180s、关键词“我的”（`CheckSource.swift:4-33`）；搜索 → 发现 → 详情 → 目录首章 → 正文（`:69-171`）；域检查仅判 http(s)（`:80-85`）；发现直接拉 `exploreUrl`，不解析 `exploreKinds`（`:109-125`）；`checkInfo=false` 时跳过后续（`:144`）；超时包装（`:174-186`）。
 
 ## 6. JS / WKWebView / Cookie
 
-- `WebJsExecutor` 协议（`WebJsExecutor.swift:4-6`）；`WKWebViewJsExecutor` 每次新建 WKWebView、载 HTML、固定等 1.5s 后执行 JS（`:13-33`）；App 注入（`App/DI/Container.swift:417-424`），`AnalyzeUrl` 的 `webView`/`webJs` 选项使用（`AnalyzeUrl.swift:292-304`）。
+- `WebJsExecutor` 协议（`WebJsExecutor.swift:4-6`）；`WKWebViewJsExecutor` 每次新建 WKWebView、载 HTML、固定等 1.5s 后执行 JS（`:13-33`）；App 注入（`App/DI/Container.swift:423-429`），`AnalyzeUrl` 的 `webView`/`webJs` 选项使用（`AnalyzeUrl.swift:292-304`）。
 - `CFChallengeDetector` 仅检测标题 “just a moment” 与 HTML 的 challenge-platform/cf-chl/attention required（`CFChallengeDetector.swift:16-19`、`:29-39`），内置浏览器据此提示（`App/Views/WebBrowserView.swift:276-295`），不绕过。
-- `CookieJar` 负责序列化/解析/域过滤/合并（`CookieJar.swift:17-93`）；登录页从 `WKHTTPCookieStore` + `document.cookie` 抓取并按 `loginUrl ∪ bookSourceUrl` 过滤（`App/Views/SourceLoginView.swift:220-247`），持久化后由 `cookieProvider` 注入（`App/DI/Container.swift:709-719`；`WebBook.swift:354-373`）。`enabledCookieJar` 未被检查。
+- `CookieJar` 负责序列化/解析/域过滤/合并（`CookieJar.swift:17-93`）；登录页从 `WKHTTPCookieStore` + `document.cookie` 抓取并按 `loginUrl ∪ bookSourceUrl` 过滤（`App/Views/SourceLoginView.swift:220-247`），持久化后由 `CookieProviderBox` 注入（`App/DI/CookieProviderBox.swift:5-14`；`WebBook.swift:354-373`）。`enabledCookieJar` 未被检查。
 - `SourceBridgeRegistry` 以内存字典按 `sourceUrl` 复用 `DefaultJavaSourceBridge`，支持 `java.put/get` 跨请求（`SourceBridgeRegistry.swift:7-21`），测试可 reset（`:24-28`）。
 
 ## 7. 书架辅助
@@ -121,4 +121,4 @@
 - `Sources/LegadoCore/WebBook/ExploreKindResolver.swift:8` — exploreUrl JS/JSON 解析
 - `Sources/LegadoCore/WebBook/ExploreUrlBuilder.swift:6` — 分类模板占位替换
 - `Sources/LegadoCore/WebBook/BookshelfUrlImporter.swift:54` — URL 导入详情+目录
-- `App/DI/Container.swift:417` — `webBookContext` 注入 WebView/Cookie
+- `App/DI/Container.swift:423` — `webBookContext` 注入 WebView/Cookie

@@ -18,49 +18,8 @@ final class AppContainer: ObservableObject {
     let database: AppDatabase
     let httpClient: HttpClient
 
-    /// 替换规则 JS 执行器（懒创建并缓存，避免每章新建 JSContext）。
-    /// 仅当存在 JS 替换规则时才触发创建；bridge key 按当前书源分流。
-    /// P1-b 修复：改为按 `sourceKey` 缓存，避免不同书源共用同一 executor ——
-    /// 否则首个创建的书源会占住缓存的 bridge（`key`/`source.put/get` 存储泄漏到其它书源）。
-    /// 替换规则 JS 执行器缓存锁：读写 `_replaceRuleJsExecutors` / `_replaceJsExecutorDiscardCount` 时加锁，
-    /// 避免主线程 `discardReplaceRuleJsExecutor` 与（Swift 5 宽松模式下可能来自后台的）
-    /// `replaceRuleJsExecutor` 并发访问字典造成数据竞争（P2-1）。
-    private let replaceJsExecutorLock = NSLock()
-    private var _replaceRuleJsExecutors: [String: any JSScriptExecutor] = [:]
-    /// 各 sourceKey 的替换规则 JS 执行器已弃用次数（超时重建次数）。
-    private var _replaceJsExecutorDiscardCount: [String: Int] = [:]
-    /// 同一书源的重建上限 K：超时弃用达该次数后，本会话内不再为该源重建 JS 执行器
-    /// （视为卡死源，放弃 JS 替换），避免「新建 engine→卡死→再弃用」的孤儿线程/JSContext 泄漏循环。
-    /// ponytail: 每个被弃用且在途卡死的 executor 会泄漏 1 个忙碌队列线程；因有 K 上限，
-    /// 同一书源的孤儿线程数硬上限为 K（而非「每源 1 个」或随重试次数无限增长）。
-    private static let replaceJsExecutorMaxRebuilds = 3
-
-    func replaceRuleJsExecutor(sourceKey: String) -> (any JSScriptExecutor)? {
-        let key = sourceKey.isEmpty ? "replace-rule" : sourceKey
-        replaceJsExecutorLock.lock()
-        defer { replaceJsExecutorLock.unlock() }
-        // 超时弃用达到上限：本会话内不再为该源重建（避免泄漏循环），返回 nil 走无 JS 字面替换路径
-        if (_replaceJsExecutorDiscardCount[key] ?? 0) >= Self.replaceJsExecutorMaxRebuilds {
-            return nil
-        }
-        if let cached = _replaceRuleJsExecutors[key] { return cached }
-        let bridge = DefaultJavaSourceBridge(key: key, client: httpClient)
-        let engine = LegadoScriptEngine(bridge: bridge)
-        _replaceRuleJsExecutors[key] = engine
-        return engine
-    }
-
-    /// 替换规则 JS 求值超时弃用（由 `ContentProcessor.onExecutorTimeout` 注入回调）。
-    /// 超时后从缓存移除对应 executor 并累计弃用次数；下次 `replaceRuleJsExecutor` 惰性重建新 engine
-    /// （重建次数达到 `replaceJsExecutorMaxRebuilds` 后不再重建）。
-    private func discardReplaceRuleJsExecutor(oid: ObjectIdentifier) {
-        replaceJsExecutorLock.lock()
-        defer { replaceJsExecutorLock.unlock() }
-        if let key = _replaceRuleJsExecutors.first(where: { ObjectIdentifier($0.value) == oid })?.key {
-            _replaceRuleJsExecutors.removeValue(forKey: key)
-            _replaceJsExecutorDiscardCount[key, default: 0] += 1
-        }
-    }
+    /// 替换规则 JS 执行器缓存与超时重建状态。
+    private let replaceRuleExecutors: ReplaceRuleExecutorStore
 
     // 数据访问层
     let books: BookRepository
@@ -90,36 +49,36 @@ final class AppContainer: ObservableObject {
     private var ruleSubAutoRefresh: RuleSubAutoRefresher?
 
     private init() throws {
-            // 迁移旧库到 App Group 共享容器（Widget 共用；无容器环境回退 Application Support）
-            try AppGroup.migrateLegacyDatabase()
-            let dbURL = AppGroup.sharedDatabaseURL()
-            let contentDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            // UI 测试确定性：-uitest-reset 启动参数清空数据库与章节缓存（每次全新状态）
-            if ProcessInfo.processInfo.arguments.contains("-uitest-reset") {
-                for suffix in ["", "-wal", "-shm"] {
-                    try? FileManager.default.removeItem(at: URL(fileURLWithPath: dbURL.path + suffix))
-                }
-                try? FileManager.default.removeItem(at: contentDir.appendingPathComponent("legado"))
-                UserDefaults.standard.removeObject(forKey: "hasSeenWelcome")
-                UserDefaults.standard.removeObject(forKey: "hasAgreedPrivacy")
-                UserDefaults.standard.removeObject(forKey: "search_concurrency")
-                UserDefaults.standard.removeObject(forKey: "reader_font_size")
-                UserDefaults.standard.removeObject(forKey: "reader_line_height")
-                UserDefaults.standard.removeObject(forKey: "reader_chinese_mode")
-                UserDefaults.standard.removeObject(forKey: "reader_page_mode")
-                UserDefaults.standard.removeObject(forKey: "reader_page_animation")
-                UserDefaults.standard.removeObject(forKey: "reader_tap_layout")
-                UserDefaults.standard.removeObject(forKey: "app_language")
-                UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+        // 迁移旧库到 App Group 共享容器（Widget 共用；无容器环境回退 Application Support）
+        try AppGroup.migrateLegacyDatabase()
+        let dbURL = AppGroup.sharedDatabaseURL()
+        let contentDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        // UI 测试确定性：-uitest-reset 启动参数清空数据库与章节缓存（每次全新状态）
+        if ProcessInfo.processInfo.arguments.contains("-uitest-reset") {
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(at: URL(fileURLWithPath: dbURL.path + suffix))
             }
-            var databasePath = dbURL.path
-            #if DEBUG
+            try? FileManager.default.removeItem(at: contentDir.appendingPathComponent("legado"))
+            UserDefaults.standard.removeObject(forKey: "hasSeenWelcome")
+            UserDefaults.standard.removeObject(forKey: "hasAgreedPrivacy")
+            UserDefaults.standard.removeObject(forKey: "search_concurrency")
+            UserDefaults.standard.removeObject(forKey: "reader_font_size")
+            UserDefaults.standard.removeObject(forKey: "reader_line_height")
+            UserDefaults.standard.removeObject(forKey: "reader_chinese_mode")
+            UserDefaults.standard.removeObject(forKey: "reader_page_mode")
+            UserDefaults.standard.removeObject(forKey: "reader_page_animation")
+            UserDefaults.standard.removeObject(forKey: "reader_tap_layout")
+            UserDefaults.standard.removeObject(forKey: "app_language")
+            UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+        }
+        var databasePath = dbURL.path
+        #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-uitest-database-failure") {
                 // 走真实的打开失败路径，测试不能绕过错误处理直接指定界面状态。
                 databasePath = "/dev/null/legado-startup-test.db"
             }
-            #endif
-            database = try AppDatabase.open(at: databasePath)
+        #endif
+        database = try AppDatabase.open(at: databasePath)
 
         let queue = database.dbQueue
         books = BookRepository(db: queue)
@@ -130,6 +89,7 @@ final class AppContainer: ObservableObject {
         cache = CacheRepository(db: queue)
         system = SystemRepository(db: queue)
         httpClient = HttpClient()
+        replaceRuleExecutors = ReplaceRuleExecutorStore(client: httpClient)
         httpClient.userAgentProvider = { UserDefaults.standard.string(forKey: "http_user_agent") }
         HttpClient.setCustomHosts(CustomHosts(UserDefaults.standard.string(forKey: "custom_hosts") ?? ""))
         contentStore = ChapterContentStore()
@@ -139,7 +99,7 @@ final class AppContainer: ObservableObject {
         // 替换规则 JS 超时 → 弃用缓存的执行器（下次惰性重建新 engine）；回调可能来自任意线程，切回主线程处理
         ContentProcessor.onExecutorTimeout = { [weak self] oid in
             Task { @MainActor in
-                self?.discardReplaceRuleJsExecutor(oid: oid)
+                self?.replaceRuleExecutors.discardExecutor(objectID: oid)
             }
         }
         // 首次启动安装默认书源（搜索可用）与默认 TXT 目录规则（本地/远程导入可用）
@@ -201,6 +161,10 @@ final class AppContainer: ObservableObject {
         }
     }
 
+    func replaceRuleJsExecutor(sourceKey: String) -> (any JSScriptExecutor)? {
+        replaceRuleExecutors.executor(sourceKey: sourceKey)
+    }
+
     /// 预置"书源不存在"的书：打开阅读器应进入失败态（未找到书源），无网络依赖
     private func seedBadBookUITestData() throws {
         var book = Book()
@@ -231,8 +195,10 @@ final class AppContainer: ObservableObject {
 
     /// 预置 Share 收件箱任务文件（清空旧收件箱，保证 UI 测试确定性）。
     private func seedShareInboxUITestData() {
-        guard let dir = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: "group.io.legado.app") else { return }
+        guard
+            let dir = FileManager.default.containerURL(
+                forSecurityApplicationGroupIdentifier: "group.io.legado.app")
+        else { return }
         let inbox = dir.appendingPathComponent(ShareImportInbox.directoryName, isDirectory: true)
         try? FileManager.default.removeItem(at: inbox)
         try? FileManager.default.removeItem(at: dir.appendingPathComponent(ShareImportInbox.legacyFileName))
@@ -251,8 +217,10 @@ final class AppContainer: ObservableObject {
             name: "UI漫画书", type: 2,
             chapterURLs: ["https://uitest-manga.com/ch1", "https://uitest-manga.com/ch2"],
             chapterTitles: ["第一章 漫画", "第二章 漫画"],
-            contents: ["https://uitest-manga.com/1.jpg\nhttps://uitest-manga.com/2.jpg",
-                       "https://uitest-manga.com/3.jpg"])
+            contents: [
+                "https://uitest-manga.com/1.jpg\nhttps://uitest-manga.com/2.jpg",
+                "https://uitest-manga.com/3.jpg",
+            ])
         try seedMediaBook(
             name: "UI视频书", type: 3,
             chapterURLs: ["https://uitest-video.com/1.mp4", "https://uitest-video.com/2.mp4"],
@@ -260,9 +228,11 @@ final class AppContainer: ObservableObject {
             contents: [nil, nil])
     }
 
-    private func seedMediaBook(name: String, type: Int64,
-                               chapterURLs: [String], chapterTitles: [String],
-                               contents: [String?]) throws {
+    private func seedMediaBook(
+        name: String, type: Int64,
+        chapterURLs: [String], chapterTitles: [String],
+        contents: [String?]
+    ) throws {
         let bookUrl = "loc://uitest/\(type)"
         var book = Book()
         book.bookUrl = bookUrl
@@ -351,14 +321,18 @@ final class AppContainer: ObservableObject {
         record.lastRead = Int64(Date().timeIntervalSince1970 * 1000)
         try system.saveReadRecord(record)
 
-        try cache.put("uitest-cache", value: "缓存值",
-                      deadline: Int64(Date().timeIntervalSince1970 * 1000) + 60_000)
-        try cache.put("uitest-expired", value: "已过期",
-                      deadline: Int64(Date().timeIntervalSince1970 * 1000) - 60_000)
+        try cache.put(
+            "uitest-cache", value: "缓存值",
+            deadline: Int64(Date().timeIntervalSince1970 * 1000) + 60_000)
+        try cache.put(
+            "uitest-expired", value: "已过期",
+            deadline: Int64(Date().timeIntervalSince1970 * 1000) - 60_000)
         try cache.saveCookie(url: "https://uitest-cookie.com", cookie: "session=abc123")
 
-        try search.saveKeyword(SearchKeyword(word: "完美世界", usage: 1,
-                                             lastUseTime: Int64(Date().timeIntervalSince1970 * 1000)))
+        try search.saveKeyword(
+            SearchKeyword(
+                word: "完美世界", usage: 1,
+                lastUseTime: Int64(Date().timeIntervalSince1970 * 1000)))
 
         // 文件管理测试数据
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
@@ -390,7 +364,7 @@ final class AppContainer: ObservableObject {
         var login = BookSource()
         login.bookSourceUrl = "https://uitest-login-source.com"
         login.bookSourceName = "UI登录源"
-        login.customOrder = -1 // 保证排在最前，SourceLoginView 默认选中它
+        login.customOrder = -1  // 保证排在最前，SourceLoginView 默认选中它
         login.enabled = true
         login.enabledExplore = true
         login.loginUrl = Self.mockLoginPageURL()
@@ -420,7 +394,7 @@ final class AppContainer: ObservableObject {
 
         let baseContents = [
             "夜已深，漆黑一片，景物不可见。但山中并不宁静，猛兽咆哮，震动山河，万木摇颤，乱叶簌簌坠落。\n\n这是一段用于 UI 自动化测试的正文内容，长度足够长以验证阅读器分页渲染效果，同时包含多段落以验证段落换行是否正常显示。\n\n群山万壑间，洪荒猛兽横行，第三段用于验证多段落文本在阅读页中的换行渲染，确保每个段落都从新行开始。",
-            "第二章 测试内容，同样足够长的正文文本用于阅读器验证，确保分页与翻页正常工作。\n\n这是第二章的第二个段落，用于验证切换章节后多段落渲染依然正确。"
+            "第二章 测试内容，同样足够长的正文文本用于阅读器验证，确保分页与翻页正常工作。\n\n这是第二章的第二个段落，用于验证切换章节后多段落渲染依然正确。",
         ]
         let longFeed = ProcessInfo.processInfo.arguments.contains("-uitest-reader-long-feed")
         let contents = baseContents.enumerated().map { index, text in
@@ -468,8 +442,9 @@ final class AppContainer: ObservableObject {
     func applyRuleSub(url: String, type: Int64) async -> (applied: Int, error: String?) {
         do {
             let text = try await BookSourceImporter.fetchText(url: url, client: httpClient)
-            let service = RuleSubscriptionService(importService:
-                ImportService(sources: sources, rss: rss, search: search, system: system))
+            let service = RuleSubscriptionService(
+                importService:
+                    ImportService(sources: sources, rss: rss, search: search, system: system))
             return await Task.detached(priority: .utility) {
                 service.apply(text: text, type: type)
             }.value
@@ -490,11 +465,14 @@ final class AppContainer: ObservableObject {
     /// 返回导入结果提示（无待处理文件返回 nil）。
     @discardableResult
     func importShareFile() async -> String? {
-        let consumer = ShareInboxConsumer(importService:
-            ImportService(sources: sources, rss: rss, search: search, system: system))
+        let consumer = ShareInboxConsumer(
+            importService:
+                ImportService(sources: sources, rss: rss, search: search, system: system))
         return await Task.detached(priority: .userInitiated) {
-            guard let dir = FileManager.default.containerURL(
-                forSecurityApplicationGroupIdentifier: AppGroup.id) else { return nil }
+            guard
+                let dir = FileManager.default.containerURL(
+                    forSecurityApplicationGroupIdentifier: AppGroup.id)
+            else { return nil }
             let report = consumer.consume(in: dir)
             guard !report.isBusy, !report.isEmpty else { return nil }
             let imported = report.imported
@@ -519,16 +497,16 @@ final class AppContainer: ObservableObject {
         let contentStore = self.contentStore
         let system = self.system
         return try await Task.detached(priority: .userInitiated) {
-                let rules = (try? system.allTxtTocRules()) ?? []
-                let imported = try LocalBookImporter.importFile(url: url, tocRules: rules)
-                try books.saveBook(imported.book)
-                try books.saveChapters(imported.chapters)
-                for (i, chapter) in imported.chapters.enumerated() {
-                    try contentStore.save(
-                        bookUrl: imported.book.bookUrl, chapterUrl: chapter.url,
-                        content: i < imported.contents.count ? imported.contents[i] : "")
-                }
-                return imported.book.name
+            let rules = (try? system.allTxtTocRules()) ?? []
+            let imported = try LocalBookImporter.importFile(url: url, tocRules: rules)
+            try books.saveBook(imported.book)
+            try books.saveChapters(imported.chapters)
+            for (i, chapter) in imported.chapters.enumerated() {
+                try contentStore.save(
+                    bookUrl: imported.book.bookUrl, chapterUrl: chapter.url,
+                    content: i < imported.contents.count ? imported.contents[i] : "")
+            }
+            return imported.book.name
         }.value
     }
 
@@ -539,219 +517,5 @@ final class AppContainer: ObservableObject {
         await autoBackup?.runNow(allowInBackground: allowInBackground)
         await shelfAutoRefresh?.runNow(allowInBackground: allowInBackground)
         await ruleSubAutoRefresh?.runNow(allowInBackground: allowInBackground)
-    }
-}
-
-/// TTS 的 SwiftUI 桥接（TtsController 为纯逻辑类）
-@MainActor
-final class TtsViewModel: ObservableObject {
-    @Published private(set) var state: TtsController.State = .idle
-    @Published private(set) var currentIndex = 0
-    @Published var rate: Float = UserDefaults.standard.object(forKey: "tts_rate") as? Float ?? 0.5
-    @Published var pitch: Float = UserDefaults.standard.object(forKey: "tts_pitch") as? Float ?? 1.0
-    /// 定时停止剩余秒数（nil 未开启；P1-4）
-    @Published private(set) var timerRemaining: Int?
-    /// 朗读队列自然结束回调（用于阅读器自动切章）
-    var onFinished: ((UUID) -> Void)?
-    /// 是否为「朗读选中」短读（结束时不应自动切下一章）
-    private(set) var isReadingSelection = false
-    /// 当前朗读句在整章文本中的全局 UTF-16 范围（nil 未朗读；用于高亮与自动翻页；4.6）
-    @Published private(set) var highlightRange: NSRange?
-    /// 当前朗读段落下标（整章段落序列下标；4.6）
-    @Published private(set) var highlightParagraph: Int?
-
-    private var controller: TtsController
-    private var texts: [String] = []
-    /// 当前朗读整章的句子/段落映射（4.6）。朗读选中片段时为 nil。
-    private var segments: ReadAloudSegments?
-    private var timerTask: Task<Void, Never>?
-
-    init(engine: (any TtsEngine)? = nil) {
-        if let engine {
-            controller = TtsController(engine: engine)
-        } else {
-            controller = TtsController(engine: AVSpeechTtsEngine())
-        }
-        controller.rate = UserDefaults.standard.object(forKey: "tts_rate") as? Float ?? 0.5
-        controller.pitch = UserDefaults.standard.object(forKey: "tts_pitch") as? Float ?? 1.0
-        wireController()
-    }
-
-    /// 切换 TTS 引擎（如 HTTP TTS 配置）
-    func setEngine(_ engine: any TtsEngine) {
-        let wasActive = controller.isActive
-        controller.stop()
-        controller = TtsController(engine: engine)
-        controller.rate = rate
-        controller.pitch = pitch
-        wireController()
-        if wasActive, !texts.isEmpty {
-            controller.start(texts)
-        }
-    }
-
-    /// 统一接线控制器回调（初始化/切换引擎共用）。
-    private func wireController() {
-        controller.onStateChange = { [weak self] state, index in
-            guard let self else { return }
-            self.state = state
-            self.currentIndex = index
-            if state == .idle {
-                self.highlightRange = nil
-                self.highlightParagraph = nil
-            } else if state == .playing {
-                self.updateParagraphHighlight(index)
-            }
-        }
-        // 自动续章只响应对列自然结束；手动 stop 不再触发（停止朗读不应跳到下一章）
-        let wiredController = controller
-        controller.onComplete = { [weak self, weak wiredController] in
-            guard let self, let wiredController, self.controller === wiredController else { return }
-            self.onFinished?(wiredController.sessionID)
-        }
-        controller.onCurrentRange = { [weak self] range in
-            self?.handleSpeakRange(range)
-        }
-    }
-
-    /// 朗读文本（按段落分段；整章，启用高亮映射）
-    func speak(_ text: String) {
-        isReadingSelection = false
-        enqueue(text, buildHighlight: true)
-    }
-
-    /// 朗读选中的一段/一词（短读；结束后不自动切章，见 advanceForTTS 的 isReadingSelection 分支）。
-    /// 不进入整章高亮映射（highlightRange 置空，避免错误高亮）。
-    func speakSelection(_ text: String) {
-        isReadingSelection = true
-        enqueue(text, buildHighlight: false)
-    }
-
-    private func enqueue(_ text: String, buildHighlight: Bool) {
-        let paragraphs = text.components(separatedBy: "\n").map {
-            $0.trimmingCharacters(in: .whitespacesAndNewlines)
-        }.filter { !$0.isEmpty }
-        guard !paragraphs.isEmpty else { return }
-        texts = paragraphs
-        if buildHighlight {
-            segments = ReadAloudMapper.segments(for: text)
-            highlightParagraph = nil
-            highlightRange = nil
-        } else {
-            segments = nil
-            highlightRange = nil
-            highlightParagraph = nil
-        }
-        controller.rate = rate
-        controller.pitch = pitch
-        controller.start(texts)
-    }
-
-    /// 取消「朗读选中」标记（读完或手动停止后调用）。
-    func clearSelectionReading() {
-        isReadingSelection = false
-    }
-
-    func toggle() {
-        switch controller.state {
-        case .idle:
-            guard !texts.isEmpty else { return }
-            controller.start(texts)
-        case .playing:
-            controller.pause()
-        case .paused:
-            controller.resume()
-        }
-    }
-
-    func stop() {
-        controller.stop()
-    }
-
-    /// 当前朗读段数
-    var segmentCount: Int { texts.count }
-
-    /// 当前朗读段下标（整章段落序列下标；供高亮定位）
-    var currentParagraph: Int { controller.currentIndex }
-
-    // MARK: - 朗读高亮映射（4.6）
-
-    /// 随段切换更新「当前段落」级高亮（在 willSpeakRange 尚未给出的间隙按段渲染）。
-    private func updateParagraphHighlight(_ index: Int) {
-        guard let segments else { return }
-        highlightParagraph = index
-        highlightRange = segments.paragraphGlobalRange(index)
-    }
-
-    /// AVSpeech willSpeakRange：把段内范围映射为整章句子范围并发布。
-    private func handleSpeakRange(_ range: NSRange) {
-        guard !isReadingSelection, let segments else { return }
-        guard let sentence = segments.sentence(forParagraph: controller.currentIndex, rangeInParagraph: range) else { return }
-        highlightRange = sentence.globalRange
-        highlightParagraph = sentence.paragraphIndex
-    }
-
-    /// 下一段（越界无操作）
-    func nextSegment() {
-        controller.jump(to: currentIndex + 1)
-    }
-
-    /// 上一段（越界无操作）
-    func previousSegment() {
-        controller.jump(to: currentIndex - 1)
-    }
-
-    /// 开启定时停止（分钟），超时自动停止；0 取消（P1-4）
-    func startTimer(minutes: Int) {
-        controller.startTimer(minutes * 60)
-        updateRemaining()
-        startTicking()
-    }
-
-    func cancelTimer() {
-        controller.cancelTimer()
-        timerRemaining = nil
-        timerTask?.cancel()
-        timerTask = nil
-    }
-
-    /// 每秒检查定时并刷新剩余时间
-    private func startTicking() {
-        timerTask?.cancel()
-        timerTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                guard let self else { return }
-                self.controller.tick()
-                self.updateRemaining()
-            }
-        }
-    }
-
-    private func updateRemaining() {
-        guard let deadline = controller.timerDeadline else {
-            timerRemaining = nil
-            return
-        }
-        let remain = Int(deadline.timeIntervalSince(Date()))
-        timerRemaining = max(remain, 0)
-    }
-
-    var isActive: Bool { controller.isActive }
-    /// 自然完成保持身份；停止、重启、跳段或换引擎使等待中的自动续章失效。
-    var sessionID: UUID { controller.sessionID }
-}
-
-/// 非隔离的登录 Cookie 读取盒：网络线程从 cookies 表按书源 URL 读取 Cookie。
-/// （GRDB DatabaseQueue 线程安全；避免 @MainActor AppContainer 被跨线程访问）
-final class CookieProviderBox {
-    private let repo: CacheRepository
-
-    init(repo: CacheRepository) {
-        self.repo = repo
-    }
-
-    func cookie(for url: String) -> String? {
-        try? repo.getCookie(url: url)
     }
 }

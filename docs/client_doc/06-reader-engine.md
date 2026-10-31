@@ -39,7 +39,7 @@
 
 - App 阅读器：`AppContainer` 提供 `contentStore`、`tts`；`ReaderContainerView` 取章节、正文、进度、预下载；`ReaderView` 调分页、点击区、朗读映射（详见 `13-reader-ui.md`）。
 - 章节内容：`loc_book` 直读文件，其余查 `ChapterContentStore`，网络正文经 `WebBook.getContentAwait` 后缓存原文；取正文与错误以返回值携带，由阅读器校验章节身份后写状态（`App/Views/Reader/ReaderContainerView.swift:349-420`）。
-- `ChapterDownloader` 复用 `ChapterContentStore.exists/save`；`ReadRecordTracker` 写 `SystemRepository`；`ContentProcessor` 在展示层做替换净化（`App/DI/Container.swift:496-503`）。
+- `ChapterDownloader` 复用 `ChapterContentStore.exists/save`；`ReadRecordTracker` 写 `SystemRepository`；`ContentProcessor` 在展示层做替换净化（`App/DI/Container.swift:495-512`）。
 - `ChapterListFilter`、`ReaderTapZone`、`ReaderBookPaginationMap` 等为纯函数/值类型，可直接在 macOS 单测；App 容器持有已测页数并把页码映射交给 Core（`Sources/LegadoCore/Reader/ReaderBookPaginationMap.swift:11`、`App/Views/Reader/ReaderContainerView.swift:86`）。
 
 ## 5. 当前状态与限制

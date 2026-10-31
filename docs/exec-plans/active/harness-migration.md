@@ -5,9 +5,9 @@
 - 项目 / 仓库：legado-ios（SwiftPM Core + iOS App）
 - 分支：`harnessing`（本地初始化，未设置 remote）
 - 计划版本 / 日期：v1 / 2026-10-31
-- 状态：执行中（阶段 1–3 已完成；阶段 4 / R1、R2、R3 已完成，R4 视图切片已完成，装配与 T1 待继续）
+- 状态：执行中（阶段 1–3 已完成；阶段 4 / R1、R2、R3、R4 已完成，T1 待继续）
 - 适用规则：[`docs/turn-project-to-harness-rules.md`](../../turn-project-to-harness-rules.md)
-- 当前范围：按完整目标推进五阶段；R1、R2、R3 完成并通过本地门禁，R4 已完成 Phase 3 视图拆分，下一步处理 DI 装配与测试组织
+- 当前范围：按完整目标推进五阶段；R1–R4 已完成并通过本地门禁，下一步处理 T1 测试组织与阶段 5 证据
 
 ## 1. 项目概况
 
@@ -80,7 +80,10 @@ flowchart TD
 | `App/Views/WelcomeView.swift` | 36 | R4 后的欢迎页 Module |
 | `App/Views/Reader/ReaderView.swift` | 1,333 | 阅读器 UI 职责边界待拆解 |
 | `App/Views/Reader/ReaderContainerView.swift` | 1,086 | 阅读器装配与状态边界待核实 |
-| `App/DI/Container.swift` | 757 | 依赖装配、运行时缓存与服务职责较多 |
+| `App/DI/Container.swift` | 521 | 依赖装配、启动副作用与 UI 测试播种 |
+| `App/DI/ReplaceRuleExecutorStore.swift` | 38 | 替换规则 JS 执行器缓存与超时重建状态 |
+| `App/DI/TtsViewModel.swift` | 203 | TTS SwiftUI 状态与高亮映射 |
+| `App/DI/CookieProviderBox.swift` | 15 | 网络线程安全读取 Cookie |
 | `Sources/LegadoCore/Engine/AnalyzeRule.swift` | 768 | 规则解析职责，行为兼容风险高 |
 | `Sources/LegadoCore/WebBook/WebBook.swift` | 724 | WebBook 编排职责，需结合调用链分析 |
 
@@ -109,7 +112,7 @@ flowchart TD
 | R1 | 阅读器与分页 | 拆分阅读器 UI / 装配热点，保持分页与阅读行为 | Q1；边界决策与回归基线齐备 | 每个文件职责拆分独立提交，以测试对拍后 revert |
 | R2 | 规则引擎与 WebBook | 评估规则解析、书源调度的臃肿和重复，优先加固兼容性测试 | Q1；规则行为基线与真实书源 fixture | 单域小提交；任何行为差异另立缺陷条目和提交；已完成 |
 | R3 | 数据、导入备份与扩展 | 复核数据库、Share 收件箱、备份和扩展边界 | Q1；迁移与失败路径测试可执行 | 按数据 / Share / 备份子批次 revert；不得回滚已发布数据格式；已完成 |
-| R4 | 其他 App UI 与装配 | 已按功能域拆分 `Phase3Views`；继续处理 DI 等剩余热点 | Q1；R1-R3 的拆分模式和门禁稳定 | 单业务域提交，可逐提交 revert |
+| R4 | 其他 App UI 与装配 | 已按功能域拆分 `Phase3Views`，并抽出 DI 的执行器缓存、TTS 与 Cookie 支持 Module | Q1；R1-R3 的拆分模式和门禁稳定 | 单业务域提交，可逐提交 revert |
 | T1 | 全域测试补全与覆盖率 | 补关键失败 / 边界路径，接入覆盖率和结构测试 | R1-R4；覆盖率阈值基于实际基线确认 | 测试与门禁分别提交；暂时豁免需记录原因和期限 |
 
 任何重构批次若发现需改变业务行为的 bug 或产品语义，先登记独立台账项并单独提交；不得混入纯重构。数据库迁移、书源兼容和阅读分页属于行为敏感区域，必须先有对拍 / 回归测试再拆分。
@@ -149,6 +152,7 @@ flowchart TD
 | 2026-10-31 | 4 / R2 | 抽取共享规则正则与字典快捷路径；将 Core 诊断迁移到 OSLog；以共享 `loadBookList` 合并搜索 / 发现编排；更新规则与 WebBook 当前态文档 | `refactor(engine): harden rule and book-source boundaries` | `AnalyzeRule` 768→761 行、函数 31→35；`WebBook` 724→744 行、函数 19→20；搜索 / 发现重复编排 2→1；R2 定向 51/51、Core 全量 753/129、质量 / 架构 / 格式门禁通过 |
 | 2026-10-31 | 4 / R3 | 收敛 Share 收件箱任务文件枚举入口；复核数据库迁移、WAL 快照、Widget 只读、Share 消费与备份失败路径文档 | `refactor(data): unify Share inbox task enumeration` | R3 定向 40/40；Core 全量 753/129；覆盖率 80.67%（8,917/11,054），Data 68.04%；行为仅收敛重复枚举逻辑 |
 | 2026-10-31 | 4 / R4 | 按功能域拆分 Phase 3 视图，移除旧文件大小豁免并更新 App UI / WebBook / HTTP 文档锚点 | `refactor(app): split phase3 views by feature` | 7 个新 Module 均低于 800 行；质量、架构、Swift 变更检查与 iOS Simulator build 通过；未改变调用入口和业务语义 |
+| 2026-10-31 | 4 / R4 | 抽出替换规则执行器缓存、TTS 视图模型和 Cookie 读取盒，缩短依赖容器并更新 App 壳层 / TTS / 数据 / 解析器锚点 | `refactor(app): split DI support modules` | `Container.swift` 757→521 行；3 个支持 Module 均低于 250 行；Core / App 依赖装配入口保持不变 |
 
 ## 8. 阶段 1 验收状态
 
@@ -188,5 +192,5 @@ flowchart TD
 - [x] R3 已完成；Share 收件箱、数据库、扩展与备份文档已按当前实现复核。
 - [x] R4 视图切片已完成：`Phase3Views.swift` 降为 1 行说明 stub，7 个功能 Module 均低于 800 行，删除对应文件大小豁免。
 - [x] R4 视图切片验证通过：`check_quality.py`、`check_architecture.py`、`lint_changed_swift.py`、`xcodegen generate` 与 iOS Simulator build。
-- [ ] R4 装配切片：继续拆分 `App/DI/Container.swift`，保持依赖解析和启动行为不变。
+- [x] R4 装配切片已完成：`Container.swift` 由 757 行降为 521 行；执行器缓存、TTS 视图模型、Cookie 读取盒各自拥有独立 Module，依赖解析与启动行为保持不变。
 - [ ] T1：测试组织、mutation 证据与阶段 5 门禁故障注入仍待完成。

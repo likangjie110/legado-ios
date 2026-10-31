@@ -18,7 +18,7 @@ RSS 源抓取与解析、源导入、正文 URL 黑白名单、分类解析。Co
 ## 3. RssSourceImporter
 
 - 支持数组/单对象，`sourceUrl` 必填，仅映射 `rule*`/`searchUrl` 等子集（`RssSourceImporter.swift:18-34`）。
-- 被 `Sources/LegadoCore/WebBook/ImportService.swift:30`、`App/DI/Container.swift:447`、`App/WebServerController.swift:216` 使用。
+- 被 `Sources/LegadoCore/WebBook/ImportService.swift:30`、`App/DI/Container.swift:458`、`App/WebServerController.swift:216` 使用。
 
 ## 4. RssUrlFilter
 
