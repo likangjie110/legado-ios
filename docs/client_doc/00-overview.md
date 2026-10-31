@@ -112,7 +112,7 @@ xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build
 
 ## 7. 质量与验证
 
-- Core 层：2026-10-31 实测 `swift test --scratch-path .build-xcode` 为 **746 tests / 127 suites 全通过**；本轮未重跑 Release 配置。命令和验证边界统一见 `16-testing.md` §3。
+- Core 层：2026-10-31 实测 `scripts/ci.sh` 中的 SwiftPM 全量测试为 **750 tests / 128 suites 全通过**；覆盖率为 80.57%，本轮未重跑 Release 配置。命令和验证边界统一见 `16-testing.md` §3。
 - App 层有 76 个 XCUITest 和 6 个快照；包含数据库失败重试、滚动 A→B→A、Share、深链与中英文覆盖（`Tests/LegadoUITests/LegadoUITests.swift:34`、`:1765`；`Tests/LegadoSnapshotTests/LegadoSnapshotTests.swift:66`），实测结果见 `16-testing.md`。
 - iOS `LegadoCoreTests` bundle 目前存在 GRDB/ZIPFoundation 链接问题、未进 scheme（`project.yml:193`）。
 - Core 网络以 URLProtocol mock 注入；UI 有 6 个调用书源镜像/搜索的外网用例，不能把只排除两个 EndToEnd 的运行称为无网络（`Tests/LegadoUITests/LegadoUITests.swift:99`、`:268`、`:299`、`:338`、`:381`、`:782`）。

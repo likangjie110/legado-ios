@@ -1,49 +1,40 @@
 # 13 阅读器 UI（App/Views/Reader）
 
 > 状态：已核实（2026-10-31，基于当前工作区源码）
-> 来源：`App/Views/Reader/ReaderContainerView.swift`、`ReaderView.swift`、`ReaderPageView.swift`、`ReaderPaginationFontAdapter.swift`、`SelectablePageView.swift`、`ReaderTheme.swift`；`Sources/LegadoCore/Reader/ReaderChapterFeed.swift`、`ReaderTTSContinuationGate.swift`、`PageLayoutEngine.swift`
+> 来源：`App/Views/Reader/`、`Sources/LegadoCore/Reader/` 与对应 Core / UI / 快照测试
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 
-## 1. 架构与职责划分
+## 1. 架构与职责
 
-- `ReaderContainerView` 持有书籍、目录、当前正文、章节/页位置，接线加载、进度、书签、换源、下载和 TTS（`App/Views/Reader/ReaderContainerView.swift:6`）；`ReaderView` 负责呈现、设置、点击/滑动、选词与朗读高亮（`App/Views/Reader/ReaderView.swift:59`），装配入口在 `App/Views/Reader/ReaderContainerView.swift:168`。
-- 滚动 feed 的章节身份、可见章、请求代次与 loading 归 Core 值类型 `ReaderChapterFeed` 管理（`Sources/LegadoCore/Reader/ReaderChapterFeed.swift:4`）；自动续章许可归 `ReaderTTSContinuationGate` 管理（`Sources/LegadoCore/Reader/ReaderTTSContinuationGate.swift:4`）。App 持有任务并负责取消（`App/Views/Reader/ReaderContainerView.swift:24`），两个模型不持有 UI、网络或音频对象。
-- 分页正文加载仍使用独立的 `ChapterContentRequestGate`，回写前同时验证请求、章节 index/url 与 Task 取消状态（`App/Views/Reader/ReaderContainerView.swift:374`）；feed 与 TTS 续章各自使用独立请求身份，不共用正文门。
+- `ReaderContainerView` 持有书籍、章节、正文与阅读进度，接线加载、持久化、换源、下载和 TTS；`ReaderView` 接收数据与回调并呈现阅读交互（`App/Views/Reader/ReaderContainerView.swift:6`、`:99`；`App/Views/Reader/ReaderView.swift:5`、`:157`）。
+- 阅读器职责拆在独立视图中：分页正文与选词由 `ReaderPageView` / `SelectablePageView` 呈现，覆盖翻页由 `ReaderCoverPagerView` 实现，滚动正文由 `ReaderScrollContentView` 实现（`App/Views/Reader/ReaderPageView.swift:6`、`SelectablePageView.swift:10`、`ReaderCoverPagerView.swift:5`、`ReaderScrollContentView.swift:20`）。
+- 设置、目录与书签编辑、加载状态、底栏 / 更多菜单及下载提示各有独立视图；音量键观察器也与 `ReaderView` 分离（`ReaderSettingsView.swift:6`、`ReaderTOCView.swift:5`、`:170`、`ReaderLoadStateView.swift:4`、`ReaderChromeViews.swift:5`、`:169`、`ReaderContainerSupportViews.swift:4`、`ReaderVolumeKeyObserver.swift:8`）。
+- `ReaderContainerView` 持有 `ChapterContentRequestGate`，正文异步返回前检查请求身份、章节 index / URL 和取消状态；请求门的纯状态转移由 Core 实现（`App/Views/Reader/ReaderContainerView.swift:31`、`:300`；`Sources/LegadoCore/Reader/ChapterContentRequestGate.swift:7`）。
 
-## 2. 排版与分页
+## 2. 排版与全书分页
 
-- `ReaderTheme` 提供四主题、纸纹噪点与番茄红强调色（`App/Views/Reader/ReaderTheme.swift:5`、`App/Views/Reader/ReaderTheme.swift:15`、`App/Views/Reader/ReaderTheme.swift:31`）；字体设计含系统、衬线、等宽、宋体和楷体（`App/Views/Reader/ReaderView.swift:189`）。
-- `recompute` 在繁简转换后的正文上建立 UTF-16 前缀、朗读段落映射与分页；页高扣除底栏保留高度，字号、行高、边距、段距、字体设计传入 `ReaderPageSettings`，分页经 UIKit adapter 注入 CoreText 字体与系统行高（`App/Views/Reader/ReaderView.swift:676`、`:689`、`:693`；`App/Views/Reader/ReaderPaginationFontAdapter.swift:5-32`）。
-- 滑动分页用 `TabView(.page)`，覆盖/无动画模式用独立当前页视图（`App/Views/Reader/ReaderView.swift:266`、`:774`）；单页展示与选择交互封装在 `ReaderPageView`，页文本由 Core `PageLayoutEngine.slice` 按 Character 区间取出（`App/Views/Reader/ReaderPageView.swift:6-42`、`Sources/LegadoCore/Reader/PageLayoutEngine.swift:184-189`）。
-- `SelectablePageView` 使用只读、不可滚动的 UITextView（`App/Views/Reader/SelectablePageView.swift:29`）；长按优先于 tap（`App/Views/Reader/SelectablePageView.swift:58`），段落样式与高亮范围在 `App/Views/Reader/SelectablePageView.swift:90` 和 `App/Views/Reader/SelectablePageView.swift:96` 设置；选词菜单接入查词/朗读选中（`App/Views/Reader/SelectablePageView.swift:152`）。
-- 设置面板保留字号/行距/主题等设置入口（`App/Views/Reader/ReaderView.swift:1054`）；朗读页内范围由 UTF-16 前缀换算，句子推进可联动翻页（`App/Views/Reader/ReaderView.swift:707`、`App/Views/Reader/ReaderView.swift:732`）。
+- `PageLayoutEngine` 在 CoreText 上分页，`ReaderPaginationFontAdapter` 将 iOS 字体设计和系统行高注入 Core 接口；Core 不导入 UIKit、SwiftUI 或 AppKit（`Sources/LegadoCore/Reader/PageLayoutEngine.swift:4`、`:78`；`App/Views/Reader/ReaderPaginationFontAdapter.swift:5`）。
+- `ReaderView.recompute` 根据正文、字号、行距、字体、页尺寸和底栏占用重算页范围；页内容与选择交互由独立页面视图呈现（`App/Views/Reader/ReaderView.swift:561`、`ReaderPageView.swift:23`、`SelectablePageView.swift:29`）。
+- `ReaderBookPaginationMap` 是 Core 纯值类型：未知章节使用当前章已知页数估算，无已知页数时按 1 页；它计算全书总页数、章节起始偏移，并将全书页索引映射到章节和章内页（`Sources/LegadoCore/Reader/ReaderBookPaginationMap.swift:2`、`:10`、`:25`、`:35`、`:42`）。
+- 映射对空目录返回 nil，负索引定位首章首页，超出总页数定位末章末页；容器将页数变化反馈并把映射结果交给章节跳转（`Sources/LegadoCore/Reader/ReaderBookPaginationMap.swift:41`、`App/Views/Reader/ReaderContainerView.swift:86`、`:94`、`:133`、`:136`）。
+- `ReaderTheme` 提供阅读配色和纸纹；设置面板与底栏控件各自独立，页码进度由 Core 的 `ReaderProgress` 映射（`App/Views/Reader/ReaderTheme.swift:5`、`ReaderView.swift:135`、`ReaderSettingsView.swift:6`、`ReaderChromeViews.swift:5`、`Sources/LegadoCore/Reader/ReaderTapZone.swift:70`）。
 
 ## 3. 滚动 feed 与阅读进度
 
-- feed 保存 `Entry(id: ChapterID(index, url), text)`，逐章、逐段呈现；每章独立执行繁简转换，保持选词、段落高亮和朗读段落坐标一致（`Sources/LegadoCore/Reader/ReaderChapterFeed.swift:5`、`App/Views/Reader/ReaderView.swift:645`、`App/Views/Reader/ReaderView.swift:665`）。
-- 每章 GeometryReader 将边界写入 `ReaderFeedFramesKey`，ScrollView 使用命名坐标空间 `reader-feed-viewport`；PreferenceKey 变化时由 Core 选择视口顶部仍可见的章节，离屏预布局与下方刚追加的 B 不会抢占 A（`App/Views/Reader/ReaderView.swift:5`、`App/Views/Reader/ReaderView.swift:576`、`Sources/LegadoCore/Reader/ReaderChapterFeed.swift:95`）。
-- `loadNextIntoFeed` 从 feed 尾章预取紧邻下一章；追加不改 `currentIndex`、`chapterContent` 或进度。接近尾章末端时通过几何位置请求追加，追加保持同一视口身份（`App/Views/Reader/ReaderContainerView.swift:436`、`App/Views/Reader/ReaderView.swift:576`）。
-- 滚动模式不使用兄弟透明点击层；纵向滚动、点击菜单与横向切章在真实 ScrollView 上同时识别，外层分页 drag 不抢走滚动事件；模拟器覆盖 A→B→A 的进度与正文身份（`App/Views/Reader/ReaderView.swift:305`、`:610`；`Tests/LegadoUITests/LegadoUITests.swift:1765`）。
-- 可见章节回调携带 feed 代次；容器在 Core 接受该章后同步 index、正文、页位置与书签状态，并保存进度。滚动切章取消待续读任务并停止旧章朗读，新起 TTS 使用当前可见正文（`Sources/LegadoCore/Reader/ReaderChapterFeed.swift:87`、`App/Views/Reader/ReaderContainerView.swift:474`、`App/Views/Reader/ReaderView.swift:968`）。
-- `reset` 每次生成独立 UUID 代次；A→C→A、同章重载、离开均不能复活旧响应。只有当前请求可以结束自己的 loading，旧成功、旧失败及旧任务收尾均不影响新请求（`Sources/LegadoCore/Reader/ReaderChapterFeed.swift:56`、`Sources/LegadoCore/Reader/ReaderChapterFeed.swift:75`、`App/Views/Reader/ReaderContainerView.swift:459`）。
-- 手动 `goChapter` 保存旧章进度、失效正文请求、清理 feed、停止旧朗读并加载目标章；同章书签仍可仅跳页（`App/Views/Reader/ReaderContainerView.swift:685`）。进度保存写入 index/title/页位置/真实阅读时间并刷新 Widget（`App/Views/Reader/ReaderContainerView.swift:809`），滚动底栏显示当前可见章节（`App/Views/Reader/ReaderView.swift:752`）。
-- 点击区仍由 `ReaderTapZone` 分发，自动翻页使用 `ReaderAutoPager` 与 200ms 轮询；手动翻页停止自动翻页（`App/Views/Reader/ReaderView.swift:909`、`App/Views/Reader/ReaderView.swift:984`）。预下载仍按 `PreDownloadPolicy` 将后续正文写入缓存（`App/Views/Reader/ReaderContainerView.swift:824`）。
+- Core `ReaderChapterFeed` 保存章节身份、预取内容、可见章节和请求代次；追加下一章不会直接推进当前进度，旧请求不能覆盖新代次（`Sources/LegadoCore/Reader/ReaderChapterFeed.swift:5`、`:56`、`:75`、`:87`）。
+- `ReaderScrollContentView` 负责滚动呈现和可见位置测量；容器在接近 feed 尾部时加载下一章，并在可见章节变化后同步正文与进度（`App/Views/Reader/ReaderScrollContentView.swift:20`、`:58`；`App/Views/Reader/ReaderContainerView.swift:363`、`:403`）。
+- 横向分页的页数变化由 `ReaderView` 回传，容器据此更新全书分页映射；进度控件支持全书页码与章节索引跳转（`App/Views/Reader/ReaderView.swift:418`、`:483`、`:746`、`:756`；`App/Views/Reader/ReaderContainerView.swift:133`、`:136`）。
+- 手动切章会保存旧章进度、使旧正文请求失效、重置 feed 并加载新章；离开时保存章节、页位置和真实阅读时间（`App/Views/Reader/ReaderContainerView.swift:633`、`:647`、`:649`、`:757`）。
 
-## 4. TTS 自动续章与生命周期
+## 4. TTS 生命周期
 
-- 自然完成回调接收 TtsViewModel 携带的完成会话 UUID；登记任务之前先验证 `completedSessionID == container.tts.sessionID`，Core 的 `begin` 同样拒绝已过期的完成事件，且不会取代新请求。持有的 Task 在 MainActor 上将该 UUID 传给 `advanceForTTS(completedSessionID:)`，起步与等待后均复核许可（`App/Views/Reader/ReaderContainerView.swift:243`、`App/Views/Reader/ReaderContainerView.swift:598`、`Sources/LegadoCore/Reader/ReaderTTSContinuationGate.swift:17`、`App/Views/Reader/ReaderContainerView.swift:616`）。
-- 朗读选中结束只清理短读标记；下一章正文就绪前维持当前章，等待后验证请求身份、会话、原章节、目标章节、可见 flag 与取消状态，再一次性提交正文/进度并起播（`App/Views/Reader/ReaderContainerView.swift:598`、`App/Views/Reader/ReaderContainerView.swift:616`）。
-- 会话许可与 idle 状态分离：自然完章保留 session，stop、定时 stop、新朗读和段落 jump 更换 session；订阅 `tts.$state` 可捕获 idle→idle 的停止通知，立即取消并清空持有任务。旧任务的收尾只能结束自身请求（`App/Views/Reader/ReaderContainerView.swift:235`、`App/Views/Reader/ReaderContainerView.swift:658`、`Sources/LegadoCore/Reader/ReaderTTSContinuationGate.swift:27`、`Sources/LegadoCore/Reader/ReaderTTSContinuationGate.swift:34`）。
-- 离开时清除可见 flag、取消 feed 与待续章任务、失效正文请求并移除自然完成回调；已有音频继续后台播放，但迟到下一章不再起播（`App/Views/Reader/ReaderContainerView.swift:258`）。手动切章、替换重载、重试、换源与翻页模式变化也会撤销续章许可（`App/Views/Reader/ReaderContainerView.swift:685`、`App/Views/Reader/ReaderContainerView.swift:557`、`App/Views/Reader/ReaderContainerView.swift:231`）。
-- 起播文本与分页/高亮均应用当前繁简模式。切章加载期间不能新起旧正文朗读；等待自动续章时可从当前章开始新会话，旧续章许可随 session 变化失效（`App/Views/Reader/ReaderContainerView.swift:174`、`App/Views/Reader/ReaderView.swift:968`）。feed 段落滚动使用带章节身份的段落 ID（`App/Views/Reader/ReaderView.swift:14`、`App/Views/Reader/ReaderView.swift:576`）。
+- `ReaderTTSContinuationGate` 把续章许可绑定到 TTS session、当前章、目标章与可见状态；停止或离开后，迟到任务不能起播（`Sources/LegadoCore/Reader/ReaderTTSContinuationGate.swift:4`、`:23`、`:34`）。
+- 容器接收自然完成事件后建立续章任务，在异步取文前后复核 session 和章节身份；正文就绪后才提交新章和启动朗读（`App/Views/Reader/ReaderContainerView.swift:535`、`:557`、`:577`、`:590`）。
+- 离开阅读器、手动切章和正文重载会取消续章任务或失效对应请求；TTS 状态门与 SwiftUI 任务分别持有状态和执行生命周期（`App/Views/Reader/ReaderContainerView.swift:604`、`:633`、`Sources/LegadoCore/Reader/ReaderTTSContinuationGate.swift:27`）。
 
-## 5. 正文获取与 Core 边界
+## 5. 回归与限制
 
-- 正文来自本地 TXT、ChapterContentStore 或 WebBook；替换净化后以文本/错误返回，验证身份后才写 UI（`App/Views/Reader/ReaderContainerView.swift:396`）。本地 TXT 尾章按 `chapter.url == chapters.last?.url` 传 `endByte: nil` 读取真实 EOF，其他章传原 `chapter.end`，兼容已持久化的旧尾章结束偏移（`App/Views/Reader/ReaderContainerView.swift:403`）。
-- UI 单向依赖 Core：分页、点击区、进度、自动翻页、预下载、朗读映射、繁简转换、feed 与续章门控都在 Core；容器接入 WebBook/TextFileReader/内容缓存与 ReadRecordTracker（`App/Views/Reader/ReaderContainerView.swift:396`、`App/Views/Reader/ReaderView.swift:676`、`Sources/LegadoCore/Reader/ReaderChapterFeed.swift:4`、`Sources/LegadoCore/Reader/ReaderTTSContinuationGate.swift:4`）。
-
-## 6. 回归与限制
-
-- 纯状态与真实 TtsController 组合回归在 `Tests/LegadoCoreTests/ReaderChapterStateTests.swift:26`：预取 B 不推进 A、A 完章只读 B、可见切章同步正文/进度、A→C→A、旧任务不得清除新 loading、视口选择、自然完成/停止/定时停止/新会话/jump/离开/手动切章的续章许可，以及完成 A→stop B→旧完成回调迟到时不得登记或取代新请求。
-- 模型测试覆盖纯状态和调用边界；SwiftUI 实际滚动偏移、选词、繁简显示及音频后台生命周期仍需模拟器/设备验证（对应接线：`App/Views/Reader/ReaderView.swift:576`、`App/Views/Reader/ReaderContainerView.swift:258`）。
-- 覆盖翻页仍为 v1，无 3D 卷页；TabView 在正文变化时通过 pagerKey 重建，以规避动态首屏空白（`App/Views/Reader/ReaderView.swift:774`、`App/Views/Reader/ReaderView.swift:394`）。
+- Core 测试覆盖分页范围、页码映射、章节 feed 代次、正文请求门、续章许可、点击区与进度映射（`Tests/LegadoCoreTests/ReaderBookPaginationMapTests.swift:5`、`ReaderChapterStateTests.swift:26`、`ReaderTapAndProgressTests.swift:33`）。
+- UI 回归覆盖阅读设置 / TTS、目录与书签编辑、全书页码、点击进度、覆盖 / 无动画分页及双向滚动章节进度（`Tests/LegadoUITests/LegadoUITests.swift:578`、`:1648`、`:1674`、`:1717`、`:1744`、`:1765`、`:1836`）。
+- 阅读页快照覆盖混排浅色与大字号深色配置（`Tests/LegadoSnapshotTests/LegadoSnapshotTests.swift:127`、`:132`）。UI / 快照测试需保留模拟器默认签名和 App Group entitlement（`docs/client_doc/16-testing.md:15`）。
+- 分页目前在设置或内容变化时全量重算，尚无分页缓存；音量键翻页默认关闭，自动翻页按调用方轮询（`App/Views/Reader/ReaderView.swift:561`、`App/Views/Reader/ReaderVolumeKeyObserver.swift:8`、`Sources/LegadoCore/Reader/ReaderAutoPager.swift:18`）。

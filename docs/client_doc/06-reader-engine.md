@@ -1,12 +1,12 @@
 # 06 阅读引擎（Core 层分页与阅读交互逻辑）
 
-> 状态：Core 字体依赖边界于 2026-10-31 修复并复核；R1 阅读器职责拆分仍在进行。
-> 来源：`Sources/LegadoCore/Reader/`（10 文件、约 804 行）；`Tests/LegadoCoreTests/` 对应套件
+> 状态：Core 字体依赖边界与全书分页映射于 2026-10-31 核实；R1 阅读器职责拆分仍在进行。
+> 来源：`Sources/LegadoCore/Reader/`（15 个 Swift 文件、1,103 行）；`Tests/LegadoCoreTests/` 对应套件
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 
 ## 1. 职责与边界
 
-分页与阅读交互策略：分页算法、自动翻页、音量键翻页、预下载策略、目录过滤、阅读时长统计、朗读句映射、点击区、繁简转换、漫画滤镜。这些类型不持有 UIKit / SwiftUI / AppKit 状态；网络和持久化由相应模块 / App 接线。
+分页与阅读交互策略：分页算法、全书页码映射、自动翻页、音量键翻页、预下载策略、目录过滤、阅读时长统计、朗读句映射、点击区、繁简转换、漫画滤镜。这些类型不持有 UIKit / SwiftUI / AppKit 状态；网络和持久化由相应模块 / App 接线。
 
 ## 2. 分页引擎（PageLayoutEngine）
 
@@ -30,6 +30,7 @@
 | `ChapterContentRequestGate` | 正文请求身份门 | `begin` 使旧请求失效；`accepts` 同时校验 token、当前 index 与 URL，慢请求不得回写旧章 | `ChapterContentRequestGate.swift:7-42` |
 | `ReaderChapterFeed` | 多章滚动状态 | 预取与可见章分离；独立代次拒绝切走再返回后的旧请求，旧任务不能清除新 loading | `Sources/LegadoCore/Reader/ReaderChapterFeed.swift:5`、`:64`、`:75` |
 | `ReaderTTSContinuationGate` | 异步续章许可 | 绑定朗读 session、当前章和可见状态，停止或离开后拒绝迟到起播 | `Sources/LegadoCore/Reader/ReaderTTSContinuationGate.swift:4`、`:23` |
+| `ReaderBookPaginationMap` | 全书页码映射 | 用当前章已知页数估算未知章节；提供总页数、章前偏移和全书页索引定位；空目录不产生位置，负数与超界索引夹到首尾 | `Sources/LegadoCore/Reader/ReaderBookPaginationMap.swift:2`、`:10`、`:36`、`:42` |
 | `ReaderTapZone` / `ReaderProgress` | 点击区/进度 | 三列 = 上页/菜单/下页，九宫仅中心为菜单；进度线性映射 | `ReaderTapZone.swift:26-61`、`:70-95` |
 | `ChineseConverter` | 繁简转换 | OpenCC 字符级 JSON 懒加载、Bundle 多级回退 | `ChineseConverter.swift:19-113` |
 | `ComicFilter` | 漫画滤镜 | CGImage + 共享 `CIContext`，模式 0 原图/1 Mono/2 Noir/3 护眼，失败原图 | `Sources/LegadoCore/Reader/ComicFilter.swift:9-40` |
@@ -39,7 +40,7 @@
 - App 阅读器：`AppContainer` 提供 `contentStore`、`tts`；`ReaderContainerView` 取章节、正文、进度、预下载；`ReaderView` 调分页、点击区、朗读映射（详见 `13-reader-ui.md`）。
 - 章节内容：`loc_book` 直读文件，其余查 `ChapterContentStore`，网络正文经 `WebBook.getContentAwait` 后缓存原文；取正文与错误以返回值携带，由阅读器校验章节身份后写状态（`App/Views/Reader/ReaderContainerView.swift:349-420`）。
 - `ChapterDownloader` 复用 `ChapterContentStore.exists/save`；`ReadRecordTracker` 写 `SystemRepository`；`ContentProcessor` 在展示层做替换净化（`App/DI/Container.swift:496-503`）。
-- `ChapterListFilter`、`ReaderTapZone` 等为纯函数/值类型，可直接在 macOS 单测。
+- `ChapterListFilter`、`ReaderTapZone`、`ReaderBookPaginationMap` 等为纯函数/值类型，可直接在 macOS 单测；App 容器持有已测页数并把页码映射交给 Core（`Sources/LegadoCore/Reader/ReaderBookPaginationMap.swift:11`、`App/Views/Reader/ReaderContainerView.swift:86`）。
 
 ## 5. 当前状态与限制
 
@@ -54,6 +55,7 @@
 - `ParserTests.swift:191`：`PageLayoutEngine` 6 例。
 - `PageLayoutEngineUnifiedTests.swift`：7 例，含默认 CoreText 字体分页范围基线、emoji 不跨页切分、长单词换行无损、混排/多尺寸拼接完整、大字号及页数单调性。
 - `ReaderTapAndProgressTests.swift:7`/`:33`：点击区 3 例 + 进度 3 例。
+- `ReaderBookPaginationMapTests.swift:5`：未知页数估算、全书页边界映射、负数 / 超界 / 空目录边界 3 例。
 - `VolumePageTurnerTests.swift:6`：6 例；`ComicFilterTests.swift:6`：5 例。
 - `ChapterListFilterTests.swift:6`、`PreDownloadPolicyTests.swift:6`、`ReaderAutoPagerTests.swift:6`、`ReadAloudMapperTests.swift:6`（11 例含 emoji）、`ReadRecordTrackerTests.swift:7`、`ChineseConverterTests.swift:6`。
 - `SearchSnippetTests.swift:6`：全文搜索摘要首/中/尾命中、越界 clamp、空关键词/无命中。
@@ -75,6 +77,7 @@
 - `Sources/LegadoCore/Reader/FullTextSearchSnippet.swift:7` — 有边界摘要截取
 - `Sources/LegadoCore/Reader/ChapterContentRequestGate.swift:7` — 正文请求身份门
 - `Sources/LegadoCore/Reader/ReaderTapZone.swift:26` — 点击区动作
+- `Sources/LegadoCore/Reader/ReaderBookPaginationMap.swift:2` — 全书页码映射值类型
 - `Sources/LegadoCore/Reader/ChineseConverter.swift:25` — 繁简转换
 - `Sources/LegadoCore/Reader/ComicFilter.swift:15` — 漫画滤镜
 - `App/Views/Reader/ReaderView.swift:638` — 分页调用与重算

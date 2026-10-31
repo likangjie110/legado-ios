@@ -5,9 +5,9 @@
 - 项目 / 仓库：legado-ios（SwiftPM Core + iOS App）
 - 分支：`harnessing`（本地初始化，未设置 remote）
 - 计划版本 / 日期：v1 / 2026-10-31
-- 状态：执行中（阶段 1–3 已完成；阶段 4 的 R1 正在实施）
+- 状态：执行中（阶段 1–3 已完成；阶段 4 / R1 已完成，R2 待开始）
 - 适用规则：[`docs/turn-project-to-harness-rules.md`](../../turn-project-to-harness-rules.md)
-- 当前范围：按完整目标推进五阶段；阶段 3 本地门禁已提交，当前实施 Reader / 分页 R1
+- 当前范围：按完整目标推进五阶段；R1 完成并通过本地门禁，下一批为规则引擎与 WebBook（R2）
 
 ## 1. 项目概况
 
@@ -47,7 +47,7 @@ flowchart TD
 ### 当前验证基线（2026-10-31）
 
 - 阶段 1 基线：`swift test --scratch-path .build-xcode` 746 tests / 127 suites 通过。
-- R1 新鲜验证：`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --scratch-path .build-harness` 747 tests / 127 suites 通过；XcodeGen 后 iOS Simulator App / Widget / Share 构建成功；iPhone 18 Pro（iOS 27.0）定向 Reader UI / 快照 4/4 通过。
+- R1 最新验证：`scripts/ci.sh` 通过，Core 为 750 tests / 128 suites，覆盖率 8,864 / 11,001（80.57%），整体及七个关键域通过；XcodeGen 后 iOS Simulator App / Widget / Share 构建成功；iPhone 18 Pro（iOS 27.0）Reader 定向 UI / 快照 9/9 通过。
 - 未运行完整 UI / 快照套件、Release Core tests、真机测试或外网书源用例；阶段 1 的历史记录不能替代本轮结果。
 - 当前 `xcode-select` 指向 CommandLineTools 时，`xcodebuild` 不可用；显式指定已安装的 Xcode Developer Directory 后构建成功。
 
@@ -63,7 +63,7 @@ flowchart TD
 
 ### 架构与复杂度
 
-已确认的主要边界是 SwiftPM Core 与 SwiftUI App / 扩展分层。项目根 `AGENTS.md:45` 明确禁止 Core 引入 UIKit / SwiftUI。R1 已在 `PageLayoutEngine` 中建立 CoreText 字体与基础行高接口，并将 iOS 字体创建移至 App adapter；`scripts/check_architecture.py` 已把三种 UI 框架纳入 Core 禁止导入项。`README.md`、`ARCHITECTURE.md` 与总览文档已按当前实现对齐。当前 R1 改动还抽取了 `ReaderPageView`；ReaderView / ReaderContainerView 的剩余职责拆分与 UI 回归仍在进行。
+已确认的主要边界是 SwiftPM Core 与 SwiftUI App / 扩展分层。项目根 `AGENTS.md:45` 明确禁止 Core 引入 UIKit / SwiftUI。R1 在 `PageLayoutEngine` 中建立 CoreText 字体与基础行高接口，并将 iOS 字体创建移至 App adapter；`scripts/check_architecture.py` 已把三种 UI 框架纳入 Core 禁止导入项。Reader UI 已拆为页面、设置、目录 / 书签、滚动正文、底栏 / 菜单、加载态、覆盖翻页、下载提示和音量键观察器等视图；全书页码估算与定位由 Core 的 `ReaderBookPaginationMap` 管理。`ReaderView.swift` 从 1,333 降至 782 行，`ReaderContainerView.swift` 从 1,086 降至 797 行，两个文件均满足 800 行门禁且 Reader 豁免已移除。更细的函数复杂度和嵌套深度仍未统一量化，留在 TD-METRIC-001。
 
 文件行数扫描发现以下重构候选。行数是定位信号，不等同于圈复杂度或 God Object 结论。阶段 3 已建立 800 行文件上限及精确重复 helper 检查；全仓函数复杂度、嵌套深度与动态性能仍缺统一量化，将在 R1–R4 中按改造域采集前后指标。
 
@@ -77,11 +77,11 @@ flowchart TD
 | `Sources/LegadoCore/Engine/AnalyzeRule.swift` | 768 | 规则解析职责，行为兼容风险高 |
 | `Sources/LegadoCore/WebBook/WebBook.swift` | 724 | WebBook 编排职责，需结合调用链分析 |
 
-阶段 3 扫描时的 Reader 文件基线分别为 1,333 行和 1,086 行。当前 R1 工作树中 `ReaderView.swift` 为 1,330 行，单页视图已抽取到 `ReaderPageView.swift`（42 行）；行数仍高于 800 行门禁豁免线，且职责复杂度尚未量化，不能据此关闭 TD-SIZE-001。
+阶段 3 扫描时的 Reader 文件基线分别为 1,333 行和 1,086 行。R1 后 `ReaderView.swift` 为 782 行，`ReaderContainerView.swift` 为 797 行；`ReaderBookPaginationMap` 把估算和全书页码定位收敛到 Core 值类型，质量检查通过。行数仅作结构指标，函数复杂度 / 分支及动态性能仍按 TD-METRIC-001 记录。
 
 ### 文档、测试、安全与可靠性
 
-- 文档基础较完整：根 `AGENTS.md` 在阶段 1 基线为 81 行，阶段 2 已压缩至 60 行；`docs/client_doc/00-17` 覆盖主要模块。阶段 2 记录的 Core 分页字体依赖违规已由 R1 修复；README、总览、Reader 引擎 / UI 与测试文档已更新到当前实现和 747 / 127 Core 测试结果。
+- 文档基础较完整：根 `AGENTS.md` 在阶段 1 基线为 81 行，阶段 2 已压缩至 60 行；`docs/client_doc/00-17` 覆盖主要模块。阶段 2 记录的 Core 分页字体依赖违规已由 R1 修复；README、总览、Reader 引擎 / UI、测试与质量门禁文档已更新到当前实现和 750 / 128 Core 测试结果。
 - Core 自动化测试覆盖面较广，当前 `swift test` 全绿；Xcode scheme 有 UI / 快照入口，但 iOS `LegadoCoreTests` 因现存链接问题未纳入 scheme。六个依赖书源外网的 UI 场景、真机音频 / 后台任务 / 系统 Share 面板等不适合作为稳定的每次提交门禁，需分层记录。
 - 在 `Sources/`、`App/`、`Share/`、`Widget/` 与 `project.yml` 扫描常见静态密钥模式，未发现候选项。该结果不证明没有所有类型的凭据泄露。
 - 2026-10-31 本地 OSV Scanner 扫描 `Package.resolved` 中 4 个锁定包，未发现 advisory；GitHub PR / 定期扫描已配置，托管运行仍待首次推送。
@@ -128,7 +128,7 @@ flowchart TD
 | D1 | Git 追溯如何建立？ | 已执行：当前目录和上级无可恢复的 legado-ios Git 元数据；按完整 Harness 目标在本地建立 `harnessing`，将现有项目文件作为导入基线，不猜测或配置 remote。原始历史无法恢复。 |
 | D2 | Core 是否允许 UIKit 字体适配？ | 已依据 `AGENTS.md:45` 决定不允许。分页算法继续留在 Core；UIKit 字体构造移至 App adapter，通过 CoreText 类型的窄接口注入。R1 已通过 Core 全量测试、iOS 构建和定向 Reader UI / 快照验证；阅读器职责拆分仍在推进。 |
 
-阶段 3 已设置 800 行 Swift 文件上限、80.0% Core 整体行覆盖率下限，以及 Data 67%、Engine 76%、Http 66%、Parsers 81%、Reader 90%、WebBook 84%、WebServer 65% 的关键域下限。2026-10-31 新鲜报告为 80.48%（8,816 / 10,954）；阶段 5 在 R1–R4 后复核并补充 mutation 证据。
+阶段 3 已设置 800 行 Swift 文件上限、80.0% Core 整体行覆盖率下限，以及 Data 67%、Engine 76%、Http 66%、Parsers 81%、Reader 90%、WebBook 84%、WebServer 65% 的关键域下限。R1 后的 2026-10-31 全量报告为 80.57%（8,864 / 11,001）；阶段 5 在 R1–R4 后复核并补充 mutation 证据。
 
 ## 7. 进度与决策日志
 
@@ -139,6 +139,7 @@ flowchart TD
 | 2026-10-31 | 2 | 建立代理入口、架构与设计索引、质量评分、文档检查器；校准 README / 总览 / Reader / 测试文档 | `721654f` | Core 的 UIKit / SwiftUI 禁止规则作为目标不变量；分页字体适配排入 R1 |
 | 2026-10-31 | 3 | 加入本地 CI、Git hooks、架构 / 品味 / 覆盖率门禁、OSV 与 GitHub Actions；修复 T4 检测窗口的误报 | `d9b233c` | `scripts/ci.sh` 全量通过；OSV 4 包无 advisory；SwiftPM 覆盖率 80.48%；托管运行待 remote |
 | 2026-10-31 | 4 / R1 | 分离 Core 分页字体接口与 iOS adapter，抽取 ReaderPageView，强化 UI 框架导入门禁并更新 Reader 文档 | `fix(reader): isolate pagination fonts and page view` | Core 747/127、架构 / 文档 / 质量 / 格式检查、iOS Simulator build、Reader UI / 快照 4/4 均通过；Reader UI 拆分继续 |
+| 2026-10-31 | 4 / R1 | 完成 Reader 职责拆分；增加 `ReaderBookPaginationMap` 与 3 个 Core 边界测试；移除 Reader 文件豁免并更新模块 / 测试 / 质量文档 | `refactor(reader): split reader responsibilities` | `ReaderView` 1,333→782 行、`ReaderContainerView` 1,086→797 行；`scripts/ci.sh` 通过，750/128、80.57% 覆盖率；定向 Reader UI / 快照 9/9 通过 |
 
 ## 8. 阶段 1 验收状态
 

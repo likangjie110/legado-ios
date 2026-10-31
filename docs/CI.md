@@ -46,7 +46,7 @@ Tauri 项目专属的“是否生成 GitHub CI / 目标平台 / Release 直接�
 - 本地钩子：`scripts/install-hooks.sh`。
 - UI / 快照测试使用 Xcode 与 iOS Simulator，并保留默认签名和 App Group entitlement；不要设置 `CODE_SIGNING_ALLOWED=NO`。
 - 若 `xcode-select` 指向 CommandLineTools，完整门禁会优先选用 `/Applications/Xcode.app`，或提示设置 `DEVELOPER_DIR`。
-- 本轮门禁基线：Core 测试全套通过；覆盖率报告 8,816 / 10,954 行（80.48%），门禁 floor 为整体 80.0% 及 Data 67%、Engine 76%、Http 66%、Parsers 81%、Reader 90%、WebBook 84%、WebServer 65%。OSV 扫描 4 个锁定包、未发现 advisory；iOS Simulator 通用 build 成功。完整 CI 运行结果记录在当前执行计划；未运行 UI 全量、外网书源或真机测试。
+- 阶段 3 门禁基线：覆盖率报告 8,816 / 10,954 行（80.48%）。R1 最新完整本地门禁（2026-10-31）为 **750 tests / 128 suites**、8,864 / 11,001 行（80.57%）；整体及 Data / Engine / Http / Parsers / Reader / WebBook / WebServer 域下限通过。OSV 扫描 4 个锁定包、未发现 advisory；iOS Simulator 通用 build 成功。Reader 定向 UI / 快照 9/9 通过；未运行 UI 全量、外网书源或真机测试。
 
 ## 6. 当前 CI 决策
 

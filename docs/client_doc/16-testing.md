@@ -18,18 +18,18 @@ Core 是日常主要验证入口。UI / 快照用例需保留模拟器默认签�
 
 | 指标 | 数量 | 依据 |
 |---|---:|---|
-| Core 测试文件 | 101 | `Tests/LegadoCoreTests/` |
-| Core `@Test` 声明 | 747 | 全目录 `rg -c '@Test'` 汇总 |
-| Core runtime suites | 127 | Swift Testing 汇总输出 |
+| Core 测试文件 | 102 | `Tests/LegadoCoreTests/` |
+| Core `@Test` 声明 | 750 | 全目录 `rg -c '@Test'` 汇总 |
+| Core runtime suites | 128 | Swift Testing 汇总输出 |
 | UI 测试方法 | 76 | `Tests/LegadoUITests/LegadoUITests.swift` |
 | 快照测试方法 | 6 | `Tests/LegadoSnapshotTests/LegadoSnapshotTests.swift` |
 
 ## 3. 最近实测基线
 
-- 2026-10-31：`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --scratch-path .build-harness` → **747 tests / 127 suites 全通过**。
-- 2026-10-31：SwiftPM Core 覆盖率 → **8,816 / 10,954 executable lines，80.48%**；`scripts/check_coverage.py` 执行 80.0% 总下限及 Data / Engine / Http / Parsers / Reader / WebBook / WebServer 域下限。
-- 2026-10-31：`xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build` 在可用 Xcode Developer Directory 下 → **BUILD SUCCEEDED**，构建 App、Widget 与 Share。
-- 2026-10-31：iPhone 18 Pro（iOS 27.0）Reader 定向 UI / 快照 **4/4 通过**（`testReaderWholeBookPages`、`testReaderTapZonesAndProgress` 与两项 Reader page snapshots）。
+- 2026-10-31：`scripts/ci.sh` → **750 tests / 128 suites 全通过**。
+- 2026-10-31：SwiftPM Core 覆盖率 → **8,864 / 11,001 executable lines，80.57%**；`scripts/check_coverage.py` 执行 80.0% 总下限及 Data / Engine / Http / Parsers / Reader / WebBook / WebServer 域下限。
+- 2026-10-31：`scripts/ci.sh` 中的 XcodeGen 与 `xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build` 在 Xcode 27.1 下通过，构建 App、Widget 与 Share。
+- 2026-10-31：iPhone 18 Pro（iOS 27.0）Reader 定向 UI / 快照 **9/9 通过**（7 个 UI 用例：设置 / TTS、目录 / 书签、点击进度、全书页码、覆盖翻页、无动画翻页、双向滚动；另 2 个 Reader page snapshots）。
 - 本轮未运行完整 UI / 快照套件、Release Core tests、外网书源或真机测试；不能将其他日期的结果当成本轮结果。
 - 2026-10-24 历史确定性 UI / 快照运行曾在排除六个书源外网用例后通过 70 个 UI 与 6 个快照。完整 76 个 UI 用例未由该次运行证明。
 
@@ -51,7 +51,7 @@ Core 是日常主要验证入口。UI / 快照用例需保留模拟器默认签�
 | 引擎 | `EngineRuleTests`、XPath / Jsoup tests、`RuleAnalyzerSafetyTests`、JavaScript deadline / security tests |
 | WebBook | `WebBookTests`、search / import / pagination tests、`BookSourceCompatibilityTests`、`DefaultBookSourceRegressionTests` |
 | 解析器 | `ParserTests`、BOM / UTF-16 tests、`ContentProcessorTests`、EPUB / remote import tests |
-| Reader | `PageLayoutEngineUnifiedTests`、reader state / pagination / tap / progress / auto-page tests |
+| Reader | `PageLayoutEngineUnifiedTests`、`ReaderBookPaginationMapTests`、reader state / pagination / tap / progress / auto-page tests |
 | TTS / Media / RSS | TTS session / state-machine tests、`DanmakuParserTests`、RSS fetch / import / pagination tests |
 | Backup / WebServer | `BackupRestoreFailureTests`、WebDAV security / scheduler tests、WebServer request / router / security tests |
 | App / extensions | `LegadoUITests` 覆盖导入、搜索、书架、阅读器、RSS、媒体、深链、Share 和 WebDAV；快照覆盖设置与阅读器页 |

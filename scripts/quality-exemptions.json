@@ -13,18 +13,6 @@
       "max_lines": 1356,
       "reason": "R4 will separate the existing view responsibilities after the gate is established.",
       "expires": "2027-01-31"
-    },
-    {
-      "path": "App/Views/Reader/ReaderView.swift",
-      "max_lines": 1333,
-      "reason": "R1 will separate reader rendering and interaction responsibilities after the gate is established.",
-      "expires": "2027-01-31"
-    },
-    {
-      "path": "App/Views/Reader/ReaderContainerView.swift",
-      "max_lines": 1086,
-      "reason": "R1 will separate reader assembly and state ownership after the gate is established.",
-      "expires": "2027-01-31"
     }
   ],
   "unstructured_logs": [

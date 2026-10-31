@@ -8,7 +8,7 @@
 | TD-GOV-001 | 原始 Git 元数据缺失，历史无法恢复；当前 Harness 已建立新本地追溯基线 | 根提交 `4e9a85d`、分支 `harnessing` | 依赖 / 流程 | P0 |
 | TD-GOV-002 | 生成物与本地状态缺少忽略规则 | `.gitignore`；`project.yml:1` 说明工程由 XcodeGen 生成 | 流程 | P1 |
 | TD-ARCH-001 | Core 禁止 UI 框架导入；分页字体通过 CoreText 接口由 App 注入 | `Sources/LegadoCore/Reader/PageLayoutEngine.swift:1-21`；`App/Views/Reader/ReaderPaginationFontAdapter.swift:1-32` | 架构 | P1 |
-| TD-SIZE-001 | 阅读器 UI 文件职责仍集中，拆分与复杂度测量未完成 | `ReaderView.swift` 1,330 行；`ReaderPageView.swift` 42 行；`ReaderContainerView.swift` 1,086 行 | 复杂度 | P1 |
+| TD-SIZE-001 | 阅读器 UI 文件超过 800 行上限 | R1 前 `ReaderView.swift` 1,333 行、`ReaderContainerView.swift` 1,086 行；R1 后分别为 782、797 行 | 复杂度 | P1 |
 | TD-SIZE-002 | 大型视图与依赖容器集中多项职责 | `App/Views/Phase3Views.swift:1`（1,356 行）；`App/DI/Container.swift:1`（757 行） | 复杂度 | P1 |
 | TD-SIZE-003 | UI 测试集中在单个大型文件，维护与场景隔离成本高 | `Tests/LegadoUITests/LegadoUITests.swift:1`（1,945 行） | 测试 / 复杂度 | P1 |
 | TD-SIZE-004 | 规则解析与 WebBook 编排是高行为风险的大型模块 | `Sources/LegadoCore/Engine/AnalyzeRule.swift:1`（768 行）；`Sources/LegadoCore/WebBook/WebBook.swift:1`（724 行） | 复杂度 | P1 |
@@ -50,12 +50,12 @@
 
 ### TD-SIZE-001 — 阅读器 UI 文件过大
 
-- **证据：** R1 基线为 `ReaderView.swift` 1,333 行、`ReaderContainerView.swift` 1,086 行；当前工作树为 1,330 行、1,086 行，`ReaderPageView.swift` 42 行。`ReaderPageView` 已抽出，ReaderView 仍高于 800 行门禁豁免线，装配职责也未完成拆分；函数复杂度尚未测量。
-- **修复建议：** R1 按状态所有权、渲染、手势和导航职责继续拆分；只抽取有独立接口且可单独验证的职责，并记录前后复杂度指标。
+- **证据：** R1 前 `ReaderView.swift` 1,333 行、`ReaderContainerView.swift` 1,086 行；R1 后分别为 782、797 行。Reader 设置、目录 / 书签、滚动正文、底栏 / 菜单、加载态、覆盖翻页、下载提示与音量键观察器已提取为独立视图 / 类型；Reader 文件豁免已删除，`scripts/check_quality.py` 通过。
+- **修复建议：** 已完成 R1 拆分；维持文件上限门禁。函数复杂度、分支与嵌套深度的全域指标仍由 TD-METRIC-001 跟踪。
 - **业务行为影响：** 无；保持分页、翻页、进度、手势和 TTS 行为。
 - **关联批次：** R1。
-- **验收方式：** 阶段 3 固化文件 / 函数指标；拆分前后 Core 与相关 UI 测试通过，阅读器快照一致，热点指标下降。
-- **状态：** 部分完成（`ReaderPageView` 已抽取；ReaderView / ReaderContainerView 拆分与复杂度测量仍待完成）。
+- **验收方式：** `ReaderView.swift` 与 `ReaderContainerView.swift` 均低于 800 行且无豁免；Core 全量测试、相关 Reader UI / 快照与完整本地 CI 通过。
+- **状态：** 已完成（`scripts/ci.sh` 通过，750 / 128 Core 测试；7 个 Reader UI 与 2 个 Reader 快照通过）。
 
 ### TD-SIZE-002 — 视图与 DI 文件职责集中
 
@@ -122,7 +122,7 @@
 
 ### TD-DOC-001 — 架构与测试文档口径漂移
 
-- **证据：** README、架构总览、Reader 引擎 / UI 与测试模块说明现与 CoreText 字体注入及 App UIKit adapter 一致；本轮 `swift test` 为 747 / 127，Reader 定向 UI / 快照为 4/4；`docs/index.md` 与模块索引连接当前文档树，文档检查器验证全部 Markdown、源码锚点和 45 天模块复核期限。
+- **证据：** README、架构总览、Reader 引擎 / UI、测试与质量门禁说明现与分页字体注入、全书页码映射及 App 适配器一致；本轮 `scripts/ci.sh` 为 750 / 128，Reader 定向 UI / 快照为 9/9；`docs/index.md` 与模块索引连接当前文档树，文档检查器验证全部 62 篇 Markdown、源码锚点和 45 天模块复核期限。
 - **修复建议：** 已完成入口、架构地图、文档索引和本轮抽查文档的口径对齐；新文档持续按检查器反馈更新链接、锚点和复核日期。
 - **业务行为影响：** 无。
 - **关联批次：** D1。
