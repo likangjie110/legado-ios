@@ -68,6 +68,10 @@ final class AppContainer: ObservableObject {
             UserDefaults.standard.removeObject(forKey: "reader_page_mode")
             UserDefaults.standard.removeObject(forKey: "reader_page_animation")
             UserDefaults.standard.removeObject(forKey: "reader_tap_layout")
+            UserDefaults.standard.removeObject(forKey: "reader_tap_actions")
+            UserDefaults.standard.removeObject(forKey: "reader_layouts")
+            UserDefaults.standard.removeObject(forKey: "reader_active_layout")
+            UserDefaults.standard.removeObject(forKey: "reader_tts_follow")
             UserDefaults.standard.removeObject(forKey: "app_language")
             UserDefaults.standard.removeObject(forKey: "AppleLanguages")
         }
@@ -498,7 +502,9 @@ final class AppContainer: ObservableObject {
         let system = self.system
         return try await Task.detached(priority: .userInitiated) {
             let rules = (try? system.allTxtTocRules()) ?? []
-            let imported = try LocalBookImporter.importFile(url: url, tocRules: rules)
+            let splitChars = UserDefaults.standard.integer(forKey: "txt_split_long_chapters")
+            let imported = try LocalBookImporter.importFile(
+                url: url, tocRules: rules, splitLongChapters: splitChars)
             try books.saveBook(imported.book)
             try books.saveChapters(imported.chapters)
             for (i, chapter) in imported.chapters.enumerated() {

@@ -60,8 +60,8 @@ struct ReaderView: View {
         return v == 0 ? 1.6 : CGFloat(v)
     }()
     @State private var themeIndex = 0
-    @State private var pages: [ReaderPage] = []
-    @State private var currentPage = 0
+    @State var pages: [ReaderPage] = []
+    @State var currentPage = 0
     @State private var pageSize: CGSize = .zero
     @State private var showSettings = false
     /// 底部控件条（页码/上一章下一章）占用高度 + 安全区：分页时从页高扣除，避免遮挡正文
@@ -74,14 +74,18 @@ struct ReaderView: View {
     @AppStorage("reader_progress_mode") private var progressModeRaw = 0
     /// 0 三列 / 1 九宫格
     @AppStorage("reader_tap_layout") private var tapLayoutRaw = 0
+    /// 九宫格每格动作（JSON；空串即默认：左列上一页 / 中列菜单 / 右列下一页）
+    @AppStorage("reader_tap_actions") private var tapActionsRaw = ""
     /// 自动翻页间隔（秒）
-    @AppStorage("reader_auto_page_interval") private var autoPageInterval = ReaderAutoPager.defaultIntervalSeconds
+    @AppStorage("reader_auto_page_interval") var autoPageInterval = ReaderAutoPager.defaultIntervalSeconds
     /// 音量键翻页（默认关闭，避免改变既有阅读行为）
     @AppStorage("reader_volume_page_turn") private var volumePageTurn = false
     /// 0 原文 / 1 繁→简 / 2 简→繁
     @AppStorage("reader_chinese_mode") private var chineseModeRaw = 0
     /// 左下角显示全书进度百分比（番茄式常驻进度）
     @AppStorage("reader_show_global_progress") private var showGlobalProgress = true
+    /// 朗读联动自动翻页（默认开启，保持既有行为）
+    @AppStorage("reader_tts_follow") var ttsFollow = true
     /// 页边距（横向内边距）
     @AppStorage("reader_page_margin") private var pageMargin = 20.0
     /// 段落间距
@@ -94,9 +98,11 @@ struct ReaderView: View {
     @State private var pagerKey = 0
     @State private var progressSlider: Double = 0
     @State private var isDraggingProgress = false
+    /// 进度条拖动撤销：记录跳转前位置，消费一次或下次跳转覆盖
+    @State private var progressUndo = ReaderProgressUndo()
     /// 自动翻页
-    @State private var isAutoPaging = false
-    @State private var autoPageTask: Task<Void, Never>?
+    @State var isAutoPaging = false
+    @State var autoPageTask: Task<Void, Never>?
     /// 阅读亮度（底部菜单快捷调节）
     @State private var brightness: CGFloat = {
         UIScreen.main.brightness
@@ -106,7 +112,7 @@ struct ReaderView: View {
     /// 覆盖翻页方向（前进 = 从右向左覆盖）
     @State private var pageTurnForward = true
     /// 朗读高亮：displayContent 的 UTF-16 前缀（第 i 个 Character 的 UTF-16 起始偏移），用于页内范围换算（4.6）
-    @State private var utf16Prefix: [Int] = []
+    @State var utf16Prefix: [Int] = []
     /// 朗读高亮：单章滚动模式的段落列表（与 ReadAloudMapper 段落下标对齐）（4.6）
     @State private var scrollParagraphs: [String] = []
 
@@ -130,6 +136,9 @@ struct ReaderView: View {
     private var tapLayout: ReaderTapZone.Layout {
         tapLayoutRaw == 1 ? .grid3x3 : .columns3
     }
+
+    /// 九宫格配置（仅 `grid3x3` 布局使用；三列布局保持既有行为）。
+    private var tapActions: ReaderTapActions { ReaderTapActions.decode(tapActionsRaw) }
 
     /// 阅读字体（按字体设计返回 SwiftUI Font；避免 `.fontDesign` 的 iOS 16.1 门槛）
     private var readerFont: Font {
@@ -167,158 +176,13 @@ struct ReaderView: View {
                         .allowsHitTesting(false)
                         .ignoresSafeArea()
                 }
-                if let contentError {
-                    // 正文加载失败：独立错误态（不占正文流），可重试
-                    VStack(spacing: 12) {
-                        Image(systemName: "exclamationmark.triangle")
-                            .font(.title)
-                            .foregroundStyle(.secondary)
-                        Text(contentError)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 32)
-                        if let onRetryContent {
-                            Button("重试") { onRetryContent() }
-                                .buttonStyle(.borderedProminent)
-                        }
-                    }
-                } else if content.isEmpty && !loadingContent {
-                    VStack(spacing: 8) {
-                        Image(systemName: "text.book.closed")
-                            .font(.title)
-                            .foregroundStyle(.secondary)
-                        Text("暂无内容")
-                            .foregroundStyle(.secondary)
-                    }
-                } else if isScrollMode {
-                    ReaderScrollContentView(
-                        viewportHeight: geo.size.height,
-                        content: .init(
-                            displayContent: displayContent,
-                            paragraphs: scrollParagraphs,
-                            feed: scrollFeed,
-                            generation: scrollFeedGeneration,
-                            hasMoreFeed: hasMoreFeed,
-                            chapterIndex: chapterIndex,
-                            chineseMode: chineseMode,
-                            isLoading: loadingContent,
-                            isAutoPaging: isAutoPaging,
-                            isTTSActive: tts.isActive,
-                            highlightedParagraph: tts.highlightParagraph
-                        ),
-                        typography: .init(
-                            theme: theme,
-                            font: readerFont,
-                            fontSize: fontSize,
-                            lineHeight: lineHeight,
-                            pageMargin: pageMargin,
-                            paragraphSpacing: paragraphSpacing
-                        ),
-                        actions: .init(
-                            tap: { point in
-                                handleTap(ReaderTapZone.action(point: point, in: pageSize, layout: tapLayout))
-                            },
-                            previousChapter: onPrevChapter,
-                            nextChapter: onNextChapter,
-                            stopAutoPage: { stopAutoPage() },
-                            visibleChapterChange: onVisibleChapterChange,
-                            feedEnd: onFeedEnd
-                        )
-                    )
-                } else if pages.isEmpty {
-                    VStack(spacing: 8) {
-                        Image(systemName: "text.book.closed")
-                            .font(.title)
-                            .foregroundStyle(.secondary)
-                        Text("暂无内容")
-                            .foregroundStyle(.secondary)
-                    }
-                } else if isCoverMode || isNoAnimationMode {
-                    ReaderCoverPagerView(
-                        text: displayContent,
-                        page: pages[currentPage],
-                        theme: theme,
-                        fontSize: fontSize,
-                        lineHeight: lineHeight,
-                        horizontalInset: pageMargin,
-                        paragraphSpacing: paragraphSpacing,
-                        fontDesign: fontDesignRaw,
-                        currentPage: currentPage,
-                        animationRaw: pageAnimationRaw,
-                        pageTurnForward: pageTurnForward,
-                        onTap: { point, size in
-                            let action = ReaderTapZone.action(point: point, in: size, layout: tapLayout)
-                            handleTap(action)
-                        },
-                        onLookup: onLookup,
-                        onSpeak: { tts.speakSelection($0) },
-                        highlightLocalRange: highlightLocalRange(for: pages[currentPage])
-                    )
-                    .overlay {
-                        if loadingContent {
-                            ZStack {
-                                theme.background.opacity(0.55)
-                                ProgressView("加载中…")
-                                    .tint(theme.textColor)
-                            }
-                        }
-                    }
-                } else {
-                    TabView(selection: $currentPage) {
-                        ForEach(pages.indices, id: \.self) { i in
-                            ReaderPageView(
-                                text: PageLayoutEngine.slice(displayContent, page: pages[i]),
-                                theme: theme,
-                                fontSize: fontSize,
-                                lineHeight: lineHeight,
-                                horizontalInset: pageMargin,
-                                paragraphSpacing: paragraphSpacing,
-                                fontDesign: fontDesignRaw,
-                                onTap: { point, size in
-                                    let action = ReaderTapZone.action(point: point, in: size, layout: tapLayout)
-                                    handleTap(action)
-                                },
-                                onLookup: { word in onLookup?(word) },
-                                onSpeak: { word in tts.speakSelection(word) },
-                                highlightLocalRange: highlightLocalRange(for: pages[i])
-                            )
-                            .tag(i)
-                        }
-                    }
-                    .tabViewStyle(.page(indexDisplayMode: .never))
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .id(pagerKey)
-                    .overlay {
-                        // P1-11：切章加载遮罩（旧正文保留在下方，避免闪空）
-                        if loadingContent {
-                            ZStack {
-                                theme.background.opacity(0.55)
-                                ProgressView("加载中…")
-                                    .tint(theme.textColor)
-                            }
-                        }
-                    }
-                }
+                contentStateView(geo: geo)
             }
             .overlay {
                 // 点击区：滚动模式/无页内容由 SwiftUI 覆盖层接管点按；
                 // 分页模式正文由 SelectablePageView（UITextView）用自己的 tap 识别翻页，避免遮挡长按选词。
                 if contentError == nil && !isScrollMode && pages.isEmpty {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .gesture(
-                            SpatialTapGesture()
-                                .onEnded { event in
-                                    let action = ReaderTapZone.action(
-                                        point: event.location,
-                                        in: geo.size,
-                                        layout: tapLayout
-                                    )
-                                    handleTap(action)
-                                }
-                        )
-                        .accessibilityLabel("阅读点击区")
+                    emptyPagesTapArea(size: geo.size)
                 }
             }
             .overlay(alignment: .top) {
@@ -378,11 +242,13 @@ struct ReaderView: View {
                         isBookmarked: isBookmarked,
                         isTTSPlaying: tts.state == .playing,
                         isAutoPaging: isAutoPaging,
+                        canUndoProgress: progressUndo.canUndo,
                         actions: .init(
                             previousChapter: onPrevChapter,
                             nextChapter: onNextChapter,
                             progressChanged: { applyProgressSlider($0, commit: false) },
                             progressCommitted: { applyProgressSlider($0, commit: true) },
+                            undoProgress: { undoProgressJump() },
                             openTOC: onOpenTOC,
                             openSettings: { showSettings = true },
                             toggleTTS: { toggleTTS() },
@@ -591,50 +457,177 @@ struct ReaderView: View {
 
     // MARK: - 朗读高亮（4.6）
 
-    /// 当前朗读句在本页文本（`slice(displayContent, page:)`）内的 UTF-16 范围。
-    private func highlightLocalRange(for page: ReaderPage) -> NSRange? {
-        guard let hr = tts.highlightRange,
-            utf16Prefix.indices.contains(page.start),
-            utf16Prefix.indices.contains(page.end)
-        else { return nil }
-        let pageStart = utf16Prefix[page.start]
-        let pageEnd = utf16Prefix[page.end]
-        let localStart = hr.location - pageStart
-        let localEnd = hr.location + hr.length - pageStart
-        let clampedStart = max(localStart, 0)
-        let clampedEnd = min(localEnd, pageEnd - pageStart)
-        guard clampedEnd > clampedStart else { return nil }
-        return NSRange(location: clampedStart, length: clampedEnd - clampedStart)
+    // `highlightLocalRange` / `turnToHighlightPage` / `globalProgressPercent` 见
+    // ReaderView+Highlight.swift（保持本文件在 800 行门禁内）。
+
+    /// 正文状态视图（错误 / 空 / 滚动 / 覆盖翻页 / 分页）。
+    /// 提取为独立方法以降低 body 的类型推断负担。
+    @ViewBuilder
+    private func contentStateView(geo: GeometryProxy) -> some View {
+        if let contentError {
+            // 正文加载失败：独立错误态（不占正文流），可重试
+            VStack(spacing: 12) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.title)
+                    .foregroundStyle(.secondary)
+                Text(contentError)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+                if let onRetryContent {
+                    Button("重试") { onRetryContent() }
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+        } else if content.isEmpty && !loadingContent {
+            emptyContentView
+        } else if isScrollMode {
+            ReaderScrollContentView(
+                viewportHeight: geo.size.height,
+                content: .init(
+                    displayContent: displayContent,
+                    paragraphs: scrollParagraphs,
+                    feed: scrollFeed,
+                    generation: scrollFeedGeneration,
+                    hasMoreFeed: hasMoreFeed,
+                    chapterIndex: chapterIndex,
+                    chineseMode: chineseMode,
+                    isLoading: loadingContent,
+                    isAutoPaging: isAutoPaging,
+                    isTTSActive: tts.isActive,
+                    highlightedParagraph: tts.highlightParagraph
+                ),
+                typography: .init(
+                    theme: theme,
+                    font: readerFont,
+                    fontSize: fontSize,
+                    lineHeight: lineHeight,
+                    pageMargin: pageMargin,
+                    paragraphSpacing: paragraphSpacing
+                ),
+                actions: .init(
+                    tap: { point in
+                        handleTap(resolveTap(point: point, size: pageSize))
+                    },
+                    previousChapter: onPrevChapter,
+                    nextChapter: onNextChapter,
+                    stopAutoPage: { stopAutoPage() },
+                    visibleChapterChange: onVisibleChapterChange,
+                    feedEnd: onFeedEnd
+                )
+            )
+        } else if pages.isEmpty {
+            emptyContentView
+        } else if isCoverMode || isNoAnimationMode {
+            ReaderCoverPagerView(
+                text: displayContent,
+                page: pages[currentPage],
+                theme: theme,
+                fontSize: fontSize,
+                lineHeight: lineHeight,
+                horizontalInset: pageMargin,
+                paragraphSpacing: paragraphSpacing,
+                fontDesign: fontDesignRaw,
+                currentPage: currentPage,
+                animationRaw: pageAnimationRaw,
+                pageTurnForward: pageTurnForward,
+                onTap: { point, size in
+                    handleTap(resolveTap(point: point, size: size))
+                },
+                onLookup: onLookup,
+                onSpeak: { tts.speakSelection($0) },
+                highlightLocalRange: highlightLocalRange(for: pages[currentPage])
+            )
+            .overlay {
+                if loadingContent {
+                    loadingOverlay
+                }
+            }
+        } else {
+            pagerView(geo: geo)
+        }
     }
 
-    /// 自动翻页：把当前页定位到包含朗读句的页（TTS 播放中）。
-    private func turnToHighlightPage() {
-        guard let hr = tts.highlightRange, !pages.isEmpty, tts.isActive else { return }
-        for (i, page) in pages.enumerated() {
-            guard utf16Prefix.indices.contains(page.start), utf16Prefix.indices.contains(page.end) else { continue }
-            let ps = utf16Prefix[page.start]
-            let pe = utf16Prefix[page.end]
-            if hr.location >= ps && hr.location + hr.length <= pe {
-                if currentPage != i { currentPage = i }
-                return
+    /// 空正文占位。
+    private var emptyContentView: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "text.book.closed")
+                .font(.title)
+                .foregroundStyle(.secondary)
+            Text("暂无内容")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// 切章加载遮罩（保留旧正文，避免闪空）。
+    private var loadingOverlay: some View {
+        ZStack {
+            theme.background.opacity(0.55)
+            ProgressView("加载中…")
+                .tint(theme.textColor)
+        }
+    }
+
+    /// 横向分页正文（提取为独立方法以降低 body 的类型推断负担）。
+    @ViewBuilder
+    private func pagerView(geo: GeometryProxy) -> some View {
+        TabView(selection: $currentPage) {
+            ForEach(pages.indices, id: \.self) { i in
+                ReaderPageView(
+                    text: PageLayoutEngine.slice(displayContent, page: pages[i]),
+                    theme: theme,
+                    fontSize: fontSize,
+                    lineHeight: lineHeight,
+                    horizontalInset: pageMargin,
+                    paragraphSpacing: paragraphSpacing,
+                    fontDesign: fontDesignRaw,
+                    onTap: { point, size in
+                        handleTap(resolveTap(point: point, size: size))
+                    },
+                    onLookup: { word in onLookup?(word) },
+                    onSpeak: { word in tts.speakSelection(word) },
+                    highlightLocalRange: highlightLocalRange(for: pages[i])
+                )
+                .tag(i)
             }
         }
-        // 跨页句：定位到包含其起始字符的页
-        if let startPage = pages.firstIndex(where: { page in
-            guard utf16Prefix.indices.contains(page.start), utf16Prefix.indices.contains(page.end) else { return false }
-            return hr.location >= utf16Prefix[page.start] && hr.location < utf16Prefix[page.end]
-        }) {
-            if currentPage != startPage { currentPage = startPage }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .frame(width: geo.size.width, height: geo.size.height)
+        .id(pagerKey)
+        .overlay {
+            // P1-11：切章加载遮罩（旧正文保留在下方，避免闪空）
+            if loadingContent {
+                ZStack {
+                    theme.background.opacity(0.55)
+                    ProgressView("加载中…")
+                        .tint(theme.textColor)
+                }
+            }
         }
     }
 
-    /// 全书进度百分比（左下角常驻，番茄式）
-    private var globalProgressPercent: Int {
-        let value = ReaderProgress.sliderValue(
-            page: globalPageOffset + currentPage,
-            pageCount: max(totalBookPages, 1)
-        )
-        return Int((value * 100).rounded())
+    /// 空页点击区（无正文/加载失败时的兜底翻页）：单独提取以降低 body 的类型推断负担。
+    private func emptyPagesTapArea(size: CGSize) -> some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .gesture(
+                SpatialTapGesture()
+                    .onEnded { event in
+                        handleTap(resolveTap(point: event.location, size: size))
+                    }
+            )
+            .accessibilityLabel("阅读点击区")
+    }
+
+    /// 触点 → 动作：九宫格使用用户配置，三列布局保持既有映射（默认九宫配置与原行为一致）。
+    private func resolveTap(point: CGPoint, size: CGSize) -> ReaderTapAction {
+        switch tapLayout {
+        case .grid3x3:
+            return ReaderTapZone.action(point: point, in: size, actions: tapActions)
+        case .columns3:
+            return ReaderTapZone.action(point: point, in: size, layout: .columns3)
+        }
     }
 
     private func handleTap(_ action: ReaderTapAction) {
@@ -643,13 +636,21 @@ struct ReaderView: View {
             showChrome = false
             return
         }
-        // 手动点翻页时停止自动翻页
-        if action == .prevPage || action == .nextPage || action == .prevChapter || action == .nextChapter {
-            if isAutoPaging { stopAutoPage() }
-        }
         switch action {
-        case .toggleMenu:
-            showChrome = true
+        case .prevPage, .nextPage, .prevChapter, .nextChapter:
+            performNavigationAction(action)
+        case .toggleMenu, .openTOC, .toggleBookmark, .toggleTTS, .toggleAutoPage,
+            .openSettings, .toggleChineseMode, .toggleTheme, .toggleProgressMode, .changeSource:
+            performChromeAction(action)
+        case .none:
+            break
+        }
+    }
+
+    /// 翻页/切章：手动操作会停止自动翻页。
+    private func performNavigationAction(_ action: ReaderTapAction) {
+        if isAutoPaging { stopAutoPage() }
+        switch action {
         case .prevPage:
             turnPage(forward: false)
         case .nextPage:
@@ -658,7 +659,36 @@ struct ReaderView: View {
             onPrevChapter?()
         case .nextChapter:
             onNextChapter?()
-        case .none:
+        default:
+            break
+        }
+    }
+
+    /// 菜单/面板类动作（配置在九宫格的格位里）。
+    private func performChromeAction(_ action: ReaderTapAction) {
+        switch action {
+        case .toggleMenu:
+            showChrome = true
+        case .openTOC:
+            onOpenTOC?()
+        case .toggleBookmark:
+            onToggleBookmark?()
+        case .toggleTTS:
+            toggleTTS()
+        case .toggleAutoPage:
+            toggleAutoPage()
+        case .openSettings:
+            showSettings = true
+        case .toggleChineseMode:
+            chineseModeRaw = (chineseModeRaw + 1) % 3
+        case .toggleTheme:
+            themeIndex = (themeIndex + 1) % ReaderTheme.all.count
+        case .toggleProgressMode:
+            progressModeRaw = progressModeRaw == 0 ? 1 : 0
+            syncProgressSlider()
+        case .changeSource:
+            onChangeSource?()
+        default:
             break
         }
     }
@@ -674,7 +704,7 @@ struct ReaderView: View {
         volumeKey.stop()
     }
 
-    private func turnPage(forward: Bool) {
+    func turnPage(forward: Bool) {
         if isScrollMode {
             if forward { onNextChapter?() } else { onPrevChapter?() }
             return
@@ -712,36 +742,7 @@ struct ReaderView: View {
         }
     }
 
-    private func startAutoPage() {
-        stopAutoPage()
-        isAutoPaging = true
-        // 自动翻页时保持常亮
-        UIApplication.shared.isIdleTimerDisabled = true
-        let interval = ReaderAutoPager.clampInterval(autoPageInterval)
-        autoPageInterval = interval
-        autoPageTask = Task { @MainActor in
-            var lastFire: Date?
-            while !Task.isCancelled, isAutoPaging {
-                let now = Date()
-                if ReaderAutoPager.shouldTurn(
-                    now: now, lastFire: lastFire, intervalSeconds: interval,
-                    isRunning: true, isPaused: false
-                ) {
-                    turnPage(forward: true)
-                    lastFire = now
-                }
-                try? await Task.sleep(nanoseconds: 200_000_000)  // 200ms 轮询
-            }
-        }
-        Haptics.success()
-    }
-
-    private func stopAutoPage() {
-        isAutoPaging = false
-        autoPageTask?.cancel()
-        autoPageTask = nil
-        applyKeepAwake()
-    }
+    // 自动翻页生命周期（start/stop）与熄屏策略见 ReaderView+AutoPaging.swift。
 
     private func syncProgressSlider() {
         switch progressMode {
@@ -754,29 +755,39 @@ struct ReaderView: View {
     }
 
     private func applyProgressSlider(_ value: Double, commit: Bool) {
+        guard commit else { return }
+        let snapshot = ReaderProgressSnapshot(
+            mode: progressMode,
+            globalPage: globalPageOffset + currentPage,
+            chapterIndex: chapterIndex
+        )
         switch progressMode {
         case .page:
-            guard commit else { return }
             let global = ReaderProgress.pageIndex(slider: value, pageCount: max(totalBookPages, 1))
-            if global != globalPageOffset + currentPage {
+            if global != snapshot.globalPage {
+                progressUndo.record(snapshot)
                 onJumpToGlobalPage?(global)
             }
         case .chapter:
-            guard commit else { return }
             let idx = ReaderProgress.chapterIndex(slider: value, chapterCount: max(chapterCount, 1))
-            if idx != chapterIndex {
+            if idx != snapshot.chapterIndex {
+                progressUndo.record(snapshot)
                 onJumpChapter?(idx)
             }
         }
     }
 
-    private func updateBottomReserved(safeBottom: CGFloat) {
-        bottomReserved = (showChrome ? 110 : 0) + safeBottom
+    /// 撤销最近一次进度条拖动跳转：回到拖动前的位置（消费一次即失效）。
+    private func undoProgressJump() {
+        guard let snapshot = progressUndo.take() else { return }
+        if snapshot.mode == .page {
+            onJumpToGlobalPage?(snapshot.globalPage)
+        } else {
+            onJumpChapter?(snapshot.chapterIndex)
+        }
     }
 
-    /// P2-F：按"阅读时保持屏幕常亮"设置应用/恢复熄屏策略
-    private func applyKeepAwake() {
-        UIApplication.shared.isIdleTimerDisabled =
-            UserDefaults.standard.bool(forKey: "reader_keep_awake")
+    private func updateBottomReserved(safeBottom: CGFloat) {
+        bottomReserved = (showChrome ? 110 : 0) + safeBottom
     }
 }

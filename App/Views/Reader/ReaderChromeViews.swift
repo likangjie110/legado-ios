@@ -36,6 +36,8 @@ struct ReaderChromeBar: View {
         let nextChapter: (() -> Void)?
         let progressChanged: (Double) -> Void
         let progressCommitted: (Double) -> Void
+        /// 撤销最近一次拖动跳转（nil 时不显示撤销入口）
+        let undoProgress: (() -> Void)?
         let openTOC: (() -> Void)?
         let openSettings: () -> Void
         let toggleTTS: () -> Void
@@ -53,6 +55,8 @@ struct ReaderChromeBar: View {
     let isBookmarked: Bool
     let isTTSPlaying: Bool
     let isAutoPaging: Bool
+    /// 是否有可撤销的进度跳转
+    let canUndoProgress: Bool
     let actions: Actions
 
     var body: some View {
@@ -66,9 +70,17 @@ struct ReaderChromeBar: View {
                     .accessibilityLabel("上一章")
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(progress.label)
-                        .font(.caption2)
-                        .foregroundStyle(theme.textColor.opacity(0.7))
+                    HStack(spacing: 8) {
+                        Text(progress.label)
+                            .font(.caption2)
+                            .foregroundStyle(theme.textColor.opacity(0.7))
+                        if canUndoProgress, let undoProgress = actions.undoProgress {
+                            Button("撤销") { undoProgress() }
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(ReaderTheme.tomatoRed)
+                                .accessibilityLabel("撤销进度跳转")
+                        }
+                    }
                     Slider(
                         value: Binding(
                             get: { progressSlider },
@@ -87,6 +99,7 @@ struct ReaderChromeBar: View {
                     )
                     .tint(ReaderTheme.tomatoRed)
                     .accessibilityLabel(progress.accessibilityLabel)
+                    .accessibilityIdentifier("reader-progress-slider")
                 }
                 if let nextChapter = actions.nextChapter {
                     Button(action: nextChapter) {

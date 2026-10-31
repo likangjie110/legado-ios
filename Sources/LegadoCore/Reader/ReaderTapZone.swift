@@ -1,13 +1,22 @@
-import Foundation
 import CoreGraphics
+import Foundation
 
-/// 点击区动作（对齐 Android 点击区域常用动作的 v1 子集）。
-public enum ReaderTapAction: String, Equatable, Sendable {
+/// 点击区动作（对齐 Android 点击区域动作；九宫格可按格独立配置）。
+public enum ReaderTapAction: String, Codable, CaseIterable, Equatable, Sendable {
     case prevPage
     case nextPage
     case prevChapter
     case nextChapter
     case toggleMenu
+    case openTOC
+    case toggleBookmark
+    case toggleTTS
+    case toggleAutoPage
+    case openSettings
+    case toggleChineseMode
+    case toggleTheme
+    case toggleProgressMode
+    case changeSource
     case none
 }
 
@@ -50,6 +59,20 @@ public enum ReaderTapZone {
     ) -> ReaderTapAction {
         guard size.width > 0, size.height > 0 else { return .none }
         return action(x: point.x / size.width, y: point.y / size.height, layout: layout)
+    }
+
+    /// 像素坐标 + 九宫格配置版：按格子读取用户配置的动作。
+    public static func action(
+        point: CGPoint,
+        in size: CGSize,
+        actions: ReaderTapActions
+    ) -> ReaderTapAction {
+        guard size.width > 0, size.height > 0 else { return .none }
+        let nx = min(max(point.x / size.width, 0), 1)
+        let ny = min(max(point.y / size.height, 0), 1)
+        let row = ny < 1.0 / 3.0 ? 0 : (ny < 2.0 / 3.0 ? 1 : 2)
+        let column = nx < 1.0 / 3.0 ? 0 : (nx < 2.0 / 3.0 ? 1 : 2)
+        return actions.action(row: row, column: column)
     }
 
     private static func columnAction(_ col: Int) -> ReaderTapAction {

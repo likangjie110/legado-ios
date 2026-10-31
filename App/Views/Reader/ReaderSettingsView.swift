@@ -19,9 +19,13 @@ struct ReaderSettingsView: View {
     @AppStorage("reader_orientation") private var readerOrientation = 0
     @AppStorage("reader_chinese_mode") private var chineseModeRaw = 0
     @AppStorage("reader_show_global_progress") private var showGlobalProgress = true
+    /// 朗读联动自动翻页（默认开启）
+    @AppStorage("reader_tts_follow") private var ttsFollow = true
     @AppStorage("reader_page_margin") private var pageMargin = 20.0
     @AppStorage("reader_paragraph_spacing") private var paragraphSpacing = 0.0
     @AppStorage("reader_font_design") private var fontDesignRaw = 0
+    /// 九宫格每格动作（JSON；空串即默认）
+    @AppStorage("reader_tap_actions") private var tapActionsRaw = ""
     @State private var brightness: CGFloat = {
         UIScreen.main.brightness
     }()
@@ -29,6 +33,17 @@ struct ReaderSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("布局方案") {
+                    NavigationLink {
+                        ReaderLayoutSettingsView(
+                            fontSize: $fontSize,
+                            lineHeight: $lineHeight,
+                            themeIndex: $themeIndex
+                        )
+                    } label: {
+                        Label("管理布局方案", systemImage: "rectangle.grid.1x2")
+                    }
+                }
                 Section("字号 \(Int(fontSize))") {
                     // P2-F：快捷预设
                     HStack(spacing: 12) {
@@ -141,9 +156,20 @@ struct ReaderSettingsView: View {
                         Text("九宫格").tag(1)
                     }
                     .pickerStyle(.segmented)
-                    Text("左：上一页 · 中：菜单/进度 · 右：下一页")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    if tapLayoutRaw == 1 {
+                        ReaderTapActionsEditor(
+                            actions: ReaderTapActions.decode(tapActionsRaw)
+                        ) { updated in
+                            tapActionsRaw = updated.encoded()
+                        }
+                        Text("九宫格可逐格配置动作；点击已展开的菜单会先收起菜单。")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("左：上一页 · 中：菜单/进度 · 右：下一页")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Section("繁简转换") {
                     Picker("繁简", selection: $chineseModeRaw) {
@@ -182,6 +208,12 @@ struct ReaderSettingsView: View {
                         step: 1
                     )
                     Text("阅读页点 ▶ 开始；手动翻页或滑动会停止")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Section("朗读") {
+                    Toggle("朗读时自动翻页", isOn: $ttsFollow)
+                    Text("关闭后仍会高亮当前朗读句，但不会自动切换到其他页。")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }

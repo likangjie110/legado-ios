@@ -46,6 +46,8 @@ struct ConfigSettingsView: View {
     @AppStorage("auto_refresh_shelf") private var autoRefreshShelf = false
     @AppStorage("auto_refresh_interval") private var autoRefreshInterval = 30
     @AppStorage("pre_download_chapter_count") private var preDownloadCount = 1
+    /// 导入 TXT 时拆分长章节的字数阈值（0 = 不拆分）
+    @AppStorage("txt_split_long_chapters") private var splitLongChapters = 0
     @AppStorage("book_export_file_name") private var exportFileNameJS = ""
     /// S4 i18n：语言（system/zh/en），启动时经 LegadoAppDelegate 写 AppleLanguages，重启生效
     @AppStorage("app_language") private var appLanguage = "system"
@@ -180,6 +182,15 @@ struct ConfigSettingsView: View {
                         Text("\(preDownloadCount)").foregroundStyle(.secondary)
                     }
                 }
+                Picker("长章节拆分", selection: $splitLongChapters) {
+                    Text("不拆分").tag(0)
+                    Text("每 3000 字").tag(3000)
+                    Text("每 5000 字").tag(5000)
+                    Text("每 10000 字").tag(10000)
+                }
+                Text("仅对之后导入的本地 TXT 生效；已导入书籍不重新拆分。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
             Section {
                 Stepper(value: $webPort, in: 1024...65530) {

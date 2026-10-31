@@ -23,14 +23,17 @@ public enum LocalBookImporter {
     public static func importFile(
         url: URL,
         tocRules: [TxtTocRule] = [],
-        engine: (any JSScriptExecutor)? = nil
+        engine: (any JSScriptExecutor)? = nil,
+        splitLongChapters: Int = 0
     ) throws -> ImportedLocalBook {
         let ext = url.pathExtension.lowercased()
         let data = try Data(contentsOf: url)
         guard !data.isEmpty else { throw LocalBookError.emptyFile }
         switch ext {
         case "txt", "text", "log", "markdown", "md":
-            return try importTxt(data: data, fileURL: url, tocRules: tocRules, engine: engine)
+            return try importTxt(
+                data: data, fileURL: url, tocRules: tocRules, engine: engine,
+                splitLongChapters: splitLongChapters)
         case "epub":
             return try importEpub(data: data, fileURL: url)
         default:
@@ -44,10 +47,15 @@ public enum LocalBookImporter {
         data: Data,
         fileURL: URL,
         tocRules: [TxtTocRule],
-        engine: (any JSScriptExecutor)?
+        engine: (any JSScriptExecutor)?,
+        splitLongChapters: Int
     ) throws -> ImportedLocalBook {
         let (text, encoding) = TextDecoder.decodeWithEncoding(data)
-        let ranges = TxtParser.parse(text: text, rules: tocRules, engine: engine)
+        var ranges = TxtParser.parse(text: text, rules: tocRules, engine: engine)
+        // 导入时可选拆分长章节（默认关闭，保持既有导入结果不变）
+        if splitLongChapters > 0 {
+            ranges = TxtChapterSplitter.split(ranges, maxChars: splitLongChapters, text: text)
+        }
         // 字符偏移 → 原文件字节偏移（前缀和）；解码已剥离 BOM，需补回其字节长度，
         // 否则按 chapter.start/end 从原文件回读会整体错位（UTF-8 差 3 字节 / UTF-16 差 2 字节）。
         let bomOffset = Int64(TextDecoder.bomLength(data))
