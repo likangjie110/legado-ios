@@ -1,7 +1,7 @@
 # 13 阅读器 UI（App/Views/Reader）
 
-> 状态：已核实（2026-10-24，基于当前工作区源码）
-> 来源：`App/Views/Reader/ReaderContainerView.swift`、`ReaderView.swift`、`SelectablePageView.swift`、`ReaderTheme.swift`；`Sources/LegadoCore/Reader/ReaderChapterFeed.swift`、`ReaderTTSContinuationGate.swift`、`PageLayoutEngine.swift`
+> 状态：已核实（2026-10-31，基于当前工作区源码）
+> 来源：`App/Views/Reader/ReaderContainerView.swift`、`ReaderView.swift`、`ReaderPageView.swift`、`ReaderPaginationFontAdapter.swift`、`SelectablePageView.swift`、`ReaderTheme.swift`；`Sources/LegadoCore/Reader/ReaderChapterFeed.swift`、`ReaderTTSContinuationGate.swift`、`PageLayoutEngine.swift`
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 
 ## 1. 架构与职责划分
@@ -13,8 +13,8 @@
 ## 2. 排版与分页
 
 - `ReaderTheme` 提供四主题、纸纹噪点与番茄红强调色（`App/Views/Reader/ReaderTheme.swift:5`、`App/Views/Reader/ReaderTheme.swift:15`、`App/Views/Reader/ReaderTheme.swift:31`）；字体设计含系统、衬线、等宽、宋体和楷体（`App/Views/Reader/ReaderView.swift:189`）。
-- `recompute` 在繁简转换后的正文上建立 UTF-16 前缀、朗读段落映射与分页；页高扣除底栏保留高度，字号、行高、边距、段距、字体设计传入 `ReaderPageSettings`（`App/Views/Reader/ReaderView.swift:676`、`App/Views/Reader/ReaderView.swift:689`），分页由 `PageLayoutEngine.paginate` 完成（`App/Views/Reader/ReaderView.swift:700`）。
-- 滑动分页用 `TabView(.page)`，覆盖/无动画模式用独立当前页视图（`App/Views/Reader/ReaderView.swift:266`、`App/Views/Reader/ReaderView.swift:774`）；页文本通过 `PageLayoutEngine.slice` 按 Character 区间取出（`Sources/LegadoCore/Reader/PageLayoutEngine.swift:207`）。
+- `recompute` 在繁简转换后的正文上建立 UTF-16 前缀、朗读段落映射与分页；页高扣除底栏保留高度，字号、行高、边距、段距、字体设计传入 `ReaderPageSettings`，分页经 UIKit adapter 注入 CoreText 字体与系统行高（`App/Views/Reader/ReaderView.swift:676`、`:689`、`:693`；`App/Views/Reader/ReaderPaginationFontAdapter.swift:5-32`）。
+- 滑动分页用 `TabView(.page)`，覆盖/无动画模式用独立当前页视图（`App/Views/Reader/ReaderView.swift:266`、`:774`）；单页展示与选择交互封装在 `ReaderPageView`，页文本由 Core `PageLayoutEngine.slice` 按 Character 区间取出（`App/Views/Reader/ReaderPageView.swift:6-42`、`Sources/LegadoCore/Reader/PageLayoutEngine.swift:184-189`）。
 - `SelectablePageView` 使用只读、不可滚动的 UITextView（`App/Views/Reader/SelectablePageView.swift:29`）；长按优先于 tap（`App/Views/Reader/SelectablePageView.swift:58`），段落样式与高亮范围在 `App/Views/Reader/SelectablePageView.swift:90` 和 `App/Views/Reader/SelectablePageView.swift:96` 设置；选词菜单接入查词/朗读选中（`App/Views/Reader/SelectablePageView.swift:152`）。
 - 设置面板保留字号/行距/主题等设置入口（`App/Views/Reader/ReaderView.swift:1054`）；朗读页内范围由 UTF-16 前缀换算，句子推进可联动翻页（`App/Views/Reader/ReaderView.swift:707`、`App/Views/Reader/ReaderView.swift:732`）。
 

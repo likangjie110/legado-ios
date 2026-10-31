@@ -63,6 +63,22 @@ class CheckArchitectureTests(unittest.TestCase):
 
             self.assertTrue(any("Widget imports sibling product 'Legado'" in issue for issue in issues))
 
+    def test_rejects_ui_framework_imports_in_core(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_repo(root)
+            (root / "Sources/LegadoCore/PlatformFont.swift").write_text(
+                "import UIKit\nimport SwiftUI\nimport AppKit\n", encoding="utf-8"
+            )
+
+            issues = lint(root)
+
+            self.assertEqual(len(issues), 3)
+            for framework in ("UIKit", "SwiftUI", "AppKit"):
+                self.assertTrue(
+                    any(f"LegadoCore imports UI framework '{framework}'" in issue for issue in issues)
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

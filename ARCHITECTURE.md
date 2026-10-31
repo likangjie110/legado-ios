@@ -4,7 +4,7 @@
 
 legado-ios is a native iOS rewrite of the Android reader. The workspace has one SwiftPM product, `LegadoCore`, plus XcodeGen targets for the App, Widget, Share extension, UI tests, snapshots, and an iOS Core test bundle. `Package.swift` is the Core dependency and resource source of truth; `project.yml` is the Xcode target source of truth (`Package.swift:11-26`, `project.yml:22-35`, `project.yml:88-119`, `project.yml:138-181`).
 
-The Core target currently imports Foundation, CoreText / CoreGraphics, JavaScriptCore, AVFoundation, Network, and WebKit, in addition to GRDB, SwiftSoup, Fuzi, and ZIPFoundation. The import inventory is visible under `Sources/LegadoCore/`. UIKit, SwiftUI, and AppKit are prohibited in Core; platform UI work belongs in App. Update this allow-list when dependencies change (`Sources/LegadoCore/Reader/PageLayoutEngine.swift:1-9`, `Sources/LegadoCore/WebBook/WebJsExecutor.swift:1-9`, `Sources/LegadoCore/WebServer/LegadoWebServer.swift:1-2`).
+The Core target imports Foundation, CoreText / CoreGraphics, JavaScriptCore, AVFoundation, Network, and WebKit, in addition to GRDB, SwiftSoup, Fuzi, and ZIPFoundation. The import inventory is visible under `Sources/LegadoCore/`. UIKit, SwiftUI, and AppKit are prohibited in Core; platform UI work belongs in App. Update this allow-list when dependencies change (`Sources/LegadoCore/Reader/PageLayoutEngine.swift:1-2`, `Sources/LegadoCore/WebBook/WebJsExecutor.swift:1-9`, `Sources/LegadoCore/WebServer/LegadoWebServer.swift:1-2`).
 
 ```mermaid
 flowchart TD
@@ -44,7 +44,7 @@ The Share target compiles `Sources/LegadoCore/Data/ShareImportInbox.swift` direc
 
 ## Reader pagination seam
 
-`PageLayoutEngine` uses CoreText to wrap text and returns `ReaderPage` ranges in Swift `Character` offsets (`Sources/LegadoCore/Reader/PageLayoutEngine.swift:57-91`). The current implementation also imports UIKit and AppKit for font selection; that violates the Core dependency rule above. The planned extraction keeps pagination and CoreText in Core, exposes a small font-provider interface, supplies a CoreText default for SwiftPM tests, and places the UIKit-backed provider in `App/Views/Reader/`. The interface is expected to carry `CTFont` and line-height data so iOS measurement can preserve existing UIFont metrics. The providers and adapter do not exist yet; phase 4 must add them and verify pagination behavior against current output.
+`PageLayoutEngine` uses CoreText to wrap text and returns `ReaderPage` ranges in Swift `Character` offsets (`Sources/LegadoCore/Reader/PageLayoutEngine.swift:71-101`). `ReaderPaginationFont` carries a `CTFont` and baseline line height; its CoreText system-font factory supports SwiftPM callers (`PageLayoutEngine.swift:4-21`). The App adapter maps the selected UIKit font design to CoreText and supplies `UIFont.systemFont.lineHeight`, preserving the previous iOS measurement inputs (`App/Views/Reader/ReaderPaginationFontAdapter.swift:1-32`). `ReaderView` calls that adapter when recalculating pages (`App/Views/Reader/ReaderView.swift:693`). The architecture check rejects UIKit, SwiftUI, and AppKit imports under `Sources/LegadoCore/` (`scripts/check_architecture.py:23-29`).
 
 ## Verification map
 

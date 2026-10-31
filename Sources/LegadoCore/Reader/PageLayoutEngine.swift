@@ -1,12 +1,25 @@
-import Foundation
 import CoreText
-#if os(macOS)
-import AppKit
-typealias ReaderPlatformFont = NSFont
-#else
-import UIKit
-typealias ReaderPlatformFont = UIFont
-#endif
+import Foundation
+
+/// CoreText font and baseline line-height supplied by a platform adapter.
+public struct ReaderPaginationFont {
+    public let coreTextFont: CTFont
+    public let baseLineHeight: CGFloat
+
+    public init(coreTextFont: CTFont, baseLineHeight: CGFloat) {
+        self.coreTextFont = coreTextFont
+        self.baseLineHeight = baseLineHeight
+    }
+
+    /// Platform-independent system font used by Core tests and non-UI callers.
+    public static func system(size: CGFloat) -> ReaderPaginationFont {
+        let font =
+            CTFontCreateUIFontForLanguage(.system, size, nil)
+            ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
+        let lineHeight = CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font)
+        return ReaderPaginationFont(coreTextFont: font, baseLineHeight: lineHeight)
+    }
+}
 
 /// 阅读页排版设置
 public struct ReaderPageSettings: Equatable {
@@ -42,18 +55,6 @@ public struct ReaderPageSettings: Equatable {
         self.fontDesign = fontDesign
     }
 
-    /// 每页可容纳行数（行高与 SwiftUI Text 的 `font.lineHeight + lineSpacing` 对齐，避免按页裁剪/空白）
-    var linesPerPage: Int {
-        #if os(macOS)
-        let font = ReaderPlatformFont.systemFont(ofSize: fontSize)
-        let fontLine = font.ascender - font.descender + font.leading
-        #else
-        let fontLine = ReaderPlatformFont.systemFont(ofSize: fontSize).lineHeight
-        #endif
-        let lineH = fontLine + fontSize * (lineHeight - 1)
-        let available = max(pageHeight - verticalInset * 2, lineH)
-        return max(Int(floor(available / lineH)), 1)
-    }
 }
 
 /// 阅读页范围（字符偏移，end 为开区间）
@@ -76,10 +77,18 @@ public enum PageLayoutEngine {
 
     /// 分页
     public static func paginate(text: String, settings: ReaderPageSettings) -> [ReaderPage] {
+        paginate(text: text, settings: settings, font: .system(size: settings.fontSize))
+    }
+
+    /// 分页，使用调用方提供的 CoreText 字体与平台原生基础行高。
+    public static func paginate(
+        text: String,
+        settings: ReaderPageSettings,
+        font: ReaderPaginationFont
+    ) -> [ReaderPage] {
         guard !text.isEmpty else { return [] }
-        let font = font(for: settings)
         let availableWidth = max(settings.pageWidth - settings.horizontalInset * 2, 1)
-        let utf16Lines = makeLines(text: text, font: font, width: availableWidth)
+        let utf16Lines = makeLines(text: text, font: font.coreTextFont, width: availableWidth)
         guard !utf16Lines.isEmpty else { return [] }
         // CoreText 断点是 UTF-16 偏移；转回 Character 索引（API 既有语义），
         // 断点落在代理对/组合字符中间时向下取整到字符起点，不会切出半个字符。
@@ -88,7 +97,7 @@ public enum PageLayoutEngine {
         let chars = Array(text)
 
         // 按实际行高打包成页（段尾行额外加段落间距）
-        let baseH = baseLineHeight(settings)
+        let baseH = font.baseLineHeight + settings.fontSize * (settings.lineHeight - 1)
         let availableH = max(settings.pageHeight - settings.verticalInset * 2, baseH)
         var pages: [ReaderPage] = []
         var pageStart = 0
@@ -113,16 +122,15 @@ public enum PageLayoutEngine {
     /// 按段落切分后用 CTTypesetter 断行；返回 UTF-16 范围（行尾保留 `\n`，段落边界不被拆开）。
     private static func makeLines(
         text: String,
-        font: ReaderPlatformFont,
+        font: CTFont,
         width: CGFloat
     ) -> [(start: Int, end: Int)] {
         let ns = text as NSString
         let length = ns.length
         guard length > 0 else { return [] }
-        let ctFont = CTFontCreateWithName(font.fontName as CFString, font.pointSize, nil)
         let attributed = NSAttributedString(
             string: text,
-            attributes: [kCTFontAttributeName as NSAttributedString.Key: ctFont])
+            attributes: [kCTFontAttributeName as NSAttributedString.Key: font])
         let typesetter = CTTypesetterCreateWithAttributedString(attributed as CFAttributedString)
 
         var lines: [(start: Int, end: Int)] = []
@@ -171,36 +179,6 @@ public enum PageLayoutEngine {
             map[utf16Pos] = charIndex
         }
         return map
-    }
-
-    /// 按字体设计取测量字体（对齐 SwiftUI `.fontDesign`）
-    private static func font(for settings: ReaderPageSettings) -> ReaderPlatformFont {
-        #if os(macOS)
-        return ReaderPlatformFont.systemFont(ofSize: settings.fontSize)
-        #else
-        let base = UIFont.systemFont(ofSize: settings.fontSize)
-        switch settings.fontDesign {
-        case 1:
-            return UIFont(descriptor: base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor,
-                          size: settings.fontSize)
-        case 2:
-            return UIFont(descriptor: base.fontDescriptor.withDesign(.monospaced) ?? base.fontDescriptor,
-                          size: settings.fontSize)
-        default:
-            return base
-        }
-        #endif
-    }
-
-    /// 基础行高：font.lineHeight + lineSpacing（与 SwiftUI Text 对齐）
-    private static func baseLineHeight(_ settings: ReaderPageSettings) -> CGFloat {
-        #if os(macOS)
-        let f = ReaderPlatformFont.systemFont(ofSize: settings.fontSize)
-        return f.ascender - f.descender + f.leading + settings.fontSize * (settings.lineHeight - 1)
-        #else
-        return ReaderPlatformFont.systemFont(ofSize: settings.fontSize).lineHeight
-            + settings.fontSize * (settings.lineHeight - 1)
-        #endif
     }
 
     /// 取页文本

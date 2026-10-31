@@ -35,7 +35,7 @@
 └────────────────────────────────────────────────────────────────┘
 ```
 
-**分层原则**：Core 层承载可由 SwiftPM 独立验证的业务逻辑，不依赖 SwiftUI。Core 目前导入 UIKit / AppKit 仅用于分页字体构造，违反项目 Core 规则；Harness 计划会将字体构造移入 App adapter，并通过 CoreText 字体接口保持分页行为（见 [`ARCHITECTURE.md`](ARCHITECTURE.md)）。网络层统一 `HttpClient`（可注入 mock session）。
+**分层原则**：Core 层承载可由 SwiftPM 独立验证的业务逻辑，不依赖 UIKit、SwiftUI 或 AppKit；分页仍在 Core 使用 CoreText，字体和基础行高由 App adapter 注入（见 [`ARCHITECTURE.md`](ARCHITECTURE.md)）。网络层统一 `HttpClient`（可注入 mock session）。
 
 ## 技术栈
 
@@ -140,7 +140,7 @@ xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build
 
 ## 测试体系
 
-- **746 个 Core 测试 / 127 suites**；2026-10-31 最近一次 `swift test` 全通过。此结果不代表同日 Release 构建或 UI 套件通过；当前验证日期与边界见 `docs/client_doc/16-testing.md`。
+- **747 个 Core 测试 / 127 suites**；2026-10-31 最近一次 `swift test` 全通过。此结果不代表同日 Release 构建或完整 UI 套件通过；当前验证日期与边界见 `docs/client_doc/16-testing.md`。
 - App 层：76 个 UI 测试（含数据库失败重试、Share 收件箱、深链、阅读器滚动往返）+ 6 个快照（配置中心 4 组合 + 阅读器页 2 组合）。
 - Core 网络使用 URLProtocol mock；UI 中 6 个书源网络用例依赖外网，运行时应与确定性回归区分。共享 Mock 由 `@Suite(.serialized)` 隔离。
 

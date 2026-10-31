@@ -1,19 +1,19 @@
 # 06 阅读引擎（Core 层分页与阅读交互逻辑）
 
-> 状态：行为与测试映射于 2026-10-31 复核；Core 字体依赖违规仍待修复。
+> 状态：Core 字体依赖边界于 2026-10-31 修复并复核；R1 阅读器职责拆分仍在进行。
 > 来源：`Sources/LegadoCore/Reader/`（10 文件、约 804 行）；`Tests/LegadoCoreTests/` 对应套件
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 
 ## 1. 职责与边界
 
-分页与阅读交互策略：分页算法、自动翻页、音量键翻页、预下载策略、目录过滤、阅读时长统计、朗读句映射、点击区、繁简转换、漫画滤镜。除分页字体选择的已知违规外，这些类型不持有 UI 状态；网络和持久化由相应模块 / App 接线。
+分页与阅读交互策略：分页算法、自动翻页、音量键翻页、预下载策略、目录过滤、阅读时长统计、朗读句映射、点击区、繁简转换、漫画滤镜。这些类型不持有 UIKit / SwiftUI / AppKit 状态；网络和持久化由相应模块 / App 接线。
 
 ## 2. 分页引擎（PageLayoutEngine）
 
-- 设置项：字号、行高倍数、页宽高、水平/垂直内边距、段间距、`fontDesign`（`Sources/LegadoCore/Reader/PageLayoutEngine.swift:11-42`）。
-- 当前实现通过 UIKit / AppKit 创建字体（`PageLayoutEngine.swift:1-9`、`:175-191`），违反根 `AGENTS.md` 的 Core 依赖规则。Harness 改造保留 CoreText 分页接口，将 UIKit 字体构造移到 App adapter；完成前不要把 Core 描述为无 UI 框架依赖。
-- 算法：可用宽 = 页宽 − 2×水平内边距；用 `CTTypesetterSuggestLineBreak` 按段建议断行（与 UITextView/TextKit 同一排版引擎，测量与渲染一致），`\n` 保留在行尾、段落边界不拆开（`PageLayoutEngine.swift:78-112`、`:114-155`）；CoreText 断点（UTF-16）经 `characterIndexMap` 转回 Character 索引（`:86`、`:157-172`）；行高 = `font.lineHeight + fontSize×(lineHeight−1)`（macOS 用 ascender−descender+leading），段尾加 `paragraphSpacing`，按可用高打包成页（`:89-112`）；`slice` 按 Character 偏移（`:205-209`）。
-- 字体由 `fontSize/fontDesign` 决定（`:175-191`，macOS 忽略 design）；CTFont 由同一平台字体名构造，保证断行字体与渲染字体一致。
+- 设置项：字号、行高倍数、页宽高、水平/垂直内边距、段间距、`fontDesign`（`Sources/LegadoCore/Reader/PageLayoutEngine.swift:24-56`）。
+- Core 通过 `ReaderPaginationFont` 接收 CoreText 字体和基础行高；默认 `paginate` 使用 CoreText system font，App 的 `ReaderPaginationFontAdapter` 负责 iOS 字体设计映射及 `UIFont.systemFont.lineHeight`（`PageLayoutEngine.swift:4-21`、`:78-101`；`App/Views/Reader/ReaderPaginationFontAdapter.swift:1-32`）。Core 不导入 UIKit、SwiftUI、AppKit。
+- 算法：可用宽 = 页宽 − 2×水平内边距；用 `CTTypesetterSuggestLineBreak` 按段建议断行，`\n` 保留在行尾、段落边界不拆开（`PageLayoutEngine.swift:122-163`）；CoreText 断点（UTF-16）经 `characterIndexMap` 转回 Character 索引（`:93-97`、`:166-181`）；基础行高取注入值并加行距增量，段尾加 `paragraphSpacing`，按可用高打包成页（`:99-119`）；`slice` 按 Character 偏移（`:184-189`）。
+- iOS 分页字体沿用此前的 `fontDesign` 映射与系统基础行高；App 的分页重算经 adapter 调用 Core（`App/Views/Reader/ReaderPaginationFontAdapter.swift:9-32`、`App/Views/Reader/ReaderView.swift:693`）。
 - 引擎无缓存；`ReaderView` 在内容、字号、行高、段距、字体、尺寸、控件条变化时全量重算（`App/Views/Reader/ReaderView.swift:424-475`、`:638`）。
 
 ## 3. 阅读交互辅助
@@ -52,7 +52,7 @@
 ## 6. 测试覆盖
 
 - `ParserTests.swift:191`：`PageLayoutEngine` 6 例。
-- `PageLayoutEngineUnifiedTests.swift`：5 例（CoreText 断行后 emoji 不跨页切分、长单词换行无损、混排/多尺寸拼接完整、大字号、宽度缩小页数不减少）。
+- `PageLayoutEngineUnifiedTests.swift`：7 例，含默认 CoreText 字体分页范围基线、emoji 不跨页切分、长单词换行无损、混排/多尺寸拼接完整、大字号及页数单调性。
 - `ReaderTapAndProgressTests.swift:7`/`:33`：点击区 3 例 + 进度 3 例。
 - `VolumePageTurnerTests.swift:6`：6 例；`ComicFilterTests.swift:6`：5 例。
 - `ChapterListFilterTests.swift:6`、`PreDownloadPolicyTests.swift:6`、`ReaderAutoPagerTests.swift:6`、`ReadAloudMapperTests.swift:6`（11 例含 emoji）、`ReadRecordTrackerTests.swift:7`、`ChineseConverterTests.swift:6`。
@@ -61,10 +61,11 @@
 
 ## 7. 关键锚点
 
-- `Sources/LegadoCore/Reader/PageLayoutEngine.swift:78` — 分页主算法
-- `PageLayoutEngine.swift:114` — CoreText 断行
-- `PageLayoutEngine.swift:157` — UTF-16 → Character 索引映射
-- `PageLayoutEngine.swift:205` — `slice` 取页文本
+- `Sources/LegadoCore/Reader/PageLayoutEngine.swift:78` — 默认分页入口
+- `PageLayoutEngine.swift:84` — 注入字体的分页入口
+- `PageLayoutEngine.swift:122` — CoreText 断行
+- `PageLayoutEngine.swift:166` — UTF-16 → Character 索引映射
+- `PageLayoutEngine.swift:184` — `slice` 取页文本
 - `Sources/LegadoCore/Reader/ReaderAutoPager.swift:18` — 自动翻页判定
 - `Sources/LegadoCore/Reader/VolumePageTurner.swift:29` — 音量键防抖
 - `Sources/LegadoCore/Reader/PreDownloadPolicy.swift:14` — 预下载索引

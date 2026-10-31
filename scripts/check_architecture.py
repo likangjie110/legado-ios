@@ -23,7 +23,7 @@ TARGETS = {
     "LegadoSnapshotTests": {("target", "Legado"), ("package", "SnapshotTesting")},
 }
 FORBIDDEN_IMPORTS = {
-    "Sources/LegadoCore": {"Legado", "LegadoWidget", "LegadoShare"},
+    "Sources/LegadoCore": {"Legado", "LegadoWidget", "LegadoShare", "UIKit", "SwiftUI", "AppKit"},
     "App": {"LegadoWidget", "LegadoShare"},
     "Widget": {"Legado", "LegadoShare"},
     "Share": {"Legado", "LegadoWidget", "LegadoCore"},
@@ -90,9 +90,14 @@ def lint(root: Path) -> list[str]:
                 module = match.group(1)
                 if module in forbidden:
                     line = masked.count("\n", 0, match.start()) + 1
-                    issues.append(
-                        f"{relative}:{line}: {relative_root} imports sibling product '{module}'; move the shared contract to LegadoCore or remove the cross-product dependency."
-                    )
+                    if relative_root == "Sources/LegadoCore" and module in {"UIKit", "SwiftUI", "AppKit"}:
+                        issues.append(
+                            f"{relative}:{line}: LegadoCore imports UI framework '{module}'; move platform UI and font construction into App adapters."
+                        )
+                    else:
+                        issues.append(
+                            f"{relative}:{line}: {relative_root} imports sibling product '{module}'; move the shared contract to LegadoCore or remove the cross-product dependency."
+                        )
     return issues
 
 

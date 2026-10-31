@@ -19,17 +19,18 @@ Core 是日常主要验证入口。UI / 快照用例需保留模拟器默认签�
 | 指标 | 数量 | 依据 |
 |---|---:|---|
 | Core 测试文件 | 101 | `Tests/LegadoCoreTests/` |
-| Core `@Test` 声明 | 746 | 全目录 `rg -c '@Test'` 汇总 |
+| Core `@Test` 声明 | 747 | 全目录 `rg -c '@Test'` 汇总 |
 | Core runtime suites | 127 | Swift Testing 汇总输出 |
 | UI 测试方法 | 76 | `Tests/LegadoUITests/LegadoUITests.swift` |
 | 快照测试方法 | 6 | `Tests/LegadoSnapshotTests/LegadoSnapshotTests.swift` |
 
 ## 3. 最近实测基线
 
-- 2026-10-31：`swift test --scratch-path .build-xcode` → **746 tests / 127 suites 全通过**。
+- 2026-10-31：`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --scratch-path .build-harness` → **747 tests / 127 suites 全通过**。
 - 2026-10-31：SwiftPM Core 覆盖率 → **8,816 / 10,954 executable lines，80.48%**；`scripts/check_coverage.py` 执行 80.0% 总下限及 Data / Engine / Http / Parsers / Reader / WebBook / WebServer 域下限。
 - 2026-10-31：`xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build` 在可用 Xcode Developer Directory 下 → **BUILD SUCCEEDED**，构建 App、Widget 与 Share。
-- 2026-10-31 未运行完整 UI / 快照套件、Release Core tests、外网书源或真机测试；不能将其他日期的结果当成本轮结果。
+- 2026-10-31：iPhone 18 Pro（iOS 27.0）Reader 定向 UI / 快照 **4/4 通过**（`testReaderWholeBookPages`、`testReaderTapZonesAndProgress` 与两项 Reader page snapshots）。
+- 本轮未运行完整 UI / 快照套件、Release Core tests、外网书源或真机测试；不能将其他日期的结果当成本轮结果。
 - 2026-10-24 历史确定性 UI / 快照运行曾在排除六个书源外网用例后通过 70 个 UI 与 6 个快照。完整 76 个 UI 用例未由该次运行证明。
 
 测试管道要保留真实退出码；`swift test | tail` 的退出码可能只反映 `tail`。若 `xcode-select` 指向 CommandLineTools，应使用已安装的 Xcode Developer Directory 执行 Xcode 相关命令。
@@ -63,7 +64,7 @@ Core 是日常主要验证入口。UI / 快照用例需保留模拟器默认签�
 - 2026-10-31 完整本地 CI 新鲜报告显示 Core 源码行为行覆盖率为 80.48%（8,816 / 10,954）；当前门禁阈值为总计 80.0%，关键域下限见 `scripts/coverage-thresholds.json`。阶段 5 会在 R1–R4 完成后复算并调整阈值，同时加入至少三处 mutation 验证。
 - 阶段 3 已加入 Xcode target / 产品导入结构检查、T1–T8 品味检查、Core UI 框架边界、覆盖率、文档检查、改动 Swift 格式、pre-commit / pre-push、OSV 与 GitHub Actions。门禁清单见 [`../quality-gates.md`](../quality-gates.md)。
 - GitHub Actions 文件已通过本地 YAML 解析，当前分支没有 remote，尚无 GitHub 托管运行结果。
-- Core pagination 将移除 UIKit / AppKit 字体构造；改动后重新运行 `PageLayoutEngineUnifiedTests`、Core 全量测试及 Reader UI / snapshots。
+- Core pagination 已移除 UIKit / AppKit 字体构造；本轮重新运行 `PageLayoutEngineUnifiedTests`、Core 全量测试及 Reader UI / snapshots，分别通过。后续 Reader 重构仍需按改动范围补定向回归。
 
 ## 7. 常用命令
 

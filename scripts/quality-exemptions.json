@@ -1,19 +1,5 @@
 {
   "architectural_imports": [
-    {
-      "path": "Sources/LegadoCore/Reader/PageLayoutEngine.swift",
-      "module": "AppKit",
-      "count": 1,
-      "reason": "R1 temporarily retains the existing macOS font adapter until pagination measurement moves behind a Core-safe provider.",
-      "expires": "2027-01-31"
-    },
-    {
-      "path": "Sources/LegadoCore/Reader/PageLayoutEngine.swift",
-      "module": "UIKit",
-      "count": 1,
-      "reason": "R1 temporarily retains the existing iOS font adapter until pagination measurement moves behind a Core-safe provider.",
-      "expires": "2027-01-31"
-    }
   ],
   "file_sizes": [
     {

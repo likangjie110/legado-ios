@@ -1,12 +1,14 @@
-import SwiftUI
 import AVFoundation
 import LegadoCore
+import SwiftUI
 
 private struct ReaderFeedFramesKey: PreferenceKey {
     static var defaultValue: [ReaderChapterFeed.ChapterID: CGRect] = [:]
 
-    static func reduce(value: inout [ReaderChapterFeed.ChapterID: CGRect],
-                       nextValue: () -> [ReaderChapterFeed.ChapterID: CGRect]) {
+    static func reduce(
+        value: inout [ReaderChapterFeed.ChapterID: CGRect],
+        nextValue: () -> [ReaderChapterFeed.ChapterID: CGRect]
+    ) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
@@ -14,45 +16,6 @@ private struct ReaderFeedFramesKey: PreferenceKey {
 private struct ReaderFeedParagraphID: Hashable {
     let chapter: ReaderChapterFeed.ChapterID
     let index: Int
-}
-
-/// 单页视图（UITextView 只读 + 自定义编辑菜单：查词/朗读选中/复制；长按系统复制）
-struct ReaderPageView: View {
-    let text: String
-    let theme: ReaderTheme
-    let fontSize: CGFloat
-    let lineHeight: CGFloat
-    let horizontalInset: CGFloat
-    let paragraphSpacing: CGFloat
-    let fontDesign: Int
-    /// 点按（翻页/菜单）回调：坐标 + 视尺寸。
-    var onTap: ((CGPoint, CGSize) -> Void)?
-    /// 查词。
-    var onLookup: ((String) -> Void)?
-    /// 朗读选中。
-    var onSpeak: ((String) -> Void)?
-    /// 朗读当前句在本页文本内的范围（UTF-16）；nil 不高亮（4.6）。
-    var highlightLocalRange: NSRange?
-
-    var body: some View {
-        SelectablePageView(
-            text: text,
-            textColor: UIColor(theme.textColor),
-            backgroundColor: UIColor(theme.background),
-            fontSize: fontSize,
-            lineHeight: lineHeight,
-            horizontalInset: horizontalInset,
-            verticalInset: 24,
-            paragraphSpacing: paragraphSpacing,
-            fontDesign: fontDesign,
-            highlightRange: highlightLocalRange,
-            onTap: onTap,
-            onLookup: onLookup,
-            onSpeak: onSpeak
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(theme.background)
-    }
 }
 
 /// 阅读器：横向翻页 + 设置 + 目录/TTS/章节切换
@@ -190,11 +153,15 @@ struct ReaderView: View {
         let base = UIFont.systemFont(ofSize: fontSize)
         switch fontDesignRaw {
         case 1:
-            return Font(UIFont(descriptor: base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor,
-                               size: fontSize))
+            return Font(
+                UIFont(
+                    descriptor: base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor,
+                    size: fontSize))
         case 2:
-            return Font(UIFont(descriptor: base.fontDescriptor.withDesign(.monospaced) ?? base.fontDescriptor,
-                               size: fontSize))
+            return Font(
+                UIFont(
+                    descriptor: base.fontDescriptor.withDesign(.monospaced) ?? base.fontDescriptor,
+                    size: fontSize))
         case 3:
             return Font(UIFont(name: "Songti SC", size: fontSize) ?? UIFont.systemFont(ofSize: fontSize))
         case 4:
@@ -356,7 +323,7 @@ struct ReaderView: View {
                 .padding(.top, 8)
             }
             .overlay(alignment: .bottom) {
-                if showChrome, contentError == nil, (!pages.isEmpty || (isScrollMode && !content.isEmpty)) {
+                if showChrome, contentError == nil, !pages.isEmpty || (isScrollMode && !content.isEmpty) {
                     readerChromeBar
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                         .padding(.bottom, 8)
@@ -365,7 +332,8 @@ struct ReaderView: View {
             }
             .overlay(alignment: .bottomLeading) {
                 if showGlobalProgress, !showChrome, !isScrollMode,
-                   contentError == nil, !pages.isEmpty {
+                    contentError == nil, !pages.isEmpty
+                {
                     Text(String(format: NSLocalizedString("全书 %lld%%", comment: ""), globalProgressPercent))
                         .font(.caption2)
                         .foregroundStyle(theme.textColor.opacity(0.4))
@@ -464,69 +432,74 @@ struct ReaderView: View {
         .toolbar {
             if showChrome {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                // 顶部仅保留低频「更多」菜单；目录/听书/自动/书签/Aa 均下放底部图标栏
-                Menu {
-                    Button {
-                        toggleAutoPage()
+                    // 顶部仅保留低频「更多」菜单；目录/听书/自动/书签/Aa 均下放底部图标栏
+                    Menu {
+                        Button {
+                            toggleAutoPage()
+                        } label: {
+                            Label(
+                                isAutoPaging ? String(localized: "停止自动翻页") : String(localized: "开始自动翻页"),
+                                systemImage: isAutoPaging ? "pause.circle" : "play.circle")
+                        }
+                        if onChangeSource != nil {
+                            Button {
+                                onChangeSource?()
+                            } label: {
+                                Label("换源", systemImage: "arrow.triangle.2.circlepath")
+                            }
+                        }
+                        if onDownloadAll != nil {
+                            Button {
+                                onDownloadAll?()
+                            } label: {
+                                Label("下载全书", systemImage: "arrow.down.circle")
+                            }
+                        }
+                        if onDownload != nil {
+                            Button {
+                                onDownload?()
+                            } label: {
+                                Label("下载本章", systemImage: "arrow.down.circle")
+                            }
+                        }
+                        if onToggleReplace != nil {
+                            Button {
+                                onToggleReplace?()
+                            } label: {
+                                Label(
+                                    replaceEnabled ? String(localized: "关闭替换净化") : String(localized: "开启替换净化"),
+                                    systemImage: replaceEnabled ? "checkmark.circle.fill" : "checkmark.circle")
+                            }
+                        }
+                        if onToggleBookmark != nil {
+                            Button {
+                                onToggleBookmark?()
+                            } label: {
+                                Label(
+                                    isBookmarked ? String(localized: "移除书签") : String(localized: "添加书签"),
+                                    systemImage: isBookmarked ? "bookmark.fill" : "bookmark")
+                            }
+                        }
+                        Button {
+                            themeIndex = themeIndex == 3 ? 0 : 3
+                        } label: {
+                            Label(
+                                themeIndex == 3 ? String(localized: "日间模式") : String(localized: "夜间模式"),
+                                systemImage: themeIndex == 3 ? "sun.max" : "moon")
+                        }
+                        ForEach(ChineseConvertMode.allCases, id: \.rawValue) { mode in
+                            Button {
+                                chineseModeRaw = mode.rawValue
+                            } label: {
+                                Label(
+                                    "繁简 · \(NSLocalizedString(mode.displayName, comment: ""))",
+                                    systemImage: chineseModeRaw == mode.rawValue ? "checkmark" : "character.textbox")
+                            }
+                        }
                     } label: {
-                        Label(isAutoPaging ? String(localized: "停止自动翻页") : String(localized: "开始自动翻页"),
-                              systemImage: isAutoPaging ? "pause.circle" : "play.circle")
+                        Image(systemName: "ellipsis.circle")
                     }
-                    if onChangeSource != nil {
-                        Button {
-                            onChangeSource?()
-                        } label: {
-                            Label("换源", systemImage: "arrow.triangle.2.circlepath")
-                        }
-                    }
-                    if onDownloadAll != nil {
-                        Button {
-                            onDownloadAll?()
-                        } label: {
-                            Label("下载全书", systemImage: "arrow.down.circle")
-                        }
-                    }
-                    if onDownload != nil {
-                        Button {
-                            onDownload?()
-                        } label: {
-                            Label("下载本章", systemImage: "arrow.down.circle")
-                        }
-                    }
-                    if onToggleReplace != nil {
-                        Button {
-                            onToggleReplace?()
-                        } label: {
-                            Label(replaceEnabled ? String(localized: "关闭替换净化") : String(localized: "开启替换净化"),
-                                  systemImage: replaceEnabled ? "checkmark.circle.fill" : "checkmark.circle")
-                        }
-                    }
-                    if onToggleBookmark != nil {
-                        Button {
-                            onToggleBookmark?()
-                        } label: {
-                            Label(isBookmarked ? String(localized: "移除书签") : String(localized: "添加书签"),
-                                  systemImage: isBookmarked ? "bookmark.fill" : "bookmark")
-                        }
-                    }
-                    Button {
-                        themeIndex = themeIndex == 3 ? 0 : 3
-                    } label: {
-                        Label(themeIndex == 3 ? String(localized: "日间模式") : String(localized: "夜间模式"),
-                              systemImage: themeIndex == 3 ? "sun.max" : "moon")
-                    }
-                    ForEach(ChineseConvertMode.allCases, id: \.rawValue) { mode in
-                        Button {
-                            chineseModeRaw = mode.rawValue
-                        } label: {
-                            Label("繁简 · \(NSLocalizedString(mode.displayName, comment: ""))",
-                                  systemImage: chineseModeRaw == mode.rawValue ? "checkmark" : "character.textbox")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .accessibilityLabel("更多")
+                    .accessibilityLabel("更多")
                 }
             }
         }
@@ -559,8 +532,7 @@ struct ReaderView: View {
                     // 滚动模式：左右滑仍可切章（避免与上下滚冲突，阈值略高）。
                     guard let onPrevChapter, let onNextChapter else { return }
                     if isScrollMode {
-                        if value.translation.width > 120 { onPrevChapter() }
-                        else if value.translation.width < -120 { onNextChapter() }
+                        if value.translation.width > 120 { onPrevChapter() } else if value.translation.width < -120 { onNextChapter() }
                         return
                     }
                     // 注意：不能用 pages.count > 1 作前提——单页章节也需要能切章（P0-3）。
@@ -607,16 +579,20 @@ struct ReaderView: View {
             .coordinateSpace(name: "reader-feed-viewport")
             .background(theme.background)
             // 手势挂在 ScrollView 上并同时识别，不能用兄弟透明层截走纵向滚动。
-            .simultaneousGesture(SpatialTapGesture().onEnded { event in
-                handleTap(ReaderTapZone.action(point: event.location, in: pageSize, layout: tapLayout))
-            })
-            .simultaneousGesture(DragGesture().onEnded { value in
-                guard abs(value.translation.width) > 120,
-                      abs(value.translation.width) > abs(value.translation.height) else { return }
-                if isAutoPaging { stopAutoPage() }
-                if value.translation.width > 0 { onPrevChapter?() }
-                else { onNextChapter?() }
-            })
+            .simultaneousGesture(
+                SpatialTapGesture().onEnded { event in
+                    handleTap(ReaderTapZone.action(point: event.location, in: pageSize, layout: tapLayout))
+                }
+            )
+            .simultaneousGesture(
+                DragGesture().onEnded { value in
+                    guard abs(value.translation.width) > 120,
+                        abs(value.translation.width) > abs(value.translation.height)
+                    else { return }
+                    if isAutoPaging { stopAutoPage() }
+                    if value.translation.width > 0 { onPrevChapter?() } else { onNextChapter?() }
+                }
+            )
             .onPreferenceChange(ReaderFeedFramesKey.self) { frames in
                 guard !loadingContent else { return }
                 let positions = frames.map {
@@ -627,7 +603,8 @@ struct ReaderView: View {
                 }
                 // onAppear 会对离屏预布局触发；用真实视口判断是否已接近尾章末端。
                 if hasMoreFeed, let tail = scrollFeed.last, let frame = frames[tail.id],
-                   frame.maxY > 0, frame.maxY <= viewportHeight + 120 {
+                    frame.maxY > 0, frame.maxY <= viewportHeight + 120
+                {
                     onFeedEnd?()
                 }
             }
@@ -667,8 +644,9 @@ struct ReaderView: View {
         .padding(.vertical, 24)
         .background {
             GeometryReader { geometry in
-                Color.clear.preference(key: ReaderFeedFramesKey.self,
-                                       value: [entry.id: geometry.frame(in: .named("reader-feed-viewport"))])
+                Color.clear.preference(
+                    key: ReaderFeedFramesKey.self,
+                    value: [entry.id: geometry.frame(in: .named("reader-feed-viewport"))])
             }
         }
         .id(entry.id)
@@ -690,7 +668,10 @@ struct ReaderView: View {
         // 朗读高亮坐标系：UTF-16 前缀（页内范围换算 + 滚动高亮）
         var prefix = [0]
         var pos = 0
-        for c in content { pos += String(c).utf16.count; prefix.append(pos) }
+        for c in content {
+            pos += String(c).utf16.count
+            prefix.append(pos)
+        }
         utf16Prefix = prefix
         // 单章滚动模式段落（与 TTS 段落下标对齐，用于高亮/自动滚动）
         scrollParagraphs = ReadAloudMapper.segments(for: content).paragraphs
@@ -709,7 +690,7 @@ struct ReaderView: View {
             fontDesign: fontDesignRaw
         )
         // 分页在转换后文本上，保证页界与显示一致
-        pages = PageLayoutEngine.paginate(text: displayContent, settings: settings)
+        pages = ReaderPaginationFontAdapter.paginate(text: displayContent, settings: settings)
         currentPage = min(currentPage, max(pages.count - 1, 0))
     }
 
@@ -718,8 +699,9 @@ struct ReaderView: View {
     /// 当前朗读句在本页文本（`slice(displayContent, page:)`）内的 UTF-16 范围。
     private func highlightLocalRange(for page: ReaderPage) -> NSRange? {
         guard let hr = tts.highlightRange,
-              utf16Prefix.indices.contains(page.start),
-              utf16Prefix.indices.contains(page.end) else { return nil }
+            utf16Prefix.indices.contains(page.start),
+            utf16Prefix.indices.contains(page.end)
+        else { return nil }
         let pageStart = utf16Prefix[page.start]
         let pageEnd = utf16Prefix[page.end]
         let localStart = hr.location - pageStart
@@ -825,7 +807,9 @@ struct ReaderView: View {
             // 进度行：上一章 | 进度标签 + 滑杆 | 下一章
             HStack(spacing: 12) {
                 if onPrevChapter != nil {
-                    Button { onPrevChapter?() } label: {
+                    Button {
+                        onPrevChapter?()
+                    } label: {
                         Image(systemName: "chevron.left")
                             .foregroundStyle(theme.textColor.opacity(0.8))
                     }
@@ -855,7 +839,9 @@ struct ReaderView: View {
                     .accessibilityLabel(progressMode == .chapter ? String(localized: "章节进度") : String(localized: "页进度"))
                 }
                 if onNextChapter != nil {
-                    Button { onNextChapter?() } label: {
+                    Button {
+                        onNextChapter?()
+                    } label: {
                         Image(systemName: "chevron.right")
                             .foregroundStyle(theme.textColor.opacity(0.8))
                     }
@@ -888,11 +874,16 @@ struct ReaderView: View {
                     chromeButton(String(localized: "目录"), systemImage: "list.bullet") { onOpenTOC?() }
                 }
                 chromeButton("Aa", systemImage: "textformat.size") { showSettings = true }
-                chromeButton(String(localized: "听书"), systemImage: tts.state == .playing ? "pause.circle" : "speaker.wave.2") { toggleTTS() }
+                chromeButton(String(localized: "听书"), systemImage: tts.state == .playing ? "pause.circle" : "speaker.wave.2") {
+                    toggleTTS()
+                }
                 if onToggleBookmark != nil {
                     chromeButton(String(localized: "书签"), systemImage: isBookmarked ? "bookmark.fill" : "bookmark") { onToggleBookmark?() }
                 }
-                chromeButton(isAutoPaging ? String(localized: "停自动") : String(localized: "自动"), systemImage: isAutoPaging ? "pause.fill" : "play.fill") { toggleAutoPage() }
+                chromeButton(
+                    isAutoPaging ? String(localized: "停自动") : String(localized: "自动"),
+                    systemImage: isAutoPaging ? "pause.fill" : "play.fill"
+                ) { toggleAutoPage() }
                 Spacer()
                 chromeButton(String(localized: "关闭"), systemImage: "xmark") { showChrome = false }
             }
@@ -1011,7 +1002,7 @@ struct ReaderView: View {
                     turnPage(forward: true)
                     lastFire = now
                 }
-                try? await Task.sleep(nanoseconds: 200_000_000) // 200ms 轮询
+                try? await Task.sleep(nanoseconds: 200_000_000)  // 200ms 轮询
             }
         }
         Haptics.success()
@@ -1092,7 +1083,12 @@ struct ReaderSettingsView: View {
                 Section("字号 \(Int(fontSize))") {
                     // P2-F：快捷预设
                     HStack(spacing: 12) {
-                        ForEach([(14, String(localized: "小")), (18, String(localized: "中")), (22, String(localized: "大")), (26, String(localized: "特大"))], id: \.0) { size, label in
+                        ForEach(
+                            [
+                                (14, String(localized: "小")), (18, String(localized: "中")), (22, String(localized: "大")),
+                                (26, String(localized: "特大")),
+                            ], id: \.0
+                        ) { size, label in
                             Button {
                                 fontSize = CGFloat(size)
                             } label: {
@@ -1250,8 +1246,9 @@ struct ReaderSettingsView: View {
                                     .fill(t.background)
                                     .frame(width: 40, height: 40)
                                     .overlay(
-                                        Circle().stroke(t.id == themeIndex ? Color.accentColor : Color.gray.opacity(0.3),
-                                                       lineWidth: t.id == themeIndex ? 3 : 1)
+                                        Circle().stroke(
+                                            t.id == themeIndex ? Color.accentColor : Color.gray.opacity(0.3),
+                                            lineWidth: t.id == themeIndex ? 3 : 1)
                                     )
                             }
                             .buttonStyle(.plain)

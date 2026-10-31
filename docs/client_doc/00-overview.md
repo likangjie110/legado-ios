@@ -41,7 +41,7 @@
 └──────────────────────────────────────────────────────────────┘
 ```
 
-**分层原则**：Core 业务逻辑与 SwiftUI 解耦，可在 macOS 独立验证。当前分页文件仍条件导入 UIKit / AppKit 选择字体（`Sources/LegadoCore/Reader/PageLayoutEngine.swift:1-9`），与 `AGENTS.md` 的 Core 约束冲突；Harness 计划将字体创建移入 App adapter，Core 保留 CoreText 分页并接受字体度量接口。网络经可注入的 `HttpClient`（`Sources/LegadoCore/Http/HttpClient.swift:47`）。
+**分层原则**：Core 业务逻辑与 SwiftUI 解耦，可在 macOS 独立验证。`PageLayoutEngine` 只依赖 CoreText / Foundation；`ReaderPaginationFont` 接收 `CTFont` 与基础行高，Core 默认字体用于 SwiftPM 调用，iOS 字体构造在 App adapter（`Sources/LegadoCore/Reader/PageLayoutEngine.swift:1-21`、`App/Views/Reader/ReaderPaginationFontAdapter.swift:1-32`）。架构门禁拒绝 Core 导入 UIKit、SwiftUI、AppKit（`scripts/check_architecture.py:23-29`）。网络经可注入的 `HttpClient`（`Sources/LegadoCore/Http/HttpClient.swift:47`）。
 
 ## 3. 技术栈
 
@@ -69,7 +69,7 @@
 │   ├── Http/                     # HttpClient + CustomHosts(URLProtocol)
 │   ├── WebBook/                  # AnalyzeUrl + WebBook + Rules + 导入/检测/聚合
 │   ├── Parsers/                  # TXT/EPUB/导入/净化/章节缓存
-│   ├── Reader/                   # 分页与阅读交互策略（字体 adapter 待隔离）
+│   ├── Reader/                   # CoreText 分页与阅读交互策略
 │   ├── Tts/ · Media/             # 朗读队列 · 音频播放列表 · 弹幕解析
 │   ├── Rss/                      # RSS 抓取/导入/过滤/分类
 │   ├── Backup/                   # 备份/Android 兼容/WebDAV/下载/导出/进度
