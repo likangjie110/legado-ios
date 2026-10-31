@@ -54,7 +54,7 @@
 ## 6. 与 WebBook / Data 交互
 
 - `WebBook.makeEngine` 创建 bridge + engine（`Sources/LegadoCore/WebBook/WebBook.swift:328-352`）；各 `analyze*` 新建 `AnalyzeRule` 并 `setContent`（`:454`、`:548`、`:612`、`:673`）；search/bookInfo/toc/content 调 `getElements`/`getString(,isUrl:)`（`:477`、`:511-533`、`:614-637`、`:675-680`）；`preUpdateJs`（`:166-169`）；bridge/engine 传入 `AnalyzeUrl`（`:354-373`），其 `evalJS` 在 `AnalyzeUrl.swift:232-243`。
-- `DictQuery` 同链路（`Sources/LegadoCore/Dict/DictQuery.swift:62-65`）；App 规则调试页 `App/Views/RssEditViews.swift:168`、`App/Views/Phase3Views.swift:607`。
+- `DictQuery` 同链路（`Sources/LegadoCore/Dict/DictQuery.swift:62-65`）；App 规则调试页 `App/Views/RssEditViews.swift:168`、`App/Views/BookSourceDebugView.swift:68`。
 - `BookSource` 的 `ruleSearch/ruleBookInfo/ruleToc/ruleContent` 为字符串字段（`Sources/LegadoCore/Data/Records/BookSource.swift:36-44`）。
 
 ## 7. 当前状态与限制

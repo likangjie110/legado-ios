@@ -1,7 +1,7 @@
 # 12 App 主界面（书架 / 搜索 / 发现 / 书源管理 / 设置）
 
-> 状态：已核实（2026-10-22，基于当前工作区源码）
-> 来源：`App/Views/*.swift`（不含 `Reader/`、`Media/` 子目录，共 29 文件、约 8976 行）；README.md
+> 状态：已核实（2026-10-31，基于当前工作区源码）
+> 来源：`App/Views/*.swift`（不含 `Reader/`、`Media/` 子目录，共 36 文件、约 9052 行）；README.md
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 
 ## 1. 页面组织
@@ -52,7 +52,7 @@
 - `MyDataViews.swift`：替换规则（`:7`）、全部书签 + JSON/Markdown 导出（`:202`）、阅读记录（`:309`）、缓存/Cookie 与整库 TXT/EPUB 导出（`:385`）、单本章节范围导出（`:541`）。
 - `ToolViews.swift`：局域网 Web 服务（`:6`）、备份恢复 JSON/Android zip（`:60`）、TTS 参数（`:176`）、WebDAV 连接/上传/进度同步/自动备份（`:246`）。
 - `DictLookupView`（`App/Views/DictLookupView.swift:6`）复用 Core `DictQuery.query`；`VerificationCodeView`（`:7`）仅为验证码输入组件（`mockCaptcha()` 在 `:57`）；`LocalPasswordView`（`:5`）与 `LocalLockView`（`:75`）；`WallpaperBackground`（`:6`）；`PlaceholderView`（`:4`）为兼容 iOS16 的空态组件（7 处空态使用）。
-- `Phase3Views.swift` 不是占位页，而是 Phase 3 功能集合：全文搜索（`:12`，摘要用 Core `FullTextSearchSnippet` 有边界截取，`:96`）、内置浏览器与 CF 挑战提示/下载保存（`:140`/`:485`）、书源调试（`:545`）、书源登录与 Cookie 抓取（`:624`）、配置中心（`:963`）、文件管理（`:1251`）、欢迎页（`:1332`）。
+- Phase 3 的功能已按业务域拆成独立 Module：全文搜索 `FullTextSearchView`（`App/Views/FullTextSearchView.swift:12`，搜索入口 `:74`，摘要用 Core `FullTextSearchSnippet` 有边界截取）；内置浏览器 `WebBrowserView`（`App/Views/WebBrowserView.swift:22`）及其 CF 挑战提示 / WebView 适配器（`:154`、`:196`）；书源调试 `BookSourceDebugView`（`App/Views/BookSourceDebugView.swift:12`）；书源登录与 Cookie 抓取 `SourceLoginView`（`App/Views/SourceLoginView.swift:17`、抓取 `:223`）；配置中心 `ConfigSettingsView`（`App/Views/ConfigSettingsView.swift:28`）；文件管理 `FileManageView`（`App/Views/FileManageView.swift:12`）；欢迎页 `WelcomeView`（`App/Views/WelcomeView.swift:12`）。`App/Views/Phase3Views.swift:1` 仅保留拆分说明。
 
 ## 7. 与 Core 层的交互
 
@@ -67,8 +67,8 @@
 - 本目录无 TODO/FIXME；空态统一用 `PlaceholderView`，不存在整页占位 Tab。
 - 书源分组是字符串派生集合：新建分组不持久化（`App/Views/SourceGroupManageView.swift:59-68`），只有改名/删除会批量更新书源。
 - 书源规则编辑仅原文 TextEditor，无字段级规则构建器（`App/Views/BookSourceEditView.swift:112-120`）。
-- 配置中心自述“按书源规则生成封面将在 v2 提供”（`App/Views/Phase3Views.swift:1086`）；关于页记载“查词/朗读选中已暂停，后续版本恢复”（`App/Views/AboutView.swift:48`）。
-- 内置浏览器对 Cloudflare 挑战只检测/提示、不自动绕过（`App/Views/Phase3Views.swift:131`、`:386-442`）；验证码为本地 mock（`:713-716`）。
+- 配置中心自述“按书源规则生成封面将在 v2 提供”（`App/Views/ConfigSettingsView.swift:150`）；关于页记载“查词/朗读选中已暂停，后续版本恢复”（`App/Views/AboutView.swift:48`）。
+- 内置浏览器对 Cloudflare 挑战只检测/提示、不自动绕过（`App/Views/WebBrowserView.swift:11-18`、`:276-295`）；验证码为本地 mock（`App/Views/SourceLoginView.swift:115-126`）。
 - Explore 控件仅支持 text/select/toggle，其余类型忽略（`App/Views/ExploreView.swift:186-211`）。
 - RSS 正文抓取为纯文本转义渲染（`App/Views/RssViews.swift:469-479`），不是完整 HTML 规则解析。
 - RSS 分类刷新以请求代次 + 固定 `sort` 写入：切分类后旧请求返回会被丢弃，删除+写入在单事务内（`App/Views/RssViews.swift:347-399`；`Sources/LegadoCore/Data/Repositories/RssRepository.swift:83-94`）。
@@ -86,4 +86,6 @@
 | `App/Views/RuleViews.swift`、`App/Views/RuleSubViews.swift` | TXT/词典规则、规则订阅 |
 | `App/Views/RssViews.swift`、`App/Views/RssEditViews.swift` | RSS 阅读与编辑 |
 | `App/Views/SettingsView.swift`、`App/Views/MyDataViews.swift`、`App/Views/ToolViews.swift` | 设置、数据导出、备份/WebDAV |
-| `App/Views/Phase3Views.swift` | 全文搜索、内置浏览器、书源调试/登录、配置中心、文件管理 |
+| `App/Views/FullTextSearchView.swift`、`App/Views/WebBrowserView.swift` | 全文搜索、内置浏览器与 CF 挑战提示 |
+| `App/Views/BookSourceDebugView.swift`、`App/Views/SourceLoginView.swift` | 书源调试、登录与 Cookie 抓取 |
+| `App/Views/ConfigSettingsView.swift`、`App/Views/FileManageView.swift`、`App/Views/WelcomeView.swift` | 配置中心、文件管理、欢迎页 |

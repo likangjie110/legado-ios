@@ -1,6 +1,6 @@
 # Harness 技术债台账
 
-> 状态：阶段 4 / R3 更新（2026-10-31）。只登记有当前仓库证据的问题；未测量项明确标作未知，不推断为通过或失败。
+> 状态：阶段 4 / R4 更新（2026-10-31）。只登记有当前仓库证据的问题；未测量项明确标作未知，不推断为通过或失败。
 > 维护：每项修复后更新状态、验收证据；行为修复与行为变更必须分开提交。
 
 | ID | 标题 | 位置 | 类别 | 严重度 |
@@ -9,7 +9,7 @@
 | TD-GOV-002 | 生成物与本地状态缺少忽略规则 | `.gitignore`；`project.yml:1` 说明工程由 XcodeGen 生成 | 流程 | P1 |
 | TD-ARCH-001 | Core 禁止 UI 框架导入；分页字体通过 CoreText 接口由 App 注入 | `Sources/LegadoCore/Reader/PageLayoutEngine.swift:1-21`；`App/Views/Reader/ReaderPaginationFontAdapter.swift:1-32` | 架构 | P1 |
 | TD-SIZE-001 | 阅读器 UI 文件超过 800 行上限 | R1 前 `ReaderView.swift` 1,333 行、`ReaderContainerView.swift` 1,086 行；R1 后分别为 782、797 行 | 复杂度 | P1 |
-| TD-SIZE-002 | 大型视图与依赖容器集中多项职责 | `App/Views/Phase3Views.swift:1`（1,356 行）；`App/DI/Container.swift:1`（757 行） | 复杂度 | P1 |
+| TD-SIZE-002 | 大型视图与依赖容器集中多项职责 | `App/Views/Phase3Views.swift:1`（已降为 1 行）；7 个拆分后的视图 Module（36–430 行）；`App/DI/Container.swift:1`（757 行） | 复杂度 | P1 |
 | TD-SIZE-003 | UI 测试集中在单个大型文件，维护与场景隔离成本高 | `Tests/LegadoUITests/LegadoUITests.swift:1`（1,945 行） | 测试 / 复杂度 | P1 |
 | TD-SIZE-004 | 规则解析与 WebBook 编排是高行为风险的大型模块 | `Sources/LegadoCore/Engine/AnalyzeRule.swift:1`（761 行）；`Sources/LegadoCore/WebBook/WebBook.swift:1`（744 行） | 复杂度 | P1 |
 | TD-TEST-001 | iOS Core 测试 bundle 未纳入 Xcode scheme；SwiftPM 已指定为唯一 Core 测试入口 | `project.yml:193`、`scripts/ci.sh` | 测试 | P2 |
@@ -59,12 +59,12 @@
 
 ### TD-SIZE-002 — 视图与 DI 文件职责集中
 
-- **证据：** `Phase3Views.swift` 1,356 行；`Container.swift` 757 行。当前只确认行数，职责耦合需沿调用链复核。
-- **修复建议：** R4 按视图域或服务生命周期切分；不在同一批次改变依赖装配行为。
+- **证据：** R4 视图切片后 `Phase3Views.swift` 为 1 行说明 stub；`FullTextSearchView.swift` 126 行、`WebBrowserView.swift` 430 行、`BookSourceDebugView.swift` 84 行、`SourceLoginView.swift` 338 行、`ConfigSettingsView.swift` 314 行、`FileManageView.swift` 88 行、`WelcomeView.swift` 36 行。`Container.swift` 仍为 757 行，尚未拆分。
+- **修复建议：** 已按视图域切分 Phase 3；后续按服务生命周期拆分 `Container.swift`，不改变依赖装配行为。
 - **业务行为影响：** 无。
 - **关联批次：** R4。
 - **验收方式：** 依赖解析和启动相关测试通过；文件指标下降；App build 成功。
-- **状态：** 待处理。
+- **状态：** 部分完成（R4 视图切片完成；DI 装配切片待处理）。
 
 ### TD-SIZE-003 — UI 测试集中于大型文件
 
@@ -136,4 +136,4 @@
 - **业务行为影响：** 无。
 - **关联批次：** Q1，之后按 R1-R4 排序。
 - **验收方式：** 同一工具可重跑并产生基线报告；每个重构域有可比较的前后数值。
-- **状态：** 部分完成；R1 / R2 已采集分域前后指标，R3 仅收敛 Share 收件箱重复枚举逻辑，未改变可比的文件级复杂度基线；阶段 4 继续覆盖 R4。
+- **状态：** 部分完成；R1 / R2 已采集分域前后指标，R3 仅收敛 Share 收件箱重复枚举逻辑，R4 已采集 Phase 3 视图拆分前后行数，Container 与函数级复杂度仍待测量。

@@ -7,12 +7,6 @@
       "max_lines": 1945,
       "reason": "T1 will split the existing UI test scenarios by product flow after the gate is established.",
       "expires": "2027-01-31"
-    },
-    {
-      "path": "App/Views/Phase3Views.swift",
-      "max_lines": 1356,
-      "reason": "R4 will separate the existing view responsibilities after the gate is established.",
-      "expires": "2027-01-31"
     }
   ],
   "unstructured_logs": [

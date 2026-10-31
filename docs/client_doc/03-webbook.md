@@ -47,8 +47,8 @@
 ## 6. JS / WKWebView / Cookie
 
 - `WebJsExecutor` 协议（`WebJsExecutor.swift:4-6`）；`WKWebViewJsExecutor` 每次新建 WKWebView、载 HTML、固定等 1.5s 后执行 JS（`:13-33`）；App 注入（`App/DI/Container.swift:417-424`），`AnalyzeUrl` 的 `webView`/`webJs` 选项使用（`AnalyzeUrl.swift:292-304`）。
-- `CFChallengeDetector` 仅检测标题 “just a moment” 与 HTML 的 challenge-platform/cf-chl/attention required（`CFChallengeDetector.swift:16-19`、`:29-39`），登录页据此提示（`App/Views/Phase3Views.swift:394`），不绕过。
-- `CookieJar` 负责序列化/解析/域过滤/合并（`CookieJar.swift:17-93`）；登录页从 `WKHTTPCookieStore` + `document.cookie` 抓取并按 `loginUrl ∪ bookSourceUrl` 过滤（`App/Views/Phase3Views.swift:829-861`），持久化后由 `cookieProvider` 注入（`App/DI/Container.swift:709-719`；`WebBook.swift:354-373`）。`enabledCookieJar` 未被检查。
+- `CFChallengeDetector` 仅检测标题 “just a moment” 与 HTML 的 challenge-platform/cf-chl/attention required（`CFChallengeDetector.swift:16-19`、`:29-39`），内置浏览器据此提示（`App/Views/WebBrowserView.swift:276-295`），不绕过。
+- `CookieJar` 负责序列化/解析/域过滤/合并（`CookieJar.swift:17-93`）；登录页从 `WKHTTPCookieStore` + `document.cookie` 抓取并按 `loginUrl ∪ bookSourceUrl` 过滤（`App/Views/SourceLoginView.swift:220-247`），持久化后由 `cookieProvider` 注入（`App/DI/Container.swift:709-719`；`WebBook.swift:354-373`）。`enabledCookieJar` 未被检查。
 - `SourceBridgeRegistry` 以内存字典按 `sourceUrl` 复用 `DefaultJavaSourceBridge`，支持 `java.put/get` 跨请求（`SourceBridgeRegistry.swift:7-21`），测试可 reset（`:24-28`）。
 
 ## 7. 书架辅助
