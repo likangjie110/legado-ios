@@ -1,7 +1,5 @@
-import SwiftUI
-import WebKit
-import UIKit
 import LegadoCore
+import SwiftUI
 
 // MARK: - RSS 源管理
 
@@ -33,10 +31,13 @@ struct RssSourcesView: View {
                                     .lineLimit(1)
                             }
                             Spacer()
-                            Toggle("", isOn: Binding(
-                                get: { source.enabled },
-                                set: { on in toggle(source, enabled: on) }
-                            ))
+                            Toggle(
+                                "",
+                                isOn: Binding(
+                                    get: { source.enabled },
+                                    set: { on in toggle(source, enabled: on) }
+                                )
+                            )
                             .labelsHidden()
                             .accessibilityLabel("启用 \(source.sourceName)")
                         }
@@ -131,8 +132,8 @@ struct RssArticlesView: View {
     /// 分类（sortUrl 解析；第一分类 sort="" 用源 URL）
     @State private var categories: [RssSortResolver.Category] = []
     @State private var selectedIndex = 0
-    /// 布局：0 列表 / 2 双列 / 4 三列（对齐 Android articleStyle 0/2/4）
-    @State private var style: Int64 = 0
+    /// 布局：0 列表 / 1 大图卡片 / 2 双列 / 3 瀑布流 / 4 三列（映射见 `RssArticleLayout`）
+    @State private var layout: RssArticleLayout = .list
     /// B3：分页加载（标准 feed `<link rel="next">`）
     @State private var nextPageURL: String?
     @State private var loadingMore = false
@@ -145,10 +146,15 @@ struct RssArticlesView: View {
 
     var body: some View {
         Group {
-            if style >= 2 {
-                gridList
-            } else {
+            switch layout {
+            case .list:
                 list
+            case .singleLargeCard:
+                largeCardList
+            case .doubleColumn, .tripleColumn:
+                gridList
+            case .waterfall:
+                waterfallList
             }
         }
         .safeAreaInset(edge: .top) { categoryChips }
@@ -172,7 +178,7 @@ struct RssArticlesView: View {
         }
         .task {
             categories = RssSortResolver.resolve(sortUrl: source.sortUrl, sourceUrl: source.sourceUrl)
-            style = [0, 2, 4].contains(source.articleStyle) ? source.articleStyle : 0
+            layout = RssArticleLayout(styleValue: source.articleStyle)
         }
         .task(id: selectedSort) {
             for await list in container.rss.flowArticles(origin: source.sourceUrl, sort: selectedSort) {
@@ -226,8 +232,9 @@ struct RssArticlesView: View {
     }
 
     private var gridList: some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 12),
-                            count: style == 4 ? 3 : 2)
+        let columns = Array(
+            repeating: GridItem(.flexible(), spacing: 12),
+            count: layout.fixedColumnCount ?? 2)
         return ScrollView {
             LazyVGrid(columns: columns, spacing: 14) {
                 ForEach(articles, id: \.link) { article in
@@ -261,6 +268,154 @@ struct RssArticlesView: View {
         }
     }
 
+    /// 样式 1：单列大图卡片（封面 + 标题 + 摘要）
+    private var largeCardList: some View {
+        ScrollView {
+            LazyVStack(spacing: 14) {
+                if let message {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                ForEach(articles, id: \.link) { article in
+                    NavigationLink {
+                        RssArticleReaderView(source: source, article: article)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            articleCover(article, height: 190)
+                            articleTitle(article, font: .headline, lineLimit: 3)
+                            if let summary = article.summary {
+                                Text(summary)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(3)
+                            }
+                            articleMeta(article)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                }
+                if nextPageURL != nil {
+                    loadMoreRow
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+        }
+    }
+
+    /// 样式 3：自适应瀑布流（按宽度分列，卡片高度随标题长度不等）
+    private var waterfallList: some View {
+        GeometryReader { proxy in
+            let buckets = waterfallBuckets(forWidth: proxy.size.width)
+            ScrollView {
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(Array(buckets.enumerated()), id: \.offset) { _, column in
+                        LazyVStack(spacing: 10) {
+                            ForEach(column, id: \.link) { article in
+                                NavigationLink {
+                                    RssArticleReaderView(source: source, article: article)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        articleCover(article, height: 120)
+                                        articleTitle(article, font: .subheadline, lineLimit: 4)
+                                        articleMeta(article)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(8)
+                                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .top)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+                if let message {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                }
+                if nextPageURL != nil {
+                    loadMoreRow
+                        .padding(.horizontal, 14)
+                }
+            }
+        }
+    }
+
+    /// 瀑布流分列：列数按可用宽度自适应，权重按标题/摘要长度估算
+    private func waterfallBuckets(forWidth width: CGFloat) -> [[RssArticle]] {
+        let columnCount = RssArticleLayout.waterfallColumns(forWidth: Double(width))
+        let weights = articles.map { article in
+            130 + min(article.title.count, 40) * 6 + min(article.summary?.count ?? 0, 120) * 3
+        }
+        let columns = RssArticleLayout.distribute(weights: weights, columnCount: columnCount)
+        return columns.map { $0.compactMap { articles[safe: $0] } }
+    }
+
+    /// 卡片标题（已读降级为次要色）
+    private func articleTitle(_ article: RssArticle, font: Font, lineLimit: Int) -> some View {
+        Text(article.title)
+            .font(font)
+            .lineLimit(lineLimit)
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(article.read ? .secondary : .primary)
+    }
+
+    /// 卡片元信息（日期 / 已读）
+    private func articleMeta(_ article: RssArticle) -> some View {
+        HStack(spacing: 8) {
+            if let date = article.pubDate, !date.isEmpty {
+                Text(date).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+            }
+            if article.read {
+                Text("已读").font(.caption2).foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    /// 卡片封面：有图放图，无图或加载失败用占位块（保持卡片高度稳定）
+    @ViewBuilder
+    private func articleCover(_ article: RssArticle, height: CGFloat) -> some View {
+        if let value = article.image, !value.isEmpty, let url = URL(string: value) {
+            AsyncImage(url: url) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFill()
+                } else {
+                    coverPlaceholder
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        } else {
+            coverPlaceholder
+                .frame(height: height)
+        }
+    }
+
+    private var coverPlaceholder: some View {
+        ZStack {
+            Color.secondary.opacity(0.12)
+            Image(systemName: "photo")
+                .font(.title2)
+                .foregroundStyle(.tertiary)
+        }
+        .frame(maxWidth: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    /// 列表行（标题 + 日期/已读）
     private func articleRow(_ article: RssArticle) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(article.title)
@@ -289,8 +444,10 @@ struct RssArticlesView: View {
                             .font(.subheadline)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 5)
-                            .background(index == selectedIndex ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.12),
-                                        in: Capsule())
+                            .background(
+                                index == selectedIndex ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.12),
+                                in: Capsule()
+                            )
                             .foregroundStyle(index == selectedIndex ? Color.accentColor : .primary)
                     }
                     .buttonStyle(.plain)
@@ -302,28 +459,27 @@ struct RssArticlesView: View {
         .background(.bar)
     }
 
-    /// 布局切换（写回源 articleStyle）
+    /// 布局切换（5 种样式写回源 articleStyle）
     private var layoutMenu: some View {
         Menu {
-            Button {
-                setStyle(0)
-            } label: {
-                Label("列表", systemImage: style == 0 ? "checkmark" : "list.bullet")
-            }
-            Button {
-                setStyle(2)
-            } label: {
-                Label("双列", systemImage: style == 2 ? "checkmark" : "square.grid.2x2")
-            }
-            Button {
-                setStyle(4)
-            } label: {
-                Label("三列", systemImage: style == 4 ? "checkmark" : "square.grid.3x3")
-            }
+            layoutButton(.list, title: "列表", icon: "list.bullet")
+            layoutButton(.singleLargeCard, title: "大图卡片", icon: "rectangle.portrait")
+            layoutButton(.doubleColumn, title: "双列", icon: "square.grid.2x2")
+            layoutButton(.waterfall, title: "瀑布流", icon: "rectangle.grid.2x2")
+            layoutButton(.tripleColumn, title: "三列", icon: "square.grid.3x3")
         } label: {
             Image(systemName: "square.grid.2x2")
         }
         .accessibilityLabel("布局")
+    }
+
+    /// 布局菜单项（当前布局显示 checkmark）
+    private func layoutButton(_ target: RssArticleLayout, title: String, icon: String) -> some View {
+        Button {
+            setStyle(target)
+        } label: {
+            Label(title, systemImage: layout == target ? "checkmark" : icon)
+        }
     }
 
     private func selectCategory(_ index: Int) {
@@ -333,10 +489,11 @@ struct RssArticlesView: View {
         startFetch(url: categories[safe: index]?.url ?? source.sourceUrl, sort: selectedSort)
     }
 
-    private func setStyle(_ s: Int64) {
-        style = s
+    /// 切换布局并写回源 `articleStyle`（越界值由 `RssArticleLayout` 回落为列表）
+    private func setStyle(_ newLayout: RssArticleLayout) {
+        layout = newLayout
         var src = source
-        src.articleStyle = s
+        src.articleStyle = newLayout.styleValue
         try? container.rss.saveSource(src)
     }
 
@@ -366,7 +523,8 @@ struct RssArticlesView: View {
             // 删除 + 写入同一事务，且始终写入请求发起时固定的分类
             try? container.rss.replaceArticles(origin: source.sourceUrl, sort: sort, articles: prepared)
             nextPageURL = next
-            message = prepared.isEmpty
+            message =
+                prepared.isEmpty
                 ? String(localized: "未解析到文章")
                 : String(format: NSLocalizedString("已更新 %lld 篇文章", comment: ""), prepared.count)
         } catch {
@@ -471,10 +629,10 @@ struct RssArticleReaderView: View {
         let body = Self.escapeHTML(text).replacingOccurrences(of: "\n", with: "<br>")
         let style = source.style ?? ""
         return """
-        <html><head><meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <style>body{font-family:-apple-system,system-ui;font-size:17px;line-height:1.7;padding:14px 16px;color:#1a1a1a;word-break:break-word;margin:0}\(style)</style>
-        </head><body>\(body)</body></html>
-        """
+            <html><head><meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <style>body{font-family:-apple-system,system-ui;font-size:17px;line-height:1.7;padding:14px 16px;color:#1a1a1a;word-break:break-word;margin:0}\(style)</style>
+            </head><body>\(body)</body></html>
+            """
     }
 
     private static func escapeHTML(_ s: String) -> String {
@@ -545,121 +703,7 @@ struct RssFavoritesView: View {
     }
 }
 
-// MARK: - RSS 正文 WebView（P1-3 / 4.5 增强）
-
-/// WKWebView 包装：渲染 RSS 正文 HTML（html 变化时重新加载）。
-/// 4.5 增强：① URL 黑白名单拦截 ② 全屏/内联视频 ③ 长按图片保存到相册。
-private struct RSSArticleWebView: UIViewRepresentable {
-    let html: String
-    var onToast: ((String) -> Void)?
-
-    func makeUIView(context: Context) -> WKWebView {
-        // 4.5 视频：允许内联播放 + 画中画（播放时系统默认可全屏）
-        let config = WKWebViewConfiguration()
-        config.allowsInlineMediaPlayback = true
-        config.allowsPictureInPictureMediaPlayback = true
-        config.mediaTypesRequiringUserActionForPlayback = []
-        let view = WKWebView(frame: .zero, configuration: config)
-        view.isOpaque = false
-        view.backgroundColor = .clear
-        view.scrollView.contentInsetAdjustmentBehavior = .never
-        view.navigationDelegate = context.coordinator
-        context.coordinator.webView = view
-        context.coordinator.onToast = onToast
-        // 4.5 长按保存图片
-        let longPress = UILongPressGestureRecognizer(
-            target: context.coordinator,
-            action: #selector(Coordinator.handleLongPress(_:))
-        )
-        longPress.minimumPressDuration = 0.5
-        view.addGestureRecognizer(longPress)
-        return view
-    }
-
-    func updateUIView(_ uiView: WKWebView, context: Context) {
-        context.coordinator.webView = uiView
-        context.coordinator.onToast = onToast
-        if context.coordinator.lastHTML != html {
-            context.coordinator.lastHTML = html
-            uiView.loadHTMLString(html, baseURL: nil)
-        }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    final class Coordinator: NSObject, WKNavigationDelegate {
-        weak var webView: WKWebView?
-        var onToast: ((String) -> Void)?
-        var lastHTML: String?
-
-        /// 4.5 黑白名单配置（UserDefaults，换行分隔）。
-        private var filterConfig: RssUrlFilter.Config {
-            RssUrlFilter.Config.parse(
-                allowlistText: UserDefaults.standard.string(forKey: "rss_url_allowlist") ?? "",
-                blocklistText: UserDefaults.standard.string(forKey: "rss_url_blocklist") ?? ""
-            )
-        }
-
-        /// 4.5 黑白名单：拦截主/子框架导航（链接跳转）。图片等子资源加载不触发本回调。
-        func webView(
-            _ webView: WKWebView,
-            decidePolicyFor navigationAction: WKNavigationAction,
-            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
-        ) {
-            if let url = navigationAction.request.url,
-               let scheme = url.scheme?.lowercased(),
-               scheme == "http" || scheme == "https" {
-                if !RssUrlFilter.shouldAllow(url: url, config: filterConfig) {
-                    let host = url.host ?? ""
-                    DispatchQueue.main.async { self.onToast?(String(format: String(localized: "已拦截 %@"), host)) }
-                    decisionHandler(.cancel)
-                    return
-                }
-            }
-            decisionHandler(.allow)
-        }
-
-        /// 4.5 长按：定位长按点下方最近的 `<img>` 并保存到相册。
-        @objc func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
-            guard gesture.state == .began, let view = gesture.view as? WKWebView else { return }
-            let point = gesture.location(in: view)
-            let js = "document.elementFromPoint(\(point.x), \(point.y))?.closest('img')?.src || ''"
-            view.evaluateJavaScript(js) { [weak self] result, _ in
-                guard let self else { return }
-                guard let src = result as? String, !src.isEmpty, let url = URL(string: src),
-                      let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
-                    DispatchQueue.main.async { self.onToast?(String(localized: "当前不是图片，未保存")) }
-                    return
-                }
-                self.downloadAndSave(url)
-            }
-        }
-
-        private func downloadAndSave(_ url: URL) {
-            Task {
-                do {
-                    let (data, response) = try await URLSession.shared.data(from: url)
-                    let mime = response.mimeType ?? ""
-                    // 长按只保存图片；非图片提示
-                    guard mime.hasPrefix("image/") || UIImage(data: data) != nil else {
-                        DispatchQueue.main.async { self.onToast?(String(localized: "当前不是图片，未保存")) }
-                        return
-                    }
-                    await BrowserMediaSaver.save(
-                        data: data,
-                        fileName: url.lastPathComponent,
-                        mimeType: mime,
-                        onToast: { msg in
-                            DispatchQueue.main.async { self.onToast?(msg) }
-                        }
-                    )
-                } catch {
-                    DispatchQueue.main.async { self.onToast?(String(format: String(localized: "保存失败：%@"), error.localizedDescription)) }
-                }
-            }
-        }
-    }
-}
+// MARK: - RSS 正文过滤设置
 
 /// 4.5：RSS 正文 WebView URL 黑白名单设置页（存 UserDefaults，换行分隔）。
 struct RssUrlFilterSettingsView: View {
@@ -703,9 +747,17 @@ struct RssUrlFilterSettingsView: View {
     }
 }
 
-private extension Array {
+extension RssArticle {
+    /// 卡片摘要（description 已是去标签后的纯文本；空白即视为无摘要）
+    fileprivate var summary: String? {
+        let text = (description ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+}
+
+extension Array {
     /// 越界安全下标（分类切换等场景）
-    subscript(safe index: Int) -> Element? {
+    fileprivate subscript(safe index: Int) -> Element? {
         indices.contains(index) ? self[index] : nil
     }
 }

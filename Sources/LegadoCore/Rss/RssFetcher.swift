@@ -42,6 +42,7 @@ public enum RssFetcher {
             article.title = tagText(block, tag: "title").trimmingCharacters(in: .whitespacesAndNewlines)
             article.link = linkOf(block)
             article.description = tagText(block, tag: "description").trimmingCharacters(in: .whitespacesAndNewlines)
+            article.image = imageURL(in: block)
             article.pubDate = tagText(block, tag: "pubDate").trimmingCharacters(in: .whitespacesAndNewlines)
             if article.pubDate?.isEmpty ?? true {
                 article.pubDate = tagText(block, tag: "published").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -57,12 +58,34 @@ public enum RssFetcher {
 
     // MARK: - 私有
 
+    /// 封面图地址：Media RSS（`media:thumbnail` / 图片型 `media:content`）、`itunes:image`、
+    /// 图片型 `enclosure`，或 item 块内首个 `<img src>`（description 里的原生 HTML）。
+    /// 只返回绝对地址；相对地址留给后续版本（当前列表/卡片遇到无效地址会落到占位块）。
+    static func imageURL(in block: String) -> String? {
+        let patterns = [
+            "<media:thumbnail\\b[^>]*url=[\"']([^\"']+)[\"']",
+            "<itunes:image\\b[^>]*href=[\"']([^\"']+)[\"']",
+            "<media:content\\b[^>]*(?:medium|type)=[\"']image[^\"']*[\"'][^>]*url=[\"']([^\"']+)[\"']",
+            "<media:content\\b[^>]*url=[\"']([^\"']+)[\"'][^>]*(?:medium|type)=[\"']image[^\"']*[\"']",
+            "<enclosure\\b[^>]*type=[\"']image/[^\"']*[\"'][^>]*url=[\"']([^\"']+)[\"']",
+            "<enclosure\\b[^>]*url=[\"']([^\"']+)[\"'][^>]*type=[\"']image/[^\"']*[\"']",
+            "<img\\b[^>]*src=[\"']([^\"']+)[\"']",
+        ]
+        for pattern in patterns {
+            guard let value = firstMatch(pattern, in: block) else { continue }
+            let decoded = decodeEntities(value).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !decoded.isEmpty { return decoded }
+        }
+        return nil
+    }
+
     /// 返回首个正则匹配的捕获组 1（无匹配返回 nil）
     private static func firstMatch(_ pattern: String, in text: String) -> String? {
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
         let ns = text as NSString
         if let m = regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)),
-           m.numberOfRanges > 1 {
+            m.numberOfRanges > 1
+        {
             return ns.substring(with: m.range(at: 1))
         }
         return nil
@@ -84,8 +107,9 @@ public enum RssFetcher {
     private static func tagText(_ block: String, tag: String) -> String {
         let pattern = "<\(tag)\\b[^>]*>([\\w\\W]*?)</\(tag)>"
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]),
-              let m = regex.firstMatch(in: block, range: NSRange(location: 0, length: (block as NSString).length)),
-              m.numberOfRanges > 1 else { return "" }
+            let m = regex.firstMatch(in: block, range: NSRange(location: 0, length: (block as NSString).length)),
+            m.numberOfRanges > 1
+        else { return "" }
         var text = (block as NSString).substring(with: m.range(at: 1))
         // 先剥离 CDATA 包裹（BBC 等源的标题/简介常用 CDATA），再剥内嵌标签
         text = text.replacingOccurrences(of: "<![CDATA[", with: "")
@@ -98,8 +122,9 @@ public enum RssFetcher {
     private static func linkOf(_ block: String) -> String {
         let hrefPattern = "<link\\b[^>]*href=[\"']([^\"']+)[\"']"
         if let regex = try? NSRegularExpression(pattern: hrefPattern, options: [.caseInsensitive]),
-           let m = regex.firstMatch(in: block, range: NSRange(location: 0, length: (block as NSString).length)),
-           m.numberOfRanges > 1 {
+            let m = regex.firstMatch(in: block, range: NSRange(location: 0, length: (block as NSString).length)),
+            m.numberOfRanges > 1
+        {
             return decodeEntities((block as NSString).substring(with: m.range(at: 1)))
         }
         return tagText(block, tag: "link").trimmingCharacters(in: .whitespacesAndNewlines)

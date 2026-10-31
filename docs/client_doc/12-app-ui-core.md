@@ -47,7 +47,7 @@
 ## 6. 规则、RSS 与设置
 
 - `RuleViews.swift` 管理 TXT 目录规则（`:7`）与词典规则（`:165`），支持导入默认；`RuleSubViews.swift` 管理规则订阅（`:7`）与代码编辑 `jsLib`/正文规则（`:166`）。
-- `RssViews.swift`：订阅源列表（`:9`，启停/滑动编辑删除/拖拽保存 `customOrder`，`:106-113`）；`RssArticlesView`（`:125`）分类 chips（`:279-301`）、列表/双列/三列（`:304-325`）、刷新抓取按请求代次 + 固定分类事务替换（`:347-399`）、`link rel=next` 加载更多（`:381-399`）；`RssArticleReaderView`（`:407`）WebView 渲染正文、收藏、标记已读（`:487-509`）；收藏页（`:515`）；正文 WebView 支持 URL 黑白名单拦截、内联视频、长按存图（`:536-646`）。`RssEditViews.swift:7` 编辑源字段，`:109` 调试页。
+- `RssViews.swift`：订阅源列表（`:7`，启停/滑动编辑删除/拖拽保存 `customOrder`）；`RssArticlesView`（`:123`）分类 chips、5 种布局（`:178` 布局解析、`:456-490` 布局菜单写回 `articleStyle`）、刷新抓取按请求代次 + 固定分类事务替换（`:504-530`）、`link rel=next` 加载更多（`:532-556`）；`RssArticleReaderView`（`:558`）WebView 渲染正文、收藏、标记已读（`:638`、`:648`）；收藏页（`:666`）；正文 WebView 支持导航级 URL 黑白名单 + `WKContentRuleList` 子资源过滤、内联视频、长按存图；`RssUrlFilterSettingsView`（`:702`）。`RssEditViews.swift:7` 编辑源字段，`:109` 调试页。
 - `SettingsView`（`App/Views/SettingsView.swift:12`）四分组：订阅（`:16`）、数据（`:28-79`）、服务（`:80-116`）、关于（`:117-125`）。
 - `MyDataViews.swift`：替换规则（`:7`）、全部书签 + JSON/Markdown 导出（`:202`）、阅读记录（`:309`）、缓存/Cookie 与整库 TXT/EPUB 导出（`:385`）、单本章节范围导出（`:541`）。
 - `ToolViews.swift`：局域网 Web 服务（`:6`）、备份恢复 JSON/Android zip（`:60`）、TTS 参数（`:176`）、WebDAV 连接/上传/进度同步/自动备份（`:246`）。
@@ -70,8 +70,8 @@
 - 配置中心自述“按书源规则生成封面将在 v2 提供”（`App/Views/ConfigSettingsView.swift:150`）；关于页记载“查词/朗读选中已暂停，后续版本恢复”（`App/Views/AboutView.swift:48`）。
 - 内置浏览器对 Cloudflare 挑战只检测/提示、不自动绕过（`App/Views/WebBrowserView.swift:11-18`、`:276-295`）；验证码为本地 mock（`App/Views/SourceLoginView.swift:115-126`）。
 - Explore 控件仅支持 text/select/toggle，其余类型忽略（`App/Views/ExploreView.swift:186-211`）。
-- RSS 正文抓取为纯文本转义渲染（`App/Views/RssViews.swift:469-479`），不是完整 HTML 规则解析。
-- RSS 分类刷新以请求代次 + 固定 `sort` 写入：切分类后旧请求返回会被丢弃，删除+写入在单事务内（`App/Views/RssViews.swift:347-399`；`Sources/LegadoCore/Data/Repositories/RssRepository.swift:83-94`）。
+- RSS 正文为 WebView 渲染（`App/Views/RssViews.swift:558`），文章内容仍是文本转义后拼 HTML，不是完整 HTML 规则解析。
+- RSS 分类刷新以请求代次 + 固定 `sort` 写入：切分类后旧请求返回会被丢弃，删除+写入在单事务内（`App/Views/RssViews.swift:504-530`；`Sources/LegadoCore/Data/Repositories/RssRepository.swift:83-94`）。
 
 ## 9. 关键文件索引
 
