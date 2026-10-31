@@ -5,9 +5,9 @@
 - 项目 / 仓库：legado-ios（SwiftPM Core + iOS App）
 - 分支：`harnessing`（本地初始化，未设置 remote）
 - 计划版本 / 日期：v1 / 2026-10-31
-- 状态：执行中（阶段 1–3 已完成；阶段 4 / R1、R2、R3、R4 已完成，T1 待继续）
+- 状态：执行中（阶段 1–5 本地验收已完成；GitHub-hosted 运行仍待 remote，收官拆解待用户最终确认）
 - 适用规则：[`docs/turn-project-to-harness-rules.md`](../../turn-project-to-harness-rules.md)
-- 当前范围：按完整目标推进五阶段；R1–R4 已完成并通过本地门禁，下一步处理 T1 测试组织与阶段 5 证据
+- 当前范围：按完整目标推进五阶段；保留 GitHub-hosted 运行这一环境边界，并准备按规则执行收官拆解
 
 ## 1. 项目概况
 
@@ -47,8 +47,8 @@ flowchart TD
 ### 当前验证基线（2026-10-31）
 
 - 阶段 1 基线：`swift test --scratch-path .build-xcode` 746 tests / 127 suites 通过。
-- R3 最新验证：`scripts/ci.sh` 通过，Core 为 753 tests / 129 suites，覆盖率 8,917 / 11,054（80.67%），整体及七个关键域通过；XcodeGen 后 iOS Simulator App / Widget / Share 构建成功。Reader 定向 UI / 快照 9/9 的独立证据仍来自 R1。
-- 未运行完整 UI / 快照套件、Release Core tests、真机测试或外网书源用例；阶段 1 的历史记录不能替代本轮结果。
+- 最新验证：`scripts/ci.sh` 通过，Core 为 753 tests / 129 suites，覆盖率 8,919 / 11,054（80.69%），整体及七个关键域通过；XcodeGen 后 iOS Simulator App / Widget / Share 构建成功；确定性 UI 70/70、快照 6/6 通过。
+- 未运行 Release Core tests、真机测试或六个外网书源用例；阶段 1 的历史记录不能替代本轮结果。完整门禁排除这六个公共网络用例是已记录的稳定性边界。
 - 当前 `xcode-select` 指向 CommandLineTools 时，`xcodebuild` 不可用；显式指定已安装的 Xcode Developer Directory 后构建成功。
 
 ## 2. 框架判定与 CI 现状
@@ -69,7 +69,7 @@ flowchart TD
 
 | 文件 | 行数 | 初步关注点 |
 |---|---:|---|
-| `Tests/LegadoUITests/LegadoUITests.swift` | 1,945 | 测试场景集中在单文件，测试组织与隔离维护成本 |
+| `Tests/LegadoUITests/*.swift` | 11 个文件；最大 391 行 | T1 已按产品流拆分；共享启动与导航辅助集中在 `LegadoUITestSupport.swift` |
 | `App/Views/Phase3Views.swift` | 1 | 已拆为按功能域组织的独立视图 Module |
 | `App/Views/FullTextSearchView.swift` | 126 | R4 后的全文搜索 Module |
 | `App/Views/WebBrowserView.swift` | 430 | R4 后的内置浏览器 Module |
@@ -91,7 +91,7 @@ flowchart TD
 
 ### 文档、测试、安全与可靠性
 
-- 文档基础较完整：根 `AGENTS.md` 在阶段 1 基线为 81 行，阶段 2 已压缩至 60 行；`docs/client_doc/00-17` 覆盖主要模块。阶段 2 记录的 Core 分页字体依赖违规已由 R1 修复；README、总览、Reader 引擎 / UI、测试与质量门禁文档已更新到当前实现和 750 / 128 Core 测试结果。
+- 文档基础较完整：根 `AGENTS.md` 在阶段 1 基线为 81 行，阶段 2 已压缩至 60 行；`docs/client_doc/00-17` 覆盖主要模块。阶段 2 记录的 Core 分页字体依赖违规已由 R1 修复；README、总览、Reader 引擎 / UI、测试与质量门禁文档已更新到当前实现和 753 / 129 Core 测试结果。
 - Core 自动化测试覆盖面较广，当前 `swift test` 全绿；Xcode scheme 有 UI / 快照入口，但 iOS `LegadoCoreTests` 因现存链接问题未纳入 scheme。六个依赖书源外网的 UI 场景、真机音频 / 后台任务 / 系统 Share 面板等不适合作为稳定的每次提交门禁，需分层记录。
 - 在 `Sources/`、`App/`、`Share/`、`Widget/` 与 `project.yml` 扫描常见静态密钥模式，未发现候选项。该结果不证明没有所有类型的凭据泄露。
 - 2026-10-31 本地 OSV Scanner 扫描 `Package.resolved` 中 4 个锁定包，未发现 advisory；GitHub PR / 定期扫描已配置，托管运行仍待首次推送。
@@ -138,7 +138,7 @@ flowchart TD
 | D1 | Git 追溯如何建立？ | 已执行：当前目录和上级无可恢复的 legado-ios Git 元数据；按完整 Harness 目标在本地建立 `harnessing`，将现有项目文件作为导入基线，不猜测或配置 remote。原始历史无法恢复。 |
 | D2 | Core 是否允许 UIKit 字体适配？ | 已依据 `AGENTS.md:45` 决定不允许。分页算法继续留在 Core；UIKit 字体构造移至 App adapter，通过 CoreText 类型的窄接口注入。R1 已通过 Core 全量测试、iOS 构建和定向 Reader UI / 快照验证；阅读器职责拆分仍在推进。 |
 
-阶段 3 已设置 800 行 Swift 文件上限、80.0% Core 整体行覆盖率下限，以及 Data 67%、Engine 76%、Http 66%、Parsers 81%、Reader 90%、WebBook 84%、WebServer 65% 的关键域下限。R3 后的 2026-10-31 全量报告为 80.67%（8,917 / 11,054）；阶段 5 在 R1–R4 后复核并补充 mutation 证据。
+阶段 3 已设置 800 行 Swift 文件上限、80.0% Core 整体行覆盖率下限，以及 Data 67%、Engine 76%、Http 66%、Parsers 81%、Reader 90%、WebBook 84%、WebServer 65% 的关键域下限。2026-10-31 全量报告为 80.69%（8,919 / 11,054）；阶段 5 mutation 审计、连续运行和门禁故障注入均已完成。
 
 ## 7. 进度与决策日志
 
@@ -150,9 +150,11 @@ flowchart TD
 | 2026-10-31 | 3 | 加入本地 CI、Git hooks、架构 / 品味 / 覆盖率门禁、OSV 与 GitHub Actions；修复 T4 检测窗口的误报 | `d9b233c` | `scripts/ci.sh` 全量通过；OSV 4 包无 advisory；SwiftPM 覆盖率 80.48%；托管运行待 remote |
 | 2026-10-31 | 4 / R1 | 分离 Core 分页字体接口与 iOS adapter，抽取 ReaderPageView，强化 UI 框架导入门禁并更新 Reader 文档 | `fix(reader): isolate pagination fonts and page view` | Core 747/127、架构 / 文档 / 质量 / 格式检查、iOS Simulator build、Reader UI / 快照 4/4 均通过；Reader UI 拆分继续 |
 | 2026-10-31 | 4 / R2 | 抽取共享规则正则与字典快捷路径；将 Core 诊断迁移到 OSLog；以共享 `loadBookList` 合并搜索 / 发现编排；更新规则与 WebBook 当前态文档 | `refactor(engine): harden rule and book-source boundaries` | `AnalyzeRule` 768→761 行、函数 31→35；`WebBook` 724→744 行、函数 19→20；搜索 / 发现重复编排 2→1；R2 定向 51/51、Core 全量 753/129、质量 / 架构 / 格式门禁通过 |
-| 2026-10-31 | 4 / R3 | 收敛 Share 收件箱任务文件枚举入口；复核数据库迁移、WAL 快照、Widget 只读、Share 消费与备份失败路径文档 | `refactor(data): unify Share inbox task enumeration` | R3 定向 40/40；Core 全量 753/129；覆盖率 80.67%（8,917/11,054），Data 68.04%；行为仅收敛重复枚举逻辑 |
+| 2026-10-31 | 4 / R3 | 收敛 Share 收件箱任务文件枚举入口；复核数据库迁移、WAL 快照、Widget 只读、Share 消费与备份失败路径文档 | `refactor(data): unify Share inbox task enumeration` | R3 定向 40/40；Core 全量 753/129；覆盖率 80.69%（8,919/11,054），Data 68.04%；行为仅收敛重复枚举逻辑 |
 | 2026-10-31 | 4 / R4 | 按功能域拆分 Phase 3 视图，移除旧文件大小豁免并更新 App UI / WebBook / HTTP 文档锚点 | `refactor(app): split phase3 views by feature` | 7 个新 Module 均低于 800 行；质量、架构、Swift 变更检查与 iOS Simulator build 通过；未改变调用入口和业务语义 |
 | 2026-10-31 | 4 / R4 | 抽出替换规则执行器缓存、TTS 视图模型和 Cookie 读取盒，缩短依赖容器并更新 App 壳层 / TTS / 数据 / 解析器锚点 | `refactor(app): split DI support modules` | `Container.swift` 757→521 行；3 个支持 Module 均低于 250 行；Core / App 依赖装配入口保持不变 |
+| 2026-10-31 | T1 | 按产品流拆分 UI 测试、移除单文件大小豁免并更新测试文档锚点 | `refactor(test): split UI tests by product flow` | 76 个测试方法保留；11 个文件最大 391 行；`xcodebuild build-for-testing` 在默认签名下通过；启动参数、App Group 与 XCTest 名称保持不变 |
+| 2026-10-31 | 5 | 完成完整本地门禁、三次 Core 连续运行、三处实现 mutation 审计与门禁故障注入复核 | `scripts/mutation_smoke.sh`（审计脚本） | Core 753/129；覆盖率 80.69%；UI 70/70；快照 6/6；三处 mutation 均被测试杀死；GitHub-hosted 运行仍因无 remote 未验证 |
 
 ## 8. 阶段 1 验收状态
 
@@ -175,22 +177,24 @@ flowchart TD
 
 ## 10. 阶段 3 验收状态
 
-- [x] `scripts/ci.sh` 于 2026-10-31 完整退出 0：OSV 扫描、文档检查、30 项脚本测试、架构 / 品味检查、SwiftPM build / test / coverage、XcodeGen 与 iOS Simulator build。
+- [x] `scripts/ci.sh` 于 2026-10-31 完整退出 0：OSV 扫描、文档检查、31 项脚本测试、架构 / 品味检查、SwiftPM build / test / coverage、XcodeGen、iOS Simulator build、70 个确定性 UI 测试和 6 个快照。
 - [x] OSV 扫描 `Package.resolved` 中 4 个锁定包，未发现 advisory；该结果是本地扫描时点结果。
-- [x] Core 覆盖率为 80.48%（8,816 / 10,954 executable lines），整体和七个关键域均通过下限。
+- [x] Core 覆盖率为 80.69%（8,919 / 11,054 executable lines），整体和七个关键域均通过下限。
 - [x] 结构与品味门禁的故障注入单测覆盖新增依赖边、越层导入、超长文件、非结构化日志、JSON 形状、强制下标解包、重复 helper、可靠性契约、文档失效与覆盖率不足。
 - [x] `scripts/install-hooks.sh` 已配置本地 `core.hooksPath`；`git hook run pre-commit` 通过。
 - [x] 两个 GitHub Actions workflow 均经本地 YAML 语法解析；本地复用脚本已通过完整 CI。
 - [ ] GitHub-hosted 运行：仓库没有 remote，待首次推送后验证；此项不阻止已授权的本地 R1–R4 重构继续推进。
 
-## 11. 阶段 4 / R4 当前验收状态
+## 11. 阶段 4 / R4 与 T1 当前验收状态
 
 - [x] 数据、迁移、WAL 快照、Widget 只读与 Share 收件箱定向回归通过：40 tests / 4 suites。
 - [x] Share 收件箱的宽松读取与严格消费入口共用任务文件枚举和排序逻辑；不改变旧固定文件认领、失败保留和成功后删除语义。
 - [x] Core 全量 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --enable-code-coverage --scratch-path .build-r3` 通过：753 tests / 129 suites。
-- [x] 覆盖率报告通过：整体 80.67%（8,917/11,054），Data 68.04%，Engine 77.68%，Http 67.37%，Parsers 82.96%，Reader 94.39%，WebBook 85.75%，WebServer 66.11%。
+- [x] 覆盖率报告通过：整体 80.69%（8,919/11,054），Data 68.04%，Engine 77.68%，Http 67.37%，Parsers 82.96%，Reader 94.39%，WebBook 85.84%，WebServer 66.11%。
 - [x] R3 已完成；Share 收件箱、数据库、扩展与备份文档已按当前实现复核。
 - [x] R4 视图切片已完成：`Phase3Views.swift` 降为 1 行说明 stub，7 个功能 Module 均低于 800 行，删除对应文件大小豁免。
 - [x] R4 视图切片验证通过：`check_quality.py`、`check_architecture.py`、`lint_changed_swift.py`、`xcodegen generate` 与 iOS Simulator build。
 - [x] R4 装配切片已完成：`Container.swift` 由 757 行降为 521 行；执行器缓存、TTS 视图模型、Cookie 读取盒各自拥有独立 Module，依赖解析与启动行为保持不变。
-- [ ] T1：测试组织、mutation 证据与阶段 5 门禁故障注入仍待完成。
+- [x] T1 UI 测试组织已完成：原 1,945 行文件拆为 11 个按产品流文件，76 个 XCTest 方法保留，最大文件 391 行；旧文件大小豁免已删除。
+- [x] T1 编译验证通过：`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build-for-testing`，使用默认签名并成功编译 UI / 快照测试 target。
+- [x] 阶段 5：`scripts/mutation_smoke.sh` 三处实现 mutation 均被测试检测到；三份 753/129 Core 日志连续通过；架构 / 覆盖率 / 文档门禁故障注入测试与完整本地门禁通过。

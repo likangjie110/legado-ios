@@ -69,4 +69,41 @@ xcodebuild -scheme Legado \
     -derivedDataPath .build-harness/DerivedData \
     build
 
+echo "==> Deterministic iOS Simulator UI and snapshot tests"
+simulator_id="$(xcrun simctl list devices available -j | python3 -c '
+import json
+import re
+import sys
+
+devices = []
+for runtime, runtime_devices in json.load(sys.stdin)["devices"].items():
+    match = re.search(r"iOS-(\d+)-(\d+)(?:-(\d+))?", runtime)
+    version = tuple(int(part or 0) for part in match.groups()) if match else (0, 0, 0)
+    for device in runtime_devices:
+        name = device.get("name", "")
+        if device.get("isAvailable") and name.startswith("iPhone"):
+            model_rank = {"iPhone 18 Pro": 0, "iPhone 17 Pro": 1}.get(name, 2)
+            devices.append((model_rank, tuple(-part for part in version), device))
+selected = min(devices, key=lambda item: (item[0], item[1]))[2] if devices else None
+if selected:
+    print(selected["udid"])
+')"
+if [[ -z "$simulator_id" ]]; then
+    echo "No available iPhone simulator was found." >&2
+    exit 2
+fi
+xcodebuild -scheme Legado \
+    -destination "platform=iOS Simulator,id=$simulator_id" \
+    -derivedDataPath .build-harness/DerivedData \
+    -parallel-testing-enabled NO \
+    -only-testing:LegadoUITests \
+    -only-testing:LegadoSnapshotTests \
+    -skip-testing:LegadoUITests/LegadoUITests/testBookDetailEnhancements \
+    -skip-testing:LegadoUITests/LegadoUITests/testBookDetailPage \
+    -skip-testing:LegadoUITests/LegadoUITests/testNetworkBookFirstPageShowsText \
+    -skip-testing:LegadoUITests/LegadoUITests/testNetworkImportEndToEnd \
+    -skip-testing:LegadoUITests/LegadoUITests/testSearchResultsEndToEnd \
+    -skip-testing:LegadoUITests/LegadoUITests/testSearchShelfToggleAndDetailState \
+    test
+
 echo "All local quality gates passed."

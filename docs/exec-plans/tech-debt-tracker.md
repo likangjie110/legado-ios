@@ -1,6 +1,6 @@
 # Harness 技术债台账
 
-> 状态：阶段 4 / R4 更新（2026-10-31）。只登记有当前仓库证据的问题；未测量项明确标作未知，不推断为通过或失败。
+> 状态：T1 更新（2026-10-31）。只登记有当前仓库证据的问题；未测量项明确标作未知，不推断为通过或失败。
 > 维护：每项修复后更新状态、验收证据；行为修复与行为变更必须分开提交。
 
 | ID | 标题 | 位置 | 类别 | 严重度 |
@@ -10,7 +10,7 @@
 | TD-ARCH-001 | Core 禁止 UI 框架导入；分页字体通过 CoreText 接口由 App 注入 | `Sources/LegadoCore/Reader/PageLayoutEngine.swift:1-21`；`App/Views/Reader/ReaderPaginationFontAdapter.swift:1-32` | 架构 | P1 |
 | TD-SIZE-001 | 阅读器 UI 文件超过 800 行上限 | R1 前 `ReaderView.swift` 1,333 行、`ReaderContainerView.swift` 1,086 行；R1 后分别为 782、797 行 | 复杂度 | P1 |
 | TD-SIZE-002 | 大型视图与依赖容器集中多项职责 | `App/Views/Phase3Views.swift:1`（已降为 1 行）；7 个视图 Module（36–430 行）；`App/DI/Container.swift:1`（521 行）及 3 个 DI 支持 Module（15–203 行） | 复杂度 | P1 |
-| TD-SIZE-003 | UI 测试集中在单个大型文件，维护与场景隔离成本高 | `Tests/LegadoUITests/LegadoUITests.swift:1`（1,945 行） | 测试 / 复杂度 | P1 |
+| TD-SIZE-003 | UI 测试集中在单个大型文件，维护与场景隔离成本高 | `Tests/LegadoUITests/`（T1 后 11 个文件，最大 391 行） | 测试 / 复杂度 | P1 |
 | TD-SIZE-004 | 规则解析与 WebBook 编排是高行为风险的大型模块 | `Sources/LegadoCore/Engine/AnalyzeRule.swift:1`（761 行）；`Sources/LegadoCore/WebBook/WebBook.swift:1`（744 行） | 复杂度 | P1 |
 | TD-TEST-001 | iOS Core 测试 bundle 未纳入 Xcode scheme；SwiftPM 已指定为唯一 Core 测试入口 | `project.yml:193`、`scripts/ci.sh` | 测试 | P2 |
 | TD-TEST-002 | 外网书源与真机 / 系统集成场景无法作为稳定本地门禁 | `docs/client_doc/16-testing.md:6`（测试边界说明）；`docs/release-checklist.md` | 测试 | P1 |
@@ -55,7 +55,7 @@
 - **业务行为影响：** 无；保持分页、翻页、进度、手势和 TTS 行为。
 - **关联批次：** R1。
 - **验收方式：** `ReaderView.swift` 与 `ReaderContainerView.swift` 均低于 800 行且无豁免；Core 全量测试、相关 Reader UI / 快照与完整本地 CI 通过。
-- **状态：** 已完成（`scripts/ci.sh` 通过，750 / 128 Core 测试；7 个 Reader UI 与 2 个 Reader 快照通过）。
+- **状态：** 已完成（`scripts/ci.sh` 通过，753 / 129 Core 测试；确定性 UI 70/70 与快照 6/6 通过）。
 
 ### TD-SIZE-002 — 视图与 DI 文件职责集中
 
@@ -68,12 +68,12 @@
 
 ### TD-SIZE-003 — UI 测试集中于大型文件
 
-- **证据：** `LegadoUITests.swift` 1,945 行；当前 Xcode target 包含 UI 测试。
+- **证据：** T1 将原 `LegadoUITests.swift` 的 1,945 行拆为 `Tests/LegadoUITests/` 下 11 个按产品流组织的文件，最大文件 391 行；当前 Xcode target 仍递归包含该目录，76 个 `func test…` 方法可枚举。
 - **修复建议：** T1 按书架、导入、阅读器、WebDAV、Share 等场景拆测试文件，先维持用例语义和启动约定。
 - **业务行为影响：** 无。
 - **关联批次：** T1。
-- **验收方式：** 用例数与运行结果不丢失；相关分组可独立筛选；模拟器签名 / App Group 约束仍有效。
-- **状态：** 待处理。
+- **验收方式：** 用例数与运行结果不丢失；相关分组可独立筛选；模拟器签名 / App Group 约束仍有效；`build-for-testing` 编译通过。
+- **状态：** 已完成（T1；保留默认签名与 `group.io.legado.app` entitlement 约束）。
 
 ### TD-SIZE-004 — 规则解析与 WebBook 编排热点
 
@@ -122,7 +122,7 @@
 
 ### TD-DOC-001 — 架构与测试文档口径漂移
 
-- **证据：** README、架构总览、Reader 引擎 / UI、测试与质量门禁说明现与分页字体注入、全书页码映射及 App 适配器一致；本轮 `scripts/ci.sh` 为 750 / 128，Reader 定向 UI / 快照为 9/9；`docs/index.md` 与模块索引连接当前文档树，文档检查器验证全部 62 篇 Markdown、源码锚点和 45 天模块复核期限。
+- **证据：** README、架构总览、Reader 引擎 / UI、测试与质量门禁说明现与分页字体注入、全书页码映射及 App 适配器一致；本轮 `scripts/ci.sh` 为 753 / 129 Core、确定性 UI 70/70、快照 6/6；`docs/index.md` 与模块索引连接当前文档树，文档检查器验证全部 62 篇 Markdown、源码锚点和 45 天模块复核期限。
 - **修复建议：** 已完成入口、架构地图、文档索引和本轮抽查文档的口径对齐；新文档持续按检查器反馈更新链接、锚点和复核日期。
 - **业务行为影响：** 无。
 - **关联批次：** D1。

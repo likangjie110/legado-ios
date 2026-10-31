@@ -15,6 +15,8 @@ This page records the checks that run before changes enter the repository and in
 | SwiftPM build and Core tests | Pre-push; full local CI; GitHub CI | Core no longer builds or a regression test fails | Run `swift build --scratch-path .build-harness` and `swift test --scratch-path .build-harness`; fix the compiler or test failure |
 | Overall and critical-domain Core line coverage | Full local CI; GitHub CI | The current SwiftPM coverage report falls below a reviewed floor or omits a required domain | Run `swift test --enable-code-coverage --scratch-path .build-harness` and `python3 -B scripts/check_coverage.py`; add focused tests or review `scripts/coverage-thresholds.json` against a fresh report |
 | XcodeGen and generic iOS Simulator build | Pre-push; full local CI; GitHub CI | The Xcode project cannot be generated or App/Widget/Share do not build | Run `xcodegen generate` and the `xcodebuild` command in `scripts/ci.sh`; repair the source project or target configuration |
+| Deterministic iOS Simulator UI tests and snapshots | Full local CI; GitHub CI | An App flow or visual baseline regressed | Run `scripts/ci.sh`; it runs 70 offline UI tests and all 6 snapshots with simulator signing enabled. The six public-network book-source cases are excluded |
+| Implementation mutation audit | Phase 5 audit | A focused regression test no longer detects a broken contract | Run `scripts/mutation_smoke.sh`; it mutates three Core contracts in temporary copies and requires all three test runs to fail |
 
 ## Run locally
 
@@ -22,7 +24,7 @@ This page records the checks that run before changes enter the repository and in
 scripts/ci.sh
 ```
 
-The command runs the dependency scan using `osv-scanner` when installed, or the pinned `ghcr.io/google/osv-scanner:v2.7.0` image through Docker. It requires Python 3, Swift/Xcode, XcodeGen, and either OSV Scanner or Docker. If `xcode-select` points to CommandLineTools, the script selects `/Applications/Xcode.app` when available; otherwise set `DEVELOPER_DIR` to an installed Xcode Developer directory.
+The command runs the dependency scan using `osv-scanner` when installed, or the pinned `ghcr.io/google/osv-scanner:v2.7.0` image through Docker. It requires Python 3, Swift/Xcode, XcodeGen, an available iPhone simulator, and either OSV Scanner or Docker. If `xcode-select` points to CommandLineTools, the script selects `/Applications/Xcode.app` when available; otherwise set `DEVELOPER_DIR` to an installed Xcode Developer directory.
 
 Install the repository hooks once:
 
@@ -34,7 +36,7 @@ The installer sets this repository's `core.hooksPath` to `scripts/hooks`. Pre-co
 
 ## GitHub Actions
 
-- `.github/workflows/ci.yml` runs on pushes, pull requests, and manual dispatch on `macos-26`. It invokes `scripts/ci.sh --skip-security-scan`; the separate dependency workflow is required for the security result.
+- `.github/workflows/ci.yml` runs on pushes, pull requests, and manual dispatch on `macos-26`. It invokes `scripts/ci.sh --skip-security-scan`, including the deterministic 70-test UI subset and 6 snapshots; the separate dependency workflow is required for the security result.
 - `.github/workflows/dependency-security.yml` runs an OSV diff scan for pull requests and a full-tree scan on pushes, weekly, and manual dispatch. It uses the OSV Scanner v2.7.0 reusable workflows pinned to a full commit SHA.
 - The workflows run quality checks and builds only. They do not package or publish a Tauri or iOS release.
 - This local repository has no Git remote. GitHub-hosted execution cannot be observed until the branch is pushed to a GitHub repository.
@@ -45,4 +47,5 @@ The installer sets this repository's `core.hooksPath` to `scripts/hooks`. Pre-co
 - The architecture check fixes the current Xcode target graph and prevents Core, App, Widget, and Share from importing sibling products across their established boundaries. Core UI-framework import exceptions are limited to the two existing `PageLayoutEngine.swift` adapters and expire on 2027-01-31, in `scripts/quality-exemptions.json`.
 - Existing over-limit Swift files, logging calls, unsafe-call counts, untyped JSON parse helpers, and two identical private-helper pairs are individually listed with a reason and expiry. The check fails if a count grows, a duplicate is introduced, an exception drifts, or an exception expires.
 - T3 checks UpperCamelCase declarations; T4 rejects newly added JSON parse sites without a nearby cast / decoder / guard; T5 rejects forced subscripting; T6 detects identical private helper bodies across files. T8 pins the existing HTTP timeout, script deadline, and background task expiration cancellation contracts. These source checks are intentionally lexical; behavioral guarantees still require the focused tests.
-- Latest full 2026-10-31 SwiftPM CI run after R1: LegadoCore sources cover 8,864 of 11,001 executable lines (80.57%). `scripts/coverage-thresholds.json` enforces 80.0% overall and floors for Data, Engine, Http, Parsers, Reader, WebBook, and WebServer; phase 5 will re-evaluate them after R1–R4 and add mutation evidence.
+- Latest full 2026-10-31 SwiftPM run after R1–R4: LegadoCore sources cover 8,919 of 11,054 executable lines (80.69%). `scripts/coverage-thresholds.json` enforces 80.0% overall and floors for Data, Engine, Http, Parsers, Reader, WebBook, and WebServer.
+- XCUITest coverage in CI intentionally excludes `testBookDetailEnhancements`, `testBookDetailPage`, `testNetworkBookFirstPageShowsText`, `testNetworkImportEndToEnd`, `testSearchResultsEndToEnd`, and `testSearchShelfToggleAndDetailState`; these depend on public book-source mirrors or network availability and remain a separately reported check.

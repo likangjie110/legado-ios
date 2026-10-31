@@ -12,7 +12,7 @@ jobs:
   quality-gates:
     name: Quality gates
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       CI_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
