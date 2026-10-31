@@ -140,7 +140,7 @@ xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build
 
 ## 测试体系
 
-- **750 个 Core 测试 / 128 suites**；2026-10-31 最近一次 `swift test` 全通过。此结果不代表同日 Release 构建或完整 UI 套件通过；当前验证日期与边界见 `docs/client_doc/16-testing.md`。
+- **753 个 Core 测试 / 129 suites**；2026-10-31 最近一次 `scripts/ci.sh` 全通过。此结果不代表同日 Release 构建或完整 UI 套件通过；当前验证日期与边界见 `docs/client_doc/16-testing.md`。
 - App 层：76 个 UI 测试（含数据库失败重试、Share 收件箱、深链、阅读器滚动往返）+ 6 个快照（配置中心 4 组合 + 阅读器页 2 组合）。
 - Core 网络使用 URLProtocol mock；UI 中 6 个书源网络用例依赖外网，运行时应与确定性回归区分。共享 Mock 由 `@Suite(.serialized)` 隔离。
 

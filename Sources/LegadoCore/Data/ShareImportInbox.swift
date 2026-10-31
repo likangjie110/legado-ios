@@ -39,12 +39,9 @@ public enum ShareImportInbox {
     public static func pendingItems(in containerURL: URL) -> [Item] {
         var items: [Item] = []
         let dir = containerURL.appendingPathComponent(directoryName, isDirectory: true)
-        if let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) {
-            for name in names.sorted() where name.hasSuffix(".txt") {
-                let url = dir.appendingPathComponent(name)
-                if let text = nonEmptyText(at: url) {
-                    items.append(Item(url: url, text: text))
-                }
+        if let urls = try? taskURLs(in: dir) {
+            for url in urls {
+                if let text = nonEmptyText(at: url) { items.append(Item(url: url, text: text)) }
             }
         }
         let legacy = containerURL.appendingPathComponent(legacyFileName)
@@ -78,10 +75,7 @@ public enum ShareImportInbox {
     static func pendingURLs(in containerURL: URL) throws -> [URL] {
         let dir = containerURL.appendingPathComponent(directoryName, isDirectory: true)
         guard FileManager.default.fileExists(atPath: dir.path) else { return [] }
-        return try FileManager.default.contentsOfDirectory(atPath: dir.path)
-            .filter { $0.hasSuffix(".txt") }
-            .sorted()
-            .map { dir.appendingPathComponent($0) }
+        return try taskURLs(in: dir)
     }
 
     static func readItem(at url: URL) throws -> Item {
@@ -97,9 +91,18 @@ public enum ShareImportInbox {
         return directory.appendingPathComponent("\(filePrefix)\(stamp)-\(UUID().uuidString).txt")
     }
 
+    private static func taskURLs(in directory: URL) throws -> [URL] {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
+        return try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            .filter { $0.hasSuffix(".txt") }
+            .sorted()
+            .map { directory.appendingPathComponent($0) }
+    }
+
     private static func nonEmptyText(at url: URL) -> String? {
         guard let data = try? Data(contentsOf: url),
-              let text = String(data: data, encoding: .utf8) else { return nil }
+            let text = String(data: data, encoding: .utf8)
+        else { return nil }
         return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
     }
 

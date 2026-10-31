@@ -19,15 +19,15 @@ Core 是日常主要验证入口。UI / 快照用例需保留模拟器默认签�
 | 指标 | 数量 | 依据 |
 |---|---:|---|
 | Core 测试文件 | 102 | `Tests/LegadoCoreTests/` |
-| Core `@Test` 声明 | 750 | 全目录 `rg -c '@Test'` 汇总 |
-| Core runtime suites | 128 | Swift Testing 汇总输出 |
+| Core `@Test` 声明 | 753 | Swift Testing 全量运行输出（参数化用例按 runtime test 计数） |
+| Core runtime suites | 129 | Swift Testing 汇总输出 |
 | UI 测试方法 | 76 | `Tests/LegadoUITests/LegadoUITests.swift` |
 | 快照测试方法 | 6 | `Tests/LegadoSnapshotTests/LegadoSnapshotTests.swift` |
 
 ## 3. 最近实测基线
 
-- 2026-10-31：`scripts/ci.sh` → **750 tests / 128 suites 全通过**。
-- 2026-10-31：SwiftPM Core 覆盖率 → **8,864 / 11,001 executable lines，80.57%**；`scripts/check_coverage.py` 执行 80.0% 总下限及 Data / Engine / Http / Parsers / Reader / WebBook / WebServer 域下限。
+- 2026-10-31：`scripts/ci.sh` → **753 tests / 129 suites 全通过**。
+- 2026-10-31：SwiftPM Core 覆盖率 → **8,917 / 11,054 executable lines，80.67%**；`scripts/check_coverage.py` 执行 80.0% 总下限及 Data / Engine / Http / Parsers / Reader / WebBook / WebServer 域下限。
 - 2026-10-31：`scripts/ci.sh` 中的 XcodeGen 与 `xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build` 在 Xcode 27.1 下通过，构建 App、Widget 与 Share。
 - 2026-10-31：iPhone 18 Pro（iOS 27.0）Reader 定向 UI / 快照 **9/9 通过**（7 个 UI 用例：设置 / TTS、目录 / 书签、点击进度、全书页码、覆盖翻页、无动画翻页、双向滚动；另 2 个 Reader page snapshots）。
 - 本轮未运行完整 UI / 快照套件、Release Core tests、外网书源或真机测试；不能将其他日期的结果当成本轮结果。
@@ -61,7 +61,7 @@ Core 是日常主要验证入口。UI / 快照用例需保留模拟器默认签�
 - 六个书源外网 UI 场景依赖镜像和公共网络；日常门禁应运行确定性离线套件，在线样本单独报告。相关方法见 `Tests/LegadoUITests/LegadoUITests.swift:250-400`。
 - 真机 AVSpeech / AVFoundation、后台任务实际唤醒、系统 Share 面板与权限路径仍需设备 / 系统环境验证。
 - `WebDavAutoBackup` 完整执行器、`WebServerController` 映射、损坏 zip 和多版本 Android 备份仍缺直接端到端覆盖。
-- 2026-10-31 完整本地 CI 新鲜报告显示 Core 源码行为行覆盖率为 80.48%（8,816 / 10,954）；当前门禁阈值为总计 80.0%，关键域下限见 `scripts/coverage-thresholds.json`。阶段 5 会在 R1–R4 完成后复算并调整阈值，同时加入至少三处 mutation 验证。
+- 2026-10-31 完整本地 CI 新鲜报告显示 Core 源码行为行覆盖率为 80.67%（8,917 / 11,054）；当前门禁阈值为总计 80.0%，关键域下限见 `scripts/coverage-thresholds.json`。阶段 5 会在 R1–R4 完成后复算并调整阈值，同时加入至少三处 mutation 验证。
 - 阶段 3 已加入 Xcode target / 产品导入结构检查、T1–T8 品味检查、Core UI 框架边界、覆盖率、文档检查、改动 Swift 格式、pre-commit / pre-push、OSV 与 GitHub Actions。门禁清单见 [`../quality-gates.md`](../quality-gates.md)。
 - GitHub Actions 文件已通过本地 YAML 解析，当前分支没有 remote，尚无 GitHub 托管运行结果。
 - Core pagination 已移除 UIKit / AppKit 字体构造；本轮重新运行 `PageLayoutEngineUnifiedTests`、Core 全量测试及 Reader UI / snapshots，分别通过。后续 Reader 重构仍需按改动范围补定向回归。

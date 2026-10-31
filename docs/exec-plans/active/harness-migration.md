@@ -5,9 +5,9 @@
 - 项目 / 仓库：legado-ios（SwiftPM Core + iOS App）
 - 分支：`harnessing`（本地初始化，未设置 remote）
 - 计划版本 / 日期：v1 / 2026-10-31
-- 状态：执行中（阶段 1–3 已完成；阶段 4 / R1、R2 已完成，下一批为 R3）
+- 状态：执行中（阶段 1–3 已完成；阶段 4 / R1、R2、R3 已完成，下一批为 R4）
 - 适用规则：[`docs/turn-project-to-harness-rules.md`](../../turn-project-to-harness-rules.md)
-- 当前范围：按完整目标推进五阶段；R1、R2 完成并通过本地门禁，下一批为数据、Share 收件箱、备份与扩展（R3）
+- 当前范围：按完整目标推进五阶段；R1、R2、R3 完成并通过本地门禁，下一批为其他 App UI 与装配热点（R4）
 
 ## 1. 项目概况
 
@@ -47,7 +47,7 @@ flowchart TD
 ### 当前验证基线（2026-10-31）
 
 - 阶段 1 基线：`swift test --scratch-path .build-xcode` 746 tests / 127 suites 通过。
-- R1 最新验证：`scripts/ci.sh` 通过，Core 为 750 tests / 128 suites，覆盖率 8,864 / 11,001（80.57%），整体及七个关键域通过；XcodeGen 后 iOS Simulator App / Widget / Share 构建成功；iPhone 18 Pro（iOS 27.0）Reader 定向 UI / 快照 9/9 通过。
+- R3 最新验证：`scripts/ci.sh` 通过，Core 为 753 tests / 129 suites，覆盖率 8,917 / 11,054（80.67%），整体及七个关键域通过；XcodeGen 后 iOS Simulator App / Widget / Share 构建成功。Reader 定向 UI / 快照 9/9 的独立证据仍来自 R1。
 - 未运行完整 UI / 快照套件、Release Core tests、真机测试或外网书源用例；阶段 1 的历史记录不能替代本轮结果。
 - 当前 `xcode-select` 指向 CommandLineTools 时，`xcodebuild` 不可用；显式指定已安装的 Xcode Developer Directory 后构建成功。
 
@@ -101,7 +101,7 @@ flowchart TD
 | Q1 | 构建、测试与文档门禁 | 本地可复现 lint / 文档 / 架构检查；设计非 Tauri 基础 CI | D1；CI 方案按规则在阶段 3 落盘 | 每个门禁单独提交；回退具体配置或脚本提交 |
 | R1 | 阅读器与分页 | 拆分阅读器 UI / 装配热点，保持分页与阅读行为 | Q1；边界决策与回归基线齐备 | 每个文件职责拆分独立提交，以测试对拍后 revert |
 | R2 | 规则引擎与 WebBook | 评估规则解析、书源调度的臃肿和重复，优先加固兼容性测试 | Q1；规则行为基线与真实书源 fixture | 单域小提交；任何行为差异另立缺陷条目和提交；已完成 |
-| R3 | 数据、导入备份与扩展 | 复核数据库、Share 收件箱、备份和扩展边界 | Q1；迁移与失败路径测试可执行 | 按数据 / Share / 备份子批次 revert；不得回滚已发布数据格式 |
+| R3 | 数据、导入备份与扩展 | 复核数据库、Share 收件箱、备份和扩展边界 | Q1；迁移与失败路径测试可执行 | 按数据 / Share / 备份子批次 revert；不得回滚已发布数据格式；已完成 |
 | R4 | 其他 App UI 与装配 | 按测量结果拆分 `Phase3Views`、DI 等剩余热点 | Q1；R1-R3 的拆分模式和门禁稳定 | 单业务域提交，可逐提交 revert |
 | T1 | 全域测试补全与覆盖率 | 补关键失败 / 边界路径，接入覆盖率和结构测试 | R1-R4；覆盖率阈值基于实际基线确认 | 测试与门禁分别提交；暂时豁免需记录原因和期限 |
 
@@ -128,7 +128,7 @@ flowchart TD
 | D1 | Git 追溯如何建立？ | 已执行：当前目录和上级无可恢复的 legado-ios Git 元数据；按完整 Harness 目标在本地建立 `harnessing`，将现有项目文件作为导入基线，不猜测或配置 remote。原始历史无法恢复。 |
 | D2 | Core 是否允许 UIKit 字体适配？ | 已依据 `AGENTS.md:45` 决定不允许。分页算法继续留在 Core；UIKit 字体构造移至 App adapter，通过 CoreText 类型的窄接口注入。R1 已通过 Core 全量测试、iOS 构建和定向 Reader UI / 快照验证；阅读器职责拆分仍在推进。 |
 
-阶段 3 已设置 800 行 Swift 文件上限、80.0% Core 整体行覆盖率下限，以及 Data 67%、Engine 76%、Http 66%、Parsers 81%、Reader 90%、WebBook 84%、WebServer 65% 的关键域下限。R1 后的 2026-10-31 全量报告为 80.57%（8,864 / 11,001）；阶段 5 在 R1–R4 后复核并补充 mutation 证据。
+阶段 3 已设置 800 行 Swift 文件上限、80.0% Core 整体行覆盖率下限，以及 Data 67%、Engine 76%、Http 66%、Parsers 81%、Reader 90%、WebBook 84%、WebServer 65% 的关键域下限。R3 后的 2026-10-31 全量报告为 80.67%（8,917 / 11,054）；阶段 5 在 R1–R4 后复核并补充 mutation 证据。
 
 ## 7. 进度与决策日志
 
@@ -140,6 +140,7 @@ flowchart TD
 | 2026-10-31 | 3 | 加入本地 CI、Git hooks、架构 / 品味 / 覆盖率门禁、OSV 与 GitHub Actions；修复 T4 检测窗口的误报 | `d9b233c` | `scripts/ci.sh` 全量通过；OSV 4 包无 advisory；SwiftPM 覆盖率 80.48%；托管运行待 remote |
 | 2026-10-31 | 4 / R1 | 分离 Core 分页字体接口与 iOS adapter，抽取 ReaderPageView，强化 UI 框架导入门禁并更新 Reader 文档 | `fix(reader): isolate pagination fonts and page view` | Core 747/127、架构 / 文档 / 质量 / 格式检查、iOS Simulator build、Reader UI / 快照 4/4 均通过；Reader UI 拆分继续 |
 | 2026-10-31 | 4 / R2 | 抽取共享规则正则与字典快捷路径；将 Core 诊断迁移到 OSLog；以共享 `loadBookList` 合并搜索 / 发现编排；更新规则与 WebBook 当前态文档 | `refactor(engine): harden rule and book-source boundaries` | `AnalyzeRule` 768→761 行、函数 31→35；`WebBook` 724→744 行、函数 19→20；搜索 / 发现重复编排 2→1；R2 定向 51/51、Core 全量 753/129、质量 / 架构 / 格式门禁通过 |
+| 2026-10-31 | 4 / R3 | 收敛 Share 收件箱任务文件枚举入口；复核数据库迁移、WAL 快照、Widget 只读、Share 消费与备份失败路径文档 | `refactor(data): unify Share inbox task enumeration` | R3 定向 40/40；Core 全量 753/129；覆盖率 80.67%（8,917/11,054），Data 68.04%；行为仅收敛重复枚举逻辑 |
 
 ## 8. 阶段 1 验收状态
 
@@ -169,3 +170,11 @@ flowchart TD
 - [x] `scripts/install-hooks.sh` 已配置本地 `core.hooksPath`；`git hook run pre-commit` 通过。
 - [x] 两个 GitHub Actions workflow 均经本地 YAML 语法解析；本地复用脚本已通过完整 CI。
 - [ ] GitHub-hosted 运行：仓库没有 remote，待首次推送后验证；此项不阻止已授权的本地 R1–R4 重构继续推进。
+
+## 11. 阶段 4 / R3 验收状态
+
+- [x] 数据、迁移、WAL 快照、Widget 只读与 Share 收件箱定向回归通过：40 tests / 4 suites。
+- [x] Share 收件箱的宽松读取与严格消费入口共用任务文件枚举和排序逻辑；不改变旧固定文件认领、失败保留和成功后删除语义。
+- [x] Core 全量 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --enable-code-coverage --scratch-path .build-r3` 通过：753 tests / 129 suites。
+- [x] 覆盖率报告通过：整体 80.67%（8,917/11,054），Data 68.04%，Engine 77.68%，Http 67.37%，Parsers 82.96%，Reader 94.39%，WebBook 85.75%，WebServer 66.11%。
+- [ ] R4：拆分 `Phase3Views.swift`、DI 与剩余 App UI 热点；T1 测试组织与 mutation 证据仍待完成。

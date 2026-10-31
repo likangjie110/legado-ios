@@ -1,6 +1,6 @@
 # 01 数据层（GRDB / Records / Repositories）
 
-> 状态：已核实（2026-10-24，基于当前工作区源码）
+> 状态：已核实（2026-10-31，基于当前工作区源码与 R3 定向回归）
 > 来源：`Sources/LegadoCore/Data/`、`Sources/LegadoCore/Resources/schema-v1.sql`；`Tests/LegadoCoreTests/MigrationTests.swift` 等
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 
@@ -28,6 +28,7 @@
 - 已有目标不凭文件存在跳过：只有合法 `books` 表且含 `bookUrl`/`name` 字段才视为已初始化，即使表为空也不覆盖。零字节、无业务 schema 的 SQLite 和空 `grdb_migrations` 目标允许修复；其他用户对象缺少合法 `books`、有迁移记录却无业务表、损坏或不可读取的目标会抛错，保留文件。旧库同样检查必需字段并执行 `quick_check`，兼容旧版其余列尚未补全的书表（`Sources/LegadoCore/Data/AppGroup.swift:105-150`）。
 - 迁移读取旧库已提交 WAL，经 SQLite backup 写入目标同目录的临时数据库，再切为 DELETE journal、验证快照、关闭连接后安装。安装前重新检查目标；仅空目标清理旧 sidecar，已存在目标用 `replaceItemAt`，缺失目标移动完整快照。旧库主文件及 WAL 不逐个搬移，成功后仍保留为备份；失败只清理临时快照，可再次重试（`Sources/LegadoCore/Data/AppGroup.swift:56-101`）。启动迁移应先于任何共享库写连接，同进程调用由锁串行化（`:25`、`:60-61`）。
 - Widget 的 `recentReading(databaseURL:)` 和 `coverURL(forBook:databaseURL:)` 都使用 `Configuration.readonly = true`，不创建缺失数据库或父目录，不做 schema 迁移；缺表/无记录/读取失败返回空态或 nil，可读取主 App 尚未 checkpoint 的已提交 WAL（`Sources/LegadoCore/Data/AppGroup.swift:34-39`、`:153-157`、`:176-212`）。
+- Share 收件箱的宽松读取入口与严格消费入口共用 `taskURLs(in:)`：统一筛选 `.txt` 任务、按文件名排序，并在目录不存在时返回空数组；严格入口仍把目录读取错误交给 `ShareInboxConsumer` 报告（`Sources/LegadoCore/Data/ShareImportInbox.swift:37-50`、`:74-100`）。
 
 ## 4. Records 分组
 
@@ -101,6 +102,7 @@
 - `AppGroup.swift:58` — 旧库含 WAL 快照与原子安装
 - `AppGroup.swift:106` — 空目标修复与合法 books 判定
 - `AppGroup.swift:176` — Widget 只读 `recentReading`
+- `Sources/LegadoCore/Data/ShareImportInbox.swift:94` — 共享任务文件枚举与排序
 - `Sources/LegadoCore/Data/Records/Book.swift:119` — type 路由语义
 - `Sources/LegadoCore/Data/Records/BookSource.swift:125` — `BookSourcePart` 投影
 - `Sources/LegadoCore/Data/Records/Search.swift:139` — Bookmark 与 v2 `bookUrl`

@@ -1,6 +1,6 @@
 # 09 备份、同步与导出（Backup）
 
-> 状态：已核实（2026-10-24，基于当前工作区源码与恢复/WebDAV 回归）
+> 状态：已核实（2026-10-31，基于当前工作区源码与恢复/WebDAV 回归）
 > 来源：`Sources/LegadoCore/Backup/`（12 文件、约 1019 行）；`Tests/LegadoCoreTests/P4P5Tests.swift`、`P5RemainderTests.swift` 等
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 
@@ -68,12 +68,12 @@
 
 ## 9. 测试覆盖
 
-- `P4P5Tests.swift:125`：BackupManager 往返；`:180`：WebDavClient（multistatus/PUT BasicAuth/非 207）；`:261`：ChapterDownloader（下载/跳过）。
+- `P4P5Tests.swift:125`：BackupManager 往返；`:180`：WebDavClient（multistatus/PUT BasicAuth/非 207）；`:261`：ChapterDownloader（下载/跳过）。R3 定向回归同时覆盖迁移、WAL 快照、Widget 只读、收件箱消费与失败重试，共 40 tests / 4 suites 通过（`Tests/LegadoCoreTests/AppGroupTests.swift:1`、`MigrationTests.swift:1`、`ShareInboxConsumerTests.swift:1`、`ShareImportInboxTests.swift:1`）。
 - `BackupManagerIgnoreTests` 4 例（类别忽略/默认兼容/幂等）；`BookshelfJSONTests` 5 例；`WebDavBackupSchedulerTests` 9 例。
 - `P5RemainderTests:8`：AES；`:38`：Android 导入（明文+加密、错密码整体失败）；`AndroidBackupImportTransactionTests`：多文件导入/非法文件整体回滚/未知文件忽略。
 - `BookExporterTests` TXT/EPUB/Bookmark；`ExportFileNameTests` 15 例；`ProgressSyncTests` 11 例（真实阅读时间/平局/多设备冲突）；`WebDavSecurityTests`（http 默认拒绝/显式放行/标准 TLS）；`AudioBookDownloaderTests` 2 例。
 - UI 测试：`testBackupExportMessage:447`、`testWebDavSettingsStructure:457`、`testWebDavInsecureHTTPRejected`（http 地址在发请求前被拒绝，含明文开关存在性）。
-- 缺口：`WebDavAutoBackup` 执行器、损坏 zip/多版本 Android 备份无直接测试。
+- 缺口：`WebDavAutoBackup` 执行器、损坏 zip/多版本 Android 备份无直接测试；真实 WebDAV 服务与签名设备链路仍需发布前验证。
 - `BackupRestoreFailureTests.swift`：3 例（损坏 JSON、缺必需字段、空 payload —— 解析失败发生在写事务前，既有数据不变）。
 
 ## 10. 关键锚点
