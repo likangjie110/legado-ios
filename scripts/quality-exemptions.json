@@ -29,27 +29,9 @@
       "expires": "2027-01-31"
     },
     {
-      "path": "Sources/LegadoCore/Engine/LegadoScriptEngine.swift",
-      "count": 6,
-      "reason": "These existing rule-execution diagnostics need a Core-compatible structured diagnostic sink; tracked for R2.",
-      "expires": "2027-01-31"
-    },
-    {
       "path": "Sources/LegadoCore/WebServer/LegadoWebServer.swift",
       "count": 1,
       "reason": "Keep the existing server-start diagnostic until the Core logging boundary is established in R4.",
-      "expires": "2027-01-31"
-    },
-    {
-      "path": "Sources/LegadoCore/Engine/DefaultJavaSourceBridge.swift",
-      "count": 1,
-      "reason": "The existing source-log bridge has no structured sink contract yet; migrate it with the R2 logging boundary.",
-      "expires": "2027-01-31"
-    },
-    {
-      "path": "Sources/LegadoCore/Parsers/ContentProcessor.swift",
-      "count": 1,
-      "reason": "Keep the existing replacement-rule diagnostic until Core logging and source.log behavior are aligned in R2.",
       "expires": "2027-01-31"
     }
   ],
@@ -95,27 +77,5 @@
       "expires": "2027-01-31"
     }
   ],
-  "unsafe_calls": [
-    {
-      "path": "Sources/LegadoCore/Engine/JsoupAnalyzer.swift",
-      "rule": "force_try",
-      "count": 2,
-      "reason": "Existing fallback parsing uses a constant empty document; replace the forced fallback with a non-crashing constructor in R2.",
-      "expires": "2027-01-31"
-    },
-    {
-      "path": "Sources/LegadoCore/Engine/AnalyzeRule.swift",
-      "rule": "force_try",
-      "count": 5,
-      "reason": "Existing regular expressions use fixed source literals; migrate construction to a non-forcing helper in R2.",
-      "expires": "2027-01-31"
-    },
-    {
-      "path": "Sources/LegadoCore/WebBook/AnalyzeUrl.swift",
-      "rule": "force_try",
-      "count": 3,
-      "reason": "Existing regular expressions use fixed source literals; migrate construction to a non-forcing helper in R2.",
-      "expires": "2027-01-31"
-    }
-  ]
+  "unsafe_calls": []
 }

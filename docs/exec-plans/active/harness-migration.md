@@ -5,9 +5,9 @@
 - 项目 / 仓库：legado-ios（SwiftPM Core + iOS App）
 - 分支：`harnessing`（本地初始化，未设置 remote）
 - 计划版本 / 日期：v1 / 2026-10-31
-- 状态：执行中（阶段 1–3 已完成；阶段 4 / R1 已完成，R2 待开始）
+- 状态：执行中（阶段 1–3 已完成；阶段 4 / R1、R2 已完成，下一批为 R3）
 - 适用规则：[`docs/turn-project-to-harness-rules.md`](../../turn-project-to-harness-rules.md)
-- 当前范围：按完整目标推进五阶段；R1 完成并通过本地门禁，下一批为规则引擎与 WebBook（R2）
+- 当前范围：按完整目标推进五阶段；R1、R2 完成并通过本地门禁，下一批为数据、Share 收件箱、备份与扩展（R3）
 
 ## 1. 项目概况
 
@@ -100,7 +100,7 @@ flowchart TD
 | D1 | 入口、架构与工程文档 | 以代码证据对齐 `AGENTS.md`、新增 `ARCHITECTURE.md`、索引与 core beliefs，记录质量基线 | G0；用户裁决 Core 平台适配边界 | 每类文档单独提交，可 revert 对应文档提交 |
 | Q1 | 构建、测试与文档门禁 | 本地可复现 lint / 文档 / 架构检查；设计非 Tauri 基础 CI | D1；CI 方案按规则在阶段 3 落盘 | 每个门禁单独提交；回退具体配置或脚本提交 |
 | R1 | 阅读器与分页 | 拆分阅读器 UI / 装配热点，保持分页与阅读行为 | Q1；边界决策与回归基线齐备 | 每个文件职责拆分独立提交，以测试对拍后 revert |
-| R2 | 规则引擎与 WebBook | 评估规则解析、书源调度的臃肿和重复，优先加固兼容性测试 | Q1；规则行为基线与真实书源 fixture | 单域小提交；任何行为差异另立缺陷条目和提交 |
+| R2 | 规则引擎与 WebBook | 评估规则解析、书源调度的臃肿和重复，优先加固兼容性测试 | Q1；规则行为基线与真实书源 fixture | 单域小提交；任何行为差异另立缺陷条目和提交；已完成 |
 | R3 | 数据、导入备份与扩展 | 复核数据库、Share 收件箱、备份和扩展边界 | Q1；迁移与失败路径测试可执行 | 按数据 / Share / 备份子批次 revert；不得回滚已发布数据格式 |
 | R4 | 其他 App UI 与装配 | 按测量结果拆分 `Phase3Views`、DI 等剩余热点 | Q1；R1-R3 的拆分模式和门禁稳定 | 单业务域提交，可逐提交 revert |
 | T1 | 全域测试补全与覆盖率 | 补关键失败 / 边界路径，接入覆盖率和结构测试 | R1-R4；覆盖率阈值基于实际基线确认 | 测试与门禁分别提交；暂时豁免需记录原因和期限 |
@@ -139,7 +139,7 @@ flowchart TD
 | 2026-10-31 | 2 | 建立代理入口、架构与设计索引、质量评分、文档检查器；校准 README / 总览 / Reader / 测试文档 | `721654f` | Core 的 UIKit / SwiftUI 禁止规则作为目标不变量；分页字体适配排入 R1 |
 | 2026-10-31 | 3 | 加入本地 CI、Git hooks、架构 / 品味 / 覆盖率门禁、OSV 与 GitHub Actions；修复 T4 检测窗口的误报 | `d9b233c` | `scripts/ci.sh` 全量通过；OSV 4 包无 advisory；SwiftPM 覆盖率 80.48%；托管运行待 remote |
 | 2026-10-31 | 4 / R1 | 分离 Core 分页字体接口与 iOS adapter，抽取 ReaderPageView，强化 UI 框架导入门禁并更新 Reader 文档 | `fix(reader): isolate pagination fonts and page view` | Core 747/127、架构 / 文档 / 质量 / 格式检查、iOS Simulator build、Reader UI / 快照 4/4 均通过；Reader UI 拆分继续 |
-| 2026-10-31 | 4 / R1 | 完成 Reader 职责拆分；增加 `ReaderBookPaginationMap` 与 3 个 Core 边界测试；移除 Reader 文件豁免并更新模块 / 测试 / 质量文档 | `refactor(reader): split reader responsibilities` | `ReaderView` 1,333→782 行、`ReaderContainerView` 1,086→797 行；`scripts/ci.sh` 通过，750/128、80.57% 覆盖率；定向 Reader UI / 快照 9/9 通过 |
+| 2026-10-31 | 4 / R2 | 抽取共享规则正则与字典快捷路径；将 Core 诊断迁移到 OSLog；以共享 `loadBookList` 合并搜索 / 发现编排；更新规则与 WebBook 当前态文档 | `refactor(engine): harden rule and book-source boundaries` | `AnalyzeRule` 768→761 行、函数 31→35；`WebBook` 724→744 行、函数 19→20；搜索 / 发现重复编排 2→1；R2 定向 51/51、Core 全量 753/129、质量 / 架构 / 格式门禁通过 |
 
 ## 8. 阶段 1 验收状态
 

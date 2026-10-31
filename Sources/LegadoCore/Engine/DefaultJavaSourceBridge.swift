@@ -1,5 +1,5 @@
-import Foundation
 import CryptoKit
+import Foundation
 
 /// 书源 `java`/`source` 桥的默认实现（v1 核心子集）。
 /// - `put`/`get`：内存持久数据（后续接 UserDefaults/数据库）
@@ -12,7 +12,7 @@ public final class DefaultJavaSourceBridge: JavaSourceBridge {
     /// 网络客户端（可按调用方会话更新，如测试注入 mock）
     public var client: HttpClient
 
-    /// 日志回调（默认打印）
+    /// 日志回调（未设置时写入 Core 的结构化系统日志）
     public var onLog: ((String) -> Void)?
     /// Toast 回调
     public var onToast: ((String) -> Void)?
@@ -85,7 +85,7 @@ public final class DefaultJavaSourceBridge: JavaSourceBridge {
 
     public func connect(_ url: String, _ headers: String?) -> StrResponse {
         var headerMap = defaultHeaders
-        for (k, v) in parseHeaders(headers) { headerMap[k] = v } // 显式 headers 覆盖书源默认
+        for (k, v) in parseHeaders(headers) { headerMap[k] = v }  // 显式 headers 覆盖书源默认
         return request(url, headers: headerMap)
     }
 
@@ -136,7 +136,8 @@ public final class DefaultJavaSourceBridge: JavaSourceBridge {
         }
         // 本地脚本：按资源路径尝试
         if let url = Bundle.module.url(forResource: path, withExtension: nil),
-           let text = try? String(contentsOf: url, encoding: .utf8) {
+            let text = try? String(contentsOf: url, encoding: .utf8)
+        {
             return text
         }
         return ""
@@ -146,7 +147,7 @@ public final class DefaultJavaSourceBridge: JavaSourceBridge {
         if let onLog {
             onLog(message)
         } else {
-            print("[Legado JS] \(message)")
+            CoreLogger.source.debug("\(message, privacy: .private)")
         }
     }
 
@@ -214,8 +215,9 @@ public final class DefaultJavaSourceBridge: JavaSourceBridge {
     /// headers JSON 字符串 → [String: String]
     private func parseHeaders(_ headers: String?) -> [String: String] {
         guard let headers, !headers.isEmpty,
-              let data = headers.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            let data = headers.data(using: .utf8),
+            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else {
             return [:]
         }
         var result: [String: String] = [:]

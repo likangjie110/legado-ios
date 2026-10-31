@@ -30,9 +30,9 @@ public final class LegadoScriptEngine: JSScriptExecutor {
     /// 执行槽位：串行队列 + 独立虚拟机/上下文（毒化后整体替换）。
     private final class Slot {
         let queue: DispatchQueue
-        var context: JSContext? // 仅在 queue 上构造和访问
+        var context: JSContext?  // 仅在 queue 上构造和访问
         let access = ScriptExecutionAccess()
-        var evaluation: ScriptExecutionScope? // 由引擎 lock 保护，区分复用同一槽位的求值
+        var evaluation: ScriptExecutionScope?  // 由引擎 lock 保护，区分复用同一槽位的求值
 
         init() {
             queue = DispatchQueue(label: "legado.js.\(UUID().uuidString)")
@@ -43,8 +43,10 @@ public final class LegadoScriptEngine: JSScriptExecutor {
         self.init(bridge: bridge, timeout: timeout, maxRebuilds: maxRebuilds, executionBudget: .shared)
     }
 
-    init(bridge: any JavaSourceBridge, timeout: TimeInterval = 5.0, maxRebuilds: Int = 3,
-         executionBudget: ScriptExecutionBudget) {
+    init(
+        bridge: any JavaSourceBridge, timeout: TimeInterval = 5.0, maxRebuilds: Int = 3,
+        executionBudget: ScriptExecutionBudget
+    ) {
         self.bridge = bridge
         let key = bridge.key
         // 未指定书源的独立默认桥仍互相隔离；同一桥始终按对象身份互斥。
@@ -79,13 +81,13 @@ public final class LegadoScriptEngine: JSScriptExecutor {
         lock.lock()
         if rebuildCount >= maxRebuilds {
             lock.unlock()
-            print("[Legado JS] 拒绝求值：引擎已累计超时 \(rebuildCount) 次（上限 \(maxRebuilds)），不再重建")
+            CoreLogger.script.warning("拒绝求值：引擎已累计超时 \(self.rebuildCount) 次（上限 \(self.maxRebuilds)），不再重建")
             return nil
         }
         lock.unlock()
 
         guard let lease = executionBudget.acquire(bridge: bridge, sourceKey: sourceKey, until: deadline) else {
-            print("[Legado JS] 拒绝求值：执行配额或书源隔离等待已达截止时间")
+            CoreLogger.script.warning("拒绝求值：执行配额或书源隔离等待已达截止时间")
             return nil
         }
         let scope = ScriptExecutionScope(deadline: deadline)
@@ -122,7 +124,7 @@ public final class LegadoScriptEngine: JSScriptExecutor {
         if semaphore.wait(timeout: deadline) == .timedOut {
             scope.revoke()
             let rebuilds = retire(slot, scope: scope)
-            print("[Legado JS] 超时弃用：求值已达截止时间，桥权限已撤销（\(rebuilds)/\(maxRebuilds)）")
+            CoreLogger.script.warning("超时弃用：求值已达截止时间，桥权限已撤销（\(rebuilds)/\(self.maxRebuilds)）")
             return nil
         }
         guard DispatchTime.now() < deadline else { return nil }
@@ -134,7 +136,7 @@ public final class LegadoScriptEngine: JSScriptExecutor {
         lock.lock()
         defer { lock.unlock() }
         if self.slot === slot, slot.evaluation === scope {
-            self.slot = nil // replacement 仅在下一次实际准入后创建
+            self.slot = nil  // replacement 仅在下一次实际准入后创建
             if scope.hasStarted { rebuildCount += 1 }
         }
         return rebuildCount
@@ -142,15 +144,17 @@ public final class LegadoScriptEngine: JSScriptExecutor {
 
     // MARK: - 槽位内求值（仅在 slot.queue 上执行）
 
-    private static func evaluateIn(slot: Slot, bridge: any JavaSourceBridge,
-                                   script: String, bindings: [String: Any]) -> Any? {
+    private static func evaluateIn(
+        slot: Slot, bridge: any JavaSourceBridge,
+        script: String, bindings: [String: Any]
+    ) -> Any? {
         guard slot.access.isActive else { return nil }
         if slot.context == nil {
             guard let vm = JSVirtualMachine(), let context = JSContext(virtualMachine: vm) else {
                 return nil
             }
             context.exceptionHandler = { _, exception in
-                print("[Legado JS] 异常: \(exception?.toString() ?? "unknown")")
+                CoreLogger.script.error("异常: \(exception?.toString() ?? "unknown", privacy: .private)")
             }
             slot.context = context
             injectJavaObject(into: context, bridge: bridge, access: slot.access)
@@ -200,77 +204,98 @@ public final class LegadoScriptEngine: JSScriptExecutor {
 
     // MARK: - java 桥注入
 
-    private static func injectJavaObject(into context: JSContext, bridge: any JavaSourceBridge,
-                                         access: ScriptExecutionAccess) {
+    private static func injectJavaObject(
+        into context: JSContext, bridge: any JavaSourceBridge,
+        access: ScriptExecutionAccess
+    ) {
         guard let java = JSValue(newObjectIn: context) else { return }
 
-        java.setObject({ (url: String) -> String in access.call(or: "") { bridge.ajax(url) } } as @convention(block) (String) -> String,
-                       forKeyedSubscript: "ajax" as NSString)
-        java.setObject({ (key: String, value: String) -> String in access.call(or: "") { bridge.put(key, value) } } as @convention(block) (String, String) -> String,
-                       forKeyedSubscript: "put" as NSString)
-        java.setObject({ (key: String) -> String in access.call(or: "") { bridge.get(key) } } as @convention(block) (String) -> String,
-                       forKeyedSubscript: "get" as NSString)
-        java.setObject({ (str: String) -> String in access.call(or: "") { bridge.base64Encode(str) } } as @convention(block) (String) -> String,
-                       forKeyedSubscript: "base64Encode" as NSString)
-        java.setObject({ (str: String) -> String in access.call(or: "") { bridge.base64Decode(str) } } as @convention(block) (String) -> String,
-                       forKeyedSubscript: "base64Decode" as NSString)
-        java.setObject({ (str: String) -> String in access.call(or: "") { bridge.md5Encode(str) } } as @convention(block) (String) -> String,
-                       forKeyedSubscript: "md5Encode" as NSString)
-        java.setObject({ () -> String in access.call(or: "") { bridge.randomUUID() } } as @convention(block) () -> String,
-                       forKeyedSubscript: "randomUUID" as NSString)
-        java.setObject({ (tag: String) -> String in access.call(or: "") { bridge.getCookie(tag) ?? "" } } as @convention(block) (String) -> String,
-                       forKeyedSubscript: "getCookie" as NSString)
-        java.setObject({ (msg: String) -> Void in access.call(or: ()) { bridge.log(msg) } } as @convention(block) (String) -> Void,
-                       forKeyedSubscript: "log" as NSString)
-        java.setObject({ (msg: String) -> Void in access.call(or: ()) { bridge.toast(msg) } } as @convention(block) (String) -> Void,
-                       forKeyedSubscript: "toast" as NSString)
-        java.setObject({ () -> String in access.call(or: "") { bridge.key } } as @convention(block) () -> String,
-                       forKeyedSubscript: "getKey" as NSString)
+        java.setObject(
+            { (url: String) -> String in access.call(or: "") { bridge.ajax(url) } } as @convention(block) (String) -> String,
+            forKeyedSubscript: "ajax" as NSString)
+        java.setObject(
+            { (key: String, value: String) -> String in access.call(or: "") { bridge.put(key, value) } }
+                as @convention(block) (String, String) -> String,
+            forKeyedSubscript: "put" as NSString)
+        java.setObject(
+            { (key: String) -> String in access.call(or: "") { bridge.get(key) } } as @convention(block) (String) -> String,
+            forKeyedSubscript: "get" as NSString)
+        java.setObject(
+            { (str: String) -> String in access.call(or: "") { bridge.base64Encode(str) } } as @convention(block) (String) -> String,
+            forKeyedSubscript: "base64Encode" as NSString)
+        java.setObject(
+            { (str: String) -> String in access.call(or: "") { bridge.base64Decode(str) } } as @convention(block) (String) -> String,
+            forKeyedSubscript: "base64Decode" as NSString)
+        java.setObject(
+            { (str: String) -> String in access.call(or: "") { bridge.md5Encode(str) } } as @convention(block) (String) -> String,
+            forKeyedSubscript: "md5Encode" as NSString)
+        java.setObject(
+            { () -> String in access.call(or: "") { bridge.randomUUID() } } as @convention(block) () -> String,
+            forKeyedSubscript: "randomUUID" as NSString)
+        java.setObject(
+            { (tag: String) -> String in access.call(or: "") { bridge.getCookie(tag) ?? "" } } as @convention(block) (String) -> String,
+            forKeyedSubscript: "getCookie" as NSString)
+        java.setObject(
+            { (msg: String) -> Void in access.call(or: ()) { bridge.log(msg) } } as @convention(block) (String) -> Void,
+            forKeyedSubscript: "log" as NSString)
+        java.setObject(
+            { (msg: String) -> Void in access.call(or: ()) { bridge.toast(msg) } } as @convention(block) (String) -> Void,
+            forKeyedSubscript: "toast" as NSString)
+        java.setObject(
+            { () -> String in access.call(or: "") { bridge.key } } as @convention(block) () -> String,
+            forKeyedSubscript: "getKey" as NSString)
 
         // connect(url, headers?) → JS 对象 {body(): String, code: Int}（对齐 Android StrResponse）
-        java.setObject({ [weak context] (url: String, headers: String) -> JSValue? in
-            guard access.isActive, let context else { return nil }
-            let res = bridge.connect(url, headers)
-            guard access.isActive else { return nil }
-            if let obj = JSValue(newObjectIn: context) {
-                obj.setObject({ () -> String in access.call(or: "") { res.body } } as @convention(block) () -> String,
-                              forKeyedSubscript: "body" as NSString)
-                obj.setObject(res.code as NSNumber, forKeyedSubscript: "code" as NSString)
-                obj.setObject(res.url as NSString, forKeyedSubscript: "url" as NSString)
-                return obj
-            }
-            return JSValue(undefinedIn: context)
-        } as @convention(block) (String, String) -> JSValue?,
-                       forKeyedSubscript: "connect" as NSString)
+        java.setObject(
+            { [weak context] (url: String, headers: String) -> JSValue? in
+                guard access.isActive, let context else { return nil }
+                let res = bridge.connect(url, headers)
+                guard access.isActive else { return nil }
+                if let obj = JSValue(newObjectIn: context) {
+                    obj.setObject(
+                        { () -> String in access.call(or: "") { res.body } } as @convention(block) () -> String,
+                        forKeyedSubscript: "body" as NSString)
+                    obj.setObject(res.code as NSNumber, forKeyedSubscript: "code" as NSString)
+                    obj.setObject(res.url as NSString, forKeyedSubscript: "url" as NSString)
+                    return obj
+                }
+                return JSValue(undefinedIn: context)
+            } as @convention(block) (String, String) -> JSValue?,
+            forKeyedSubscript: "connect" as NSString)
 
         // importScript(path) → 拉取并立即求值（本地/远程），返回是否成功。
         // 白名单：http/https 远程 + Bundle 本地；响应 > maxImportScriptBytes 拒绝。
-        java.setObject({ [weak context] (path: String) -> Bool in
-            guard access.isActive, let context else { return false }
-            guard Self.isAllowedImportScriptPath(path) else {
-                print("[Legado JS] importScript 拒绝非白名单路径: \(path)")
-                return false
-            }
-            let script = bridge.fetchScript(path)
-            guard access.isActive, !script.isEmpty else { return false }
-            if script.utf8.count > Self.maxImportScriptBytes {
-                print("[Legado JS] importScript 拒绝超限脚本: \(path)")
-                return false
-            }
-            context.evaluateScript(script)
-            return access.isActive
-        } as @convention(block) (String) -> Bool,
-                       forKeyedSubscript: "importScript" as NSString)
+        java.setObject(
+            { [weak context] (path: String) -> Bool in
+                guard access.isActive, let context else { return false }
+                guard Self.isAllowedImportScriptPath(path) else {
+                    CoreLogger.script.warning("importScript 拒绝非白名单路径: \(path, privacy: .private)")
+                    return false
+                }
+                let script = bridge.fetchScript(path)
+                guard access.isActive, !script.isEmpty else { return false }
+                if script.utf8.count > Self.maxImportScriptBytes {
+                    CoreLogger.script.warning("importScript 拒绝超限脚本: \(path, privacy: .private)")
+                    return false
+                }
+                context.evaluateScript(script)
+                return access.isActive
+            } as @convention(block) (String) -> Bool,
+            forKeyedSubscript: "importScript" as NSString)
 
         // 登录信息/登录头（v1 内存存储）
-        java.setObject({ () -> String in access.call(or: "") { bridge.getLoginInfo() } } as @convention(block) () -> String,
-                       forKeyedSubscript: "getLoginInfo" as NSString)
-        java.setObject({ (info: String) -> Void in access.call(or: ()) { bridge.putLoginInfo(info) } } as @convention(block) (String) -> Void,
-                       forKeyedSubscript: "putLoginInfo" as NSString)
-        java.setObject({ () -> String in access.call(or: "") { bridge.getLoginHeader() } } as @convention(block) () -> String,
-                       forKeyedSubscript: "getLoginHeader" as NSString)
-        java.setObject({ (header: String) -> Void in access.call(or: ()) { bridge.putLoginHeader(header) } } as @convention(block) (String) -> Void,
-                       forKeyedSubscript: "putLoginHeader" as NSString)
+        java.setObject(
+            { () -> String in access.call(or: "") { bridge.getLoginInfo() } } as @convention(block) () -> String,
+            forKeyedSubscript: "getLoginInfo" as NSString)
+        java.setObject(
+            { (info: String) -> Void in access.call(or: ()) { bridge.putLoginInfo(info) } } as @convention(block) (String) -> Void,
+            forKeyedSubscript: "putLoginInfo" as NSString)
+        java.setObject(
+            { () -> String in access.call(or: "") { bridge.getLoginHeader() } } as @convention(block) () -> String,
+            forKeyedSubscript: "getLoginHeader" as NSString)
+        java.setObject(
+            { (header: String) -> Void in access.call(or: ()) { bridge.putLoginHeader(header) } } as @convention(block) (String) -> Void,
+            forKeyedSubscript: "putLoginHeader" as NSString)
 
         // java 与 source 为同一对象（对齐 Android BaseSource 注入）
         context.setObject(java, forKeyedSubscript: "java" as NSString)

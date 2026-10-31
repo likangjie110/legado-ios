@@ -1,6 +1,6 @@
 # Quality score
 
-> Baseline: 2026-10-31. Scores describe evidence in the current workspace, not user-facing product quality. Recalculate after each Harness phase using the rubric below.
+> Baseline: 2026-10-31 (R2 refresh). Scores describe evidence in the current workspace, not user-facing product quality. Recalculate after each Harness phase using the rubric below.
 
 ## Rubric
 
@@ -19,8 +19,8 @@ Scores above 3 require a report or command output that can be independently repr
 | Area | Score | Evidence | Gap to next score |
 |---|---:|---|---|
 | Data and migrations | 3 | `01-data-layer.md`; repository, migration, backup-failure tests; CI and Data line floor | Validate remaining migration edge cases and mutation sensitivity |
-| Rule engine | 3 | `02-rule-engine.md`; rule safety, parser, script-budget tests; Engine line floor and Core boundary gate | Recheck after R2; add mutation evidence for parser and script-budget paths |
-| WebBook and source compatibility | 3 | `03-webbook.md`, `17-book-source-compatibility.md`; real-rule fixtures, mock HTTP, WebBook line floor | Add controlled online compatibility samples and mutation evidence |
+| Rule engine | 3 | `02-rule-engine.md`; dictionary characterization, rule safety, parser, script-budget tests; Engine line floor and Core boundary gate; Core 753/129 passes | Add mutation evidence for parser and script-budget paths |
+| WebBook and source compatibility | 3 | `03-webbook.md`, `17-book-source-compatibility.md`; real-rule fixtures, mock HTTP, shared search / explore orchestration, WebBook line floor; Core 753/129 passes | Add controlled online compatibility samples and mutation evidence |
 | HTTP foundation | 3 | `04-http-foundation.md`; URLProtocol / TLS-policy tests, OSV scan, Http line floor, timeout contract gate | Verify hosted advisory scans and expand transport failure tests |
 | Parsers | 3 | `05-parsers.md`; TXT / EPUB / encoding suites and Parsers line floor | Add malformed / large input mutation evidence |
 | Reader engine | 3 | `06-reader-engine.md`; pagination, UTF-16, state, policy tests, Reader line floor, architecture gate | Remove UI-framework imports from Core and preserve page-layout outputs |
@@ -33,7 +33,7 @@ Scores above 3 require a report or command output that can be independently repr
 | Reader UI | 2 | `13-reader-ui.md`; reader tests and 2 reader snapshots exist | Run full deterministic UI suite and isolate platform font adapter |
 | Media UI | 2 | `14-media-ui.md`; Core media tests and UI cases exist | Verify audio/video on supported devices and add stable UI gate |
 | Widget and Share | 2 | `15-widget-share.md`; Core inbox tests, App build, and Share UI coverage | Verify system extension lifecycle and App Group behavior on device |
-| Test infrastructure | 3 | `16-testing.md`; Core suite passes; 80.57% Core line coverage with overall and domain floors; full local CI and Xcode build succeed | Verify hosted execution, re-evaluate floors after R1–R4, add three mutation checks, and verify three consecutive runs |
+| Test infrastructure | 3 | `16-testing.md`; Core suite passes at 753 tests / 129 suites; 80.57% Core line coverage with overall and domain floors; full local CI and Xcode build succeed | Verify hosted execution, re-evaluate floors after R1–R4, add three mutation checks, and verify three consecutive runs |
 | Documentation | 3 | 18 numbered module documents; `check_docs.py` validates links, anchors, freshness, required sections, and index reachability with injected-failure tests | Verify hosted execution and schedule a repeatable documentation review |
 | CI and governance | 3 | Local `scripts/ci.sh`, architecture / docs / quality / coverage checks, repository hooks, and GitHub workflows are configured and locally verified | Push to GitHub to verify hosted execution and record workflow results |
 | Dependency security | 3 | OSV Scanner v2.7.0 scanned four locked packages with no advisory; PR and scheduled workflows are configured | Verify hosted scans after adding a GitHub remote and preserve advisory triage records |

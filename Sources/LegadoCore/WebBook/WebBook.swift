@@ -15,10 +15,12 @@ public enum WebBook {
         /// 登录 Cookie 提供者：按书源 URL 返回 Cookie 字符串（有值时注入请求头）。
         /// 由 App 注入（读 cookies 表），Core 保持纯净。
         public var cookieProvider: ((String) -> String?)?
-        public init(client: HttpClient = HttpClient(),
-                    onLog: ((String) -> Void)? = nil,
-                    webJsExecutor: (any WebJsExecutor)? = nil,
-                    cookieProvider: ((String) -> String?)? = nil) {
+        public init(
+            client: HttpClient = HttpClient(),
+            onLog: ((String) -> Void)? = nil,
+            webJsExecutor: (any WebJsExecutor)? = nil,
+            cookieProvider: ((String) -> String?)? = nil
+        ) {
             self.client = client
             self.onLog = onLog
             self.webJsExecutor = webJsExecutor
@@ -54,6 +56,13 @@ public enum WebBook {
         var baseUrl: String
     }
 
+    private struct BookListRequest {
+        var url: String
+        var key: String?
+        var page: Int
+        var isSearch: Bool
+    }
+
     // MARK: - 书源匹配（bookUrlPattern）
 
     /// 按 `bookUrlPattern` 正则匹配 URL 对应的书源（多个 pattern 以 `|` 分隔；未配置 pattern 不匹配）。
@@ -75,19 +84,10 @@ public enum WebBook {
         guard let searchUrl = bookSource.searchUrl, !searchUrl.isEmpty else {
             throw WebBookError.searchUrlEmpty
         }
-        await prepareRemoteJsLib(bookSource, context: context)
-        let (bridge, engine) = makeEngine(bookSource: bookSource, context: context)
-        let analyzeUrl = makeAnalyzeUrl(
-            mUrl: searchUrl, key: key, page: page,
-            baseUrl: bookSource.bookSourceUrl, bridge: bridge, engine: engine, context: context, sourceUrl: bookSource.bookSourceUrl, sourceHeader: bookSource.header
-        )
-        analyzeUrl.initUrl()
-        let res = try await analyzeUrl.getStrResponse()
-        let finalRes = try await runLoginCheckJs(bookSource, analyzeUrl: analyzeUrl, response: res)
-        return try analyzeBookList(
-            bookSource: bookSource, analyzeUrl: analyzeUrl,
-            baseUrl: finalRes.url, body: finalRes.body, isSearch: true,
-            bridge: bridge, engine: engine
+        return try await loadBookList(
+            bookSource: bookSource,
+            request: BookListRequest(url: searchUrl, key: key, page: page, isSearch: true),
+            context: context
         )
     }
 
@@ -99,18 +99,31 @@ public enum WebBook {
         page: Int = 1,
         context: Context = .init()
     ) async throws -> [SearchBook] {
+        try await loadBookList(
+            bookSource: bookSource,
+            request: BookListRequest(url: url, key: nil, page: page, isSearch: false),
+            context: context
+        )
+    }
+
+    private static func loadBookList(
+        bookSource: BookSource,
+        request: BookListRequest,
+        context: Context
+    ) async throws -> [SearchBook] {
         await prepareRemoteJsLib(bookSource, context: context)
         let (bridge, engine) = makeEngine(bookSource: bookSource, context: context)
         let analyzeUrl = makeAnalyzeUrl(
-            mUrl: url, page: page,
-            baseUrl: bookSource.bookSourceUrl, bridge: bridge, engine: engine, context: context, sourceUrl: bookSource.bookSourceUrl, sourceHeader: bookSource.header
+            mUrl: request.url, key: request.key, page: request.page,
+            baseUrl: bookSource.bookSourceUrl, bridge: bridge, engine: engine, context: context, sourceUrl: bookSource.bookSourceUrl,
+            sourceHeader: bookSource.header
         )
         analyzeUrl.initUrl()
         let res = try await analyzeUrl.getStrResponse()
         let finalRes = try await runLoginCheckJs(bookSource, analyzeUrl: analyzeUrl, response: res)
         return try analyzeBookList(
             bookSource: bookSource, analyzeUrl: analyzeUrl,
-            baseUrl: finalRes.url, body: finalRes.body, isSearch: false,
+            baseUrl: finalRes.url, body: finalRes.body, isSearch: request.isSearch,
             bridge: bridge, engine: engine
         )
     }
@@ -261,12 +274,14 @@ public enum WebBook {
         // 播放地址：content，若是 JSON 数组取首项、多行 URL 取首行；为空回退 chapter.url
         var playUrl = raw.content
         if let data = playUrl.data(using: .utf8),
-           let arr = try? JSONSerialization.jsonObject(with: data) as? [String],
-           let first = arr.first {
+            let arr = try? JSONSerialization.jsonObject(with: data) as? [String],
+            let first = arr.first
+        {
             playUrl = first
         } else if playUrl.contains("\n"),
-                  let first = playUrl.split(separator: "\n").first.map({ $0.trimmingCharacters(in: .whitespaces) }),
-                  !first.isEmpty {
+            let first = playUrl.split(separator: "\n").first.map({ $0.trimmingCharacters(in: .whitespaces) }),
+            !first.isEmpty
+        {
             playUrl = first
         }
         if playUrl.isEmpty { playUrl = chapter.url }
@@ -364,7 +379,8 @@ public enum WebBook {
         applySourceHeader(sourceHeader, to: analyzeUrl)
         // 登录 Cookie 注入（书源登录后持久化的 cookie）；优先于源 header 中的 Cookie
         if let sourceUrl, let provider = context.cookieProvider,
-           let cookie = provider(sourceUrl), !cookie.isEmpty {
+            let cookie = provider(sourceUrl), !cookie.isEmpty
+        {
             analyzeUrl.addHeader("Cookie", cookie)
         }
         return analyzeUrl
@@ -374,15 +390,18 @@ public enum WebBook {
     /// 内联脚本无需预取；失败/空响应不缓存，下次调用重试。
     private static func prepareRemoteJsLib(_ bookSource: BookSource, context: Context) async {
         guard let raw = bookSource.jsLib?.trimmingCharacters(in: .whitespacesAndNewlines),
-              raw.lowercased().hasPrefix("http://") || raw.lowercased().hasPrefix("https://") else { return }
+            raw.lowercased().hasPrefix("http://") || raw.lowercased().hasPrefix("https://")
+        else { return }
         guard cachedRemoteJsLib(sourceURL: bookSource.bookSourceUrl, jsLibURL: raw) == nil else { return }
         var headers = parseSourceHeader(bookSource.header)
         if let provider = context.cookieProvider,
-           let cookie = provider(bookSource.bookSourceUrl), !cookie.isEmpty {
+            let cookie = provider(bookSource.bookSourceUrl), !cookie.isEmpty
+        {
             headers["Cookie"] = cookie
         }
         if let res = try? await context.client.request(url: raw, headers: headers),
-           (200...299).contains(res.code), !res.body.isEmpty {
+            (200...299).contains(res.code), !res.body.isEmpty
+        {
             storeRemoteJsLib(res.body, sourceURL: bookSource.bookSourceUrl, jsLibURL: raw)
         }
     }
@@ -413,8 +432,9 @@ public enum WebBook {
     /// 非法 JSON 静默忽略（书源来自外部输入，不得因此崩溃）。
     private static func parseSourceHeader(_ header: String?) -> [String: String] {
         guard let header, !header.isEmpty,
-              let data = header.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
+            let data = header.data(using: .utf8),
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return [:] }
         return object.mapValues { "\($0)" }
     }
 

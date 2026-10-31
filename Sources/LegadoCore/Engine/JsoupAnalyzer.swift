@@ -1,6 +1,6 @@
 import Foundation
-import SwiftSoup
 import Fuzi
+import SwiftSoup
 
 /// HTML 规则解析器（移植 Android `AnalyzeByJSoup.kt`，底层换 SwiftSoup）。
 ///
@@ -21,14 +21,14 @@ public final class JsoupAnalyzer {
         if let element = doc as? Element { return element }
         let text: String
         if let node = doc as? Fuzi.XMLElement {
-            text = node.rawXML // XPath 节点 → 原始片段，SwiftSoup 再解析
+            text = node.rawXML  // XPath 节点 → 原始片段，SwiftSoup 再解析
         } else {
             text = "\(doc)"
         }
         if text.lowercased().hasPrefix("<?xml") {
-            return (try? SwiftSoup.parse(text, "", Parser.xmlParser())) ?? (try! SwiftSoup.parse(""))
+            return (try? SwiftSoup.parse(text, "", Parser.xmlParser())) ?? Document("")
         }
-        return (try? SwiftSoup.parse(text)) ?? (try! SwiftSoup.parse(""))
+        return (try? SwiftSoup.parse(text)) ?? Document("")
     }
 
     // MARK: - 列表/文本
@@ -295,8 +295,7 @@ extension JsoupAnalyzer {
             if indexes.isEmpty {
                 for ix in stride(from: lastIndexes, through: 0, by: -1) {
                     let it = indexDefault[ix]
-                    if it >= 0 && it < len { addIndex(it) }
-                    else if it < 0 && len >= -it { addIndex(it + len) }
+                    if it >= 0 && it < len { addIndex(it) } else if it < 0 && len >= -it { addIndex(it + len) }
                 }
             } else {
                 for ix in stride(from: lastIndexes, through: 0, by: -1) {
@@ -316,29 +315,34 @@ extension JsoupAnalyzer {
                         let step = stepX > 0 ? stepX : (-stepX < len ? stepX + len : 1)
                         if end > start {
                             var i = start
-                            while i <= end { addIndex(i); i += step }
+                            while i <= end {
+                                addIndex(i)
+                                i += step
+                            }
                         } else {
                             var i = start
-                            while i >= end { addIndex(i); i -= step }
+                            while i >= end {
+                                addIndex(i)
+                                i -= step
+                            }
                         }
                     case .single(let it):
-                        if it >= 0 && it < len { addIndex(it) }
-                        else if it < 0 && len >= -it { addIndex(it + len) }
+                        if it >= 0 && it < len { addIndex(it) } else if it < 0 && len >= -it { addIndex(it + len) }
                     }
                 }
             }
 
             // 根据索引集合筛选元素
-            if split == "!" { // 排除
+            if split == "!" {  // 排除
                 var kept: [Element] = []
                 for (i, e) in elements.enumerated() where !indexSet.contains(i) {
                     kept.append(e)
                 }
                 return kept
-            } else if split == "." { // 选择
+            } else if split == "." {  // 选择
                 return indexSet.compactMap { elements.indices.contains($0) ? elements[$0] : nil }
             } else {
-                return elements // 无索引筛选，原样返回
+                return elements  // 无索引筛选，原样返回
             }
         }
 
@@ -353,8 +357,8 @@ extension JsoupAnalyzer {
 
             let head = rus.last == "]"
 
-            if head { // 常规索引写法 [index...]
-                len -= 1 // 跳过尾部 ']'
+            if head {  // 常规索引写法 [index...]
+                len -= 1  // 跳过尾部 ']'
                 // Kotlin 原实现为 while(len-- >= 0)：进入循环体时 len 已减 1，这里用前置自减对齐
                 scanLoop: while true {
                     len -= 1
@@ -372,14 +376,15 @@ extension JsoupAnalyzer {
                             curList.append(curInt)
                         default:
                             if curList.isEmpty {
-                                if curInt == nil { break scanLoop } // 是 jsoup 选择器而非索引列表
+                                if curInt == nil { break scanLoop }  // 是 jsoup 选择器而非索引列表
                                 indexes.append(.single(curInt!))
                             } else {
-                                indexes.append(.range(
-                                    start: curInt,
-                                    end: curList.isEmpty ? nil : curList[curList.count - 1],
-                                    step: curList.count == 2 ? (curList[0] ?? 1) : 1
-                                ))
+                                indexes.append(
+                                    .range(
+                                        start: curInt,
+                                        end: curList.isEmpty ? nil : curList[curList.count - 1],
+                                        step: curList.count == 2 ? (curList[0] ?? 1) : 1
+                                    ))
                                 curList.removeAll()
                             }
                             if rl == "!" {
@@ -399,7 +404,7 @@ extension JsoupAnalyzer {
                         curMinus = false
                     }
                 }
-            } else { // 阅读原本写法
+            } else {  // 阅读原本写法
                 while true {
                     len -= 1
                     if len < 0 { break }

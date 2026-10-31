@@ -60,7 +60,7 @@ public enum ContentProcessor {
                     "bookUrl": book.bookUrl,
                     "origin": book.origin,
                     "originName": book.originName,
-                    "author": book.author
+                    "author": book.author,
                 ]
             }
             guard let value = evaluateJS(js, executor: executor, bindings: bindings, timeoutMs: timeoutMs) else {
@@ -186,7 +186,8 @@ public enum ContentProcessor {
         // 保留规则最小 50ms；极大毫秒值饱和为 distantFuture，避免换算/相加溢出。
         let nanoseconds = UInt64(max(timeoutMs, 50)).multipliedReportingOverflow(by: 1_000_000)
         let sum = now.uptimeNanoseconds.addingReportingOverflow(nanoseconds.partialValue)
-        let deadline: DispatchTime = nanoseconds.overflow || sum.overflow
+        let deadline: DispatchTime =
+            nanoseconds.overflow || sum.overflow
             ? .distantFuture : DispatchTime(uptimeNanoseconds: sum.partialValue)
         let semaphore = DispatchSemaphore(value: 0)
         let box = ValueBox()
@@ -240,7 +241,7 @@ public enum ContentProcessor {
 
     private static func logSkipped(_ rule: ReplaceRule, reason: String) {
         let name = rule.name.isEmpty ? rule.pattern : rule.name
-        print("[替换规则] 跳过「\(name)」：\(reason)")
+        CoreLogger.replacement.warning("跳过替换规则 \(name, privacy: .private)：\(reason, privacy: .private)")
     }
 
     /// 线程安全的单值容器（JS 后台线程写、主调用线程读）。

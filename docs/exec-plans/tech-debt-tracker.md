@@ -1,6 +1,6 @@
 # Harness 技术债台账
 
-> 状态：阶段 4 / R1 更新（2026-10-31）。只登记有当前仓库证据的问题；未测量项明确标作未知，不推断为通过或失败。
+> 状态：阶段 4 / R2 更新（2026-10-31）。只登记有当前仓库证据的问题；未测量项明确标作未知，不推断为通过或失败。
 > 维护：每项修复后更新状态、验收证据；行为修复与行为变更必须分开提交。
 
 | ID | 标题 | 位置 | 类别 | 严重度 |
@@ -11,7 +11,7 @@
 | TD-SIZE-001 | 阅读器 UI 文件超过 800 行上限 | R1 前 `ReaderView.swift` 1,333 行、`ReaderContainerView.swift` 1,086 行；R1 后分别为 782、797 行 | 复杂度 | P1 |
 | TD-SIZE-002 | 大型视图与依赖容器集中多项职责 | `App/Views/Phase3Views.swift:1`（1,356 行）；`App/DI/Container.swift:1`（757 行） | 复杂度 | P1 |
 | TD-SIZE-003 | UI 测试集中在单个大型文件，维护与场景隔离成本高 | `Tests/LegadoUITests/LegadoUITests.swift:1`（1,945 行） | 测试 / 复杂度 | P1 |
-| TD-SIZE-004 | 规则解析与 WebBook 编排是高行为风险的大型模块 | `Sources/LegadoCore/Engine/AnalyzeRule.swift:1`（768 行）；`Sources/LegadoCore/WebBook/WebBook.swift:1`（724 行） | 复杂度 | P1 |
+| TD-SIZE-004 | 规则解析与 WebBook 编排是高行为风险的大型模块 | `Sources/LegadoCore/Engine/AnalyzeRule.swift:1`（761 行）；`Sources/LegadoCore/WebBook/WebBook.swift:1`（744 行） | 复杂度 | P1 |
 | TD-TEST-001 | iOS Core 测试 bundle 未纳入 Xcode scheme；SwiftPM 已指定为唯一 Core 测试入口 | `project.yml:193`、`scripts/ci.sh` | 测试 | P2 |
 | TD-TEST-002 | 外网书源与真机 / 系统集成场景无法作为稳定本地门禁 | `docs/client_doc/16-testing.md:6`（测试边界说明）；`docs/release-checklist.md` | 测试 | P1 |
 | TD-CI-001 | GitHub-hosted 工作流尚无运行证据 | `.github/workflows/` 已配置；本地 `scripts/ci.sh` 通过；仓库无 remote | 流程 | P1 |
@@ -77,16 +77,16 @@
 
 ### TD-SIZE-004 — 规则解析与 WebBook 编排热点
 
-- **证据：** `AnalyzeRule.swift` 768 行；`WebBook.swift` 724 行。项目已有规则安全、书源兼容、搜索与详情测试。
-- **修复建议：** R2 先绘制调用链并采集复杂度；只拆有稳定边界的子职责，按改动建立真实规则 fixture 对拍。
+- **证据：** R2 前 `AnalyzeRule.swift` 768 行、31 个函数；`WebBook.swift` 724 行、19 个函数。R2 后分别为 761 行、35 个函数和 744 行、20 个函数；搜索 / 发现的重复编排从 2 处收敛为共享 `loadBookList` 1 处，固定规则正则从 8 个局部构造收敛为 `SourceRulePatterns` 1 个入口。行数受格式化与共享辅助类型影响，不能单独作为复杂度结论。
+- **修复建议：** 已完成 R2 的稳定边界拆分与兼容性加固；后续只在有独立行为边界时继续拆分，并用真实规则 fixture 对拍。
 - **业务行为影响：** 无；任何兼容性缺陷另开 bug 条目。
 - **关联批次：** R2。
 - **验收方式：** 规则解析、默认书源回归、详情重定向、搜索聚合测试通过；复杂度与重复指标改善。
-- **状态：** 待处理。
+- **状态：** R2 已完成；大型文件和函数级复杂度仍由 TD-METRIC-001 跟踪。
 
 ### TD-TEST-001 — Core 测试入口统一使用 SwiftPM
 
-- **证据：** `project.yml:193` 明确说明 iOS `LegadoCoreTests` bundle 有 GRDB / ZIPFoundation 链接问题并暂不进入 scheme；`swift test` 可运行 Core 测试，本轮 746 / 127 通过。
+- **证据：** `project.yml:193` 明确说明 iOS `LegadoCoreTests` bundle 有 GRDB / ZIPFoundation 链接问题并暂不进入 scheme；`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test` 可运行 Core 测试，本轮 753 / 129 通过。
 - **修复建议：** 保留 SwiftPM `swift test` 作为 Core 唯一测试入口；将结构、质量和覆盖率检查接入统一 CI。Xcode scheme 继续负责 App、Widget、Share 与 UI / 快照构建。
 - **业务行为影响：** 无。
 - **关联批次：** Q1、T1。
@@ -131,9 +131,9 @@
 
 ### TD-METRIC-001 — 复杂度、重复与性能基线缺失
 
-- **证据：** 阶段 3 建立 800 行文件限额与精确重复 private helper 检查，当前有 2 对既存 helper 获得限期豁免；全仓函数复杂度、深嵌套和动态性能尚未量化。
+- **证据：** 阶段 3 建立 800 行文件限额与精确重复 private helper 检查，当前有 2 对既存 helper 获得限期豁免；R2 已记录 AnalyzeRule / WebBook 的文件行数、函数数和重复编排基线；全仓函数复杂度、深嵌套和动态性能尚未量化。
 - **修复建议：** R1–R4 按域记录改造前后的文件行数、函数长度 / 分支与重复 helper 数；用前后测试验证接口拆分与行为守恒，不把单一行数当作复杂度结论。
 - **业务行为影响：** 无。
 - **关联批次：** Q1，之后按 R1-R4 排序。
 - **验收方式：** 同一工具可重跑并产生基线报告；每个重构域有可比较的前后数值。
-- **状态：** 部分完成；阶段 4 继续采集分域前后指标。
+- **状态：** 部分完成；R1 / R2 已采集分域前后指标，阶段 4 继续覆盖 R3 / R4。

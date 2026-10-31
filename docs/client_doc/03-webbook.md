@@ -1,6 +1,6 @@
 # 03 书源调度（WebBook / AnalyzeUrl / 导入与检测）
 
-> 状态：已核实（2026-10-24，基于当前工作区源码与导入/重定向回归）
+> 状态：已核实（2026-10-31，基于当前工作区源码与 R2 全量 Core 测试）
 > 来源：`Sources/LegadoCore/WebBook/`（20 文件、约 2687 行）；`Tests/LegadoCoreTests/WebBook*Tests.swift`、`BookSourceImportTests.swift` 等
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 
@@ -22,8 +22,8 @@
 ## 3. WebBook 主调度
 
 - `Context` 含 `client`/`onLog`/`webJsExecutor`/`cookieProvider`（`WebBook.swift:10-27`）；每源经 `SourceBridgeRegistry` 复用 bridge（`:328-352`），`makeEngine` 先写入 `bridge.defaultHeaders = source.header`（`:334`）并在任意规则 JS 前求值 `jsLib`（内联/远程缓存，`:338-346`）；远程脚本由 `prepareRemoteJsLib` 异步预取（`:375-391`）；`makeAnalyzeUrl` 注入 source.header 与 Cookie 头（`:354-373`）。
-- 搜索：`searchUrl` 为空抛 `searchUrlEmpty`（`:69-77`）；`initUrl → getStrResponse → loginCheckJs → analyzeBookList(isSearch: true)`（`:78-93`、`:430-442`）。
-- 发现：同链路，`isSearch: false`（`:96-116`）。详情相对目录、封面等链接以最终响应 `finalRes.url` 为基址，书籍持久身份 `bookUrl` 保持原值（`Sources/LegadoCore/WebBook/WebBook.swift:137`；`Tests/LegadoCoreTests/WebBookDetailRedirectTests.swift:19`）。
+- 搜索：`searchUrl` 为空抛 `searchUrlEmpty`（`:84-86`）；搜索与发现都经 `loadBookList` 共享远程 jsLib 预取、bridge / engine、URL 初始化、响应登录检查和列表解析流程（`:78-129`），搜索携带 `key` 并标记 `isSearch: true`（`:87-91`），发现不携带 key 并标记 `false`（`:96-106`）。
+- 发现：同一 `loadBookList` 链路；详情相对目录、封面等链接以最终响应 `finalRes.url` 为基址，书籍持久身份 `bookUrl` 保持原值（`Sources/LegadoCore/WebBook/WebBook.swift:124-128`；`Tests/LegadoCoreTests/WebBookDetailRedirectTests.swift:19`）。
 - 目录：先执行 `preUpdateJs`（`:166-169`）；`tocUrl` 取 `book.tocUrl` 或 `bookUrl`；`getChapterListResultAwait` 在 `maxTocPages = 20`（`:142`）内逐页抓取，返回 `ChapterListResult { chapters, truncated }`（`:145-208`）：跨页统一重排 `chapter.index`、按 URL 去重、`nextTocUrl` 成环即停止；达到页数上限仍有 next 时 `truncated = true`。旧 `getChapterListAwait` 委托返回 chapters（`:210-217`）。next 本身是规则，对当前 body 求值（`:648-653`）。
 - 正文：`getContentAwait → analyzeContentAwait`（`:222-231`、`:300-324`）；非媒体书 `subContent` 换行拼接（`:663-691`）；媒体走 `getMediaContentAwait`（`:241-296`）：直链媒体且无 content 规则直接返回（`:250-252`），无规则回退 `chapter.url`（`:254-272`），JSON 数组取首项、多行取首行（`:261-272`），`subContent` 为 http 时再拉取作弹幕/歌词（`:276-293`）。
 - 列表解析：`ruleList` 前导 `-` 反转、`+` 去除；按 `bookUrl` 去重；列表为空且无 `bookUrlPattern` 时整页当详情项（`:444-502`）。`getSearchItem` 填 name/author/kind/wordCount/lastChapter/intro/bookUrl/cover，`tocUrl = bookUrl`（`:504-536`）。
@@ -93,6 +93,7 @@
 - `AnalyzeUrl.swift:232` — `evalJS` 注入
 - `AnalyzeUrl.swift:264` — `getStrResponse` 与 webView/webJs
 - `Sources/LegadoCore/WebBook/WebBook.swift:69` — 搜索入口
+- `WebBook.swift:109` — 搜索 / 发现共享 `loadBookList`
 - `WebBook.swift:142` — `maxTocPages` 与 `ChapterListResult`
 - `WebBook.swift:160` — `getChapterListResultAwait`（合并/去重/重排/截断）
 - `WebBook.swift:328` — `makeEngine`（defaultHeaders + jsLib）

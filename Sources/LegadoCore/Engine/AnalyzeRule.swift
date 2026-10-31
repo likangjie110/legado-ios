@@ -9,9 +9,9 @@ public protocol JSScriptExecutor: AnyObject {
     func evaluate(_ script: String, bindings: [String: Any], deadline: DispatchTime) -> Any?
 }
 
-public extension JSScriptExecutor {
+extension JSScriptExecutor {
     /// 兼容仅实现旧接口的执行器：过期任务不启动、不返回迟到结果；无法强制撤销任意自定义实现。
-    func evaluate(_ script: String, bindings: [String: Any], deadline: DispatchTime) -> Any? {
+    public func evaluate(_ script: String, bindings: [String: Any], deadline: DispatchTime) -> Any? {
         guard DispatchTime.now() < deadline else { return nil }
         let value = evaluate(script, bindings: bindings)
         return DispatchTime.now() < deadline ? value : nil
@@ -51,10 +51,10 @@ public protocol JavaSourceBridge: AnyObject {
     func endEvaluation()
 }
 
-public extension JavaSourceBridge {
+extension JavaSourceBridge {
     // 默认无操作：非网络桥（测试 fake 等）无需感知求值预算。
-    func beginEvaluation(deadline: Date) {}
-    func endEvaluation() {}
+    public func beginEvaluation(deadline: Date) {}
+    public func endEvaluation() {}
 }
 
 /// 规则解析器核心（移植 Android `AnalyzeRule.kt`）。
@@ -144,32 +144,17 @@ public final class AnalyzeRule {
     private func getString(ruleList: [SourceRule], mContent: Any? = nil, isUrl: Bool = false) -> String {
         var result: Any?
         let content = mContent ?? self.content
-        if content != nil && !ruleList.isEmpty {
-            result = content
-            // 字典内容：普通键直接访问；路径类规则落入循环按 JSONPath 分发
-            // （对齐 Android：Gson LinkedTreeMap 直取键值；Jayway 返回的 Map 走规则分发）
-            var dictProcessed = false
-            if let dict = result as? [String: Any] {
-                let sourceRule = ruleList[0]
-                putRule(sourceRule.putMap)
-                if sourceRule.hasSubstitution {
-                    // 含 {{}}/@get/$n 占位：makeUpRule 后 rule 是替换出的字面量，
-                    // 不能当字典键（否则 "/novels/api/book/{{$.book_id}}" 会被误判为普通键 → 返回空）
-                } else {
-                    sourceRule.makeUpRule(result)
-                    if let v = dict[sourceRule.rule] {
-                        result = v
-                        dictProcessed = true
-                        if !sourceRule.replaceRegex.isEmpty {
-                            result = replaceRegex("\(result!)", rule: sourceRule)
-                        }
-                    } else if isPlainKey(sourceRule.rule) {
-                        result = nil
-                        dictProcessed = true
-                    }
+        if let content, !ruleList.isEmpty {
+            let shortcut = dictionaryShortcut(ruleList: ruleList, content: content)
+            result = shortcut.result
+            if shortcut.processed {
+                if let sourceRule = shortcut.sourceRule,
+                    let value = result,
+                    !sourceRule.replaceRegex.isEmpty
+                {
+                    result = replaceRegex("\(value)", rule: sourceRule)
                 }
-            }
-            if !dictProcessed {
+            } else {
                 for sourceRule in ruleList {
                     putRule(sourceRule.putMap)
                     sourceRule.makeUpRule(result)
@@ -203,29 +188,17 @@ public final class AnalyzeRule {
     private func getStringList(ruleList: [SourceRule], mContent: Any? = nil, isUrl: Bool = false) -> [String]? {
         var result: Any?
         let content = mContent ?? self.content
-        if content != nil && !ruleList.isEmpty {
-            result = content
-            var dictProcessed = false
-            if let dict = result as? [String: Any] {
-                let sourceRule = ruleList[0]
-                putRule(sourceRule.putMap)
-                if sourceRule.hasSubstitution {
-                    // 同 getString：含占位替换的规则不走字典快捷分支
-                } else {
-                    sourceRule.makeUpRule(result)
-                    if let v = dict[sourceRule.rule] {
-                        result = v
-                        dictProcessed = true
-                        if !sourceRule.replaceRegex.isEmpty {
-                            result = replaceRegex("\(result!)", rule: sourceRule)
-                        }
-                    } else if isPlainKey(sourceRule.rule) {
-                        result = nil
-                        dictProcessed = true
-                    }
+        if let content, !ruleList.isEmpty {
+            let shortcut = dictionaryShortcut(ruleList: ruleList, content: content)
+            result = shortcut.result
+            if shortcut.processed {
+                if let sourceRule = shortcut.sourceRule,
+                    let value = result,
+                    !sourceRule.replaceRegex.isEmpty
+                {
+                    result = replaceRegex("\(value)", rule: sourceRule)
                 }
-            }
-            if !dictProcessed {
+            } else {
                 for sourceRule in ruleList {
                     putRule(sourceRule.putMap)
                     sourceRule.makeUpRule(result)
@@ -263,6 +236,30 @@ public final class AnalyzeRule {
         return result as? [String]
     }
 
+    /// Resolve direct dictionary keys once for scalar and list evaluation.
+    /// Rules with substitutions still flow through the normal dispatcher.
+    private func dictionaryShortcut(
+        ruleList: [SourceRule],
+        content: Any
+    ) -> (result: Any?, processed: Bool, sourceRule: SourceRule?) {
+        guard let dictionary = content as? [String: Any],
+            let sourceRule = ruleList.first
+        else {
+            return (content, false, nil)
+        }
+        putRule(sourceRule.putMap)
+        guard !sourceRule.hasSubstitution else { return (content, false, sourceRule) }
+
+        sourceRule.makeUpRule(content)
+        if let value = dictionary[sourceRule.rule] {
+            return (value, true, sourceRule)
+        }
+        if isPlainKey(sourceRule.rule) {
+            return (nil, true, sourceRule)
+        }
+        return (content, false, sourceRule)
+    }
+
     // MARK: - 获取元素/列表
 
     public func getElement(_ ruleStr: String) -> Any? {
@@ -277,20 +274,22 @@ public final class AnalyzeRule {
                 sourceRule.makeUpRule(result)
                 if result == nil { continue }
                 let rule = sourceRule.rule
-                result = switch sourceRule.mode {
-                case .regex:
-                    RegexAnalyzer.getElement(res: "\(result!)", regs: rule.split(separator: "&&").map(String.init).filter { !$0.isEmpty })
-                case .js:
-                    evalJS(rule, result: result)
-                case .json:
-                    getJsonPathAnalyzer(result!).getObject(rule)
-                case .xpath:
-                    getXPathAnalyzer(result!).getElements(rule)
-                case .webJs:
-                    unsupportedWebJs(rule)
-                default:
-                    getJsoupAnalyzer(result!).getElements(rule: rule)
-                }
+                result =
+                    switch sourceRule.mode {
+                    case .regex:
+                        RegexAnalyzer.getElement(
+                            res: "\(result!)", regs: rule.split(separator: "&&").map(String.init).filter { !$0.isEmpty })
+                    case .js:
+                        evalJS(rule, result: result)
+                    case .json:
+                        getJsonPathAnalyzer(result!).getObject(rule)
+                    case .xpath:
+                        getXPathAnalyzer(result!).getElements(rule)
+                    case .webJs:
+                        unsupportedWebJs(rule)
+                    default:
+                        getJsoupAnalyzer(result!).getElements(rule: rule)
+                    }
                 if result != nil && !sourceRule.replaceRegex.isEmpty {
                     result = replaceRegex("\(result!)", rule: sourceRule)
                 }
@@ -311,20 +310,22 @@ public final class AnalyzeRule {
                 sourceRule.makeUpRule(result)
                 if result == nil { continue }
                 let rule = sourceRule.rule
-                result = switch sourceRule.mode {
-                case .regex:
-                    RegexAnalyzer.getElements(res: "\(result!)", regs: rule.split(separator: "&&").map(String.init).filter { !$0.isEmpty })
-                case .js:
-                    evalJS(rule, result: result)
-                case .json:
-                    getJsonPathAnalyzer(result!).getList(rule) ?? []
-                case .xpath:
-                    getXPathAnalyzer(result!).getElements(rule) ?? []
-                case .webJs:
-                    unsupportedWebJs(rule)
-                default:
-                    getJsoupAnalyzer(result!).getElements(rule: rule)
-                }
+                result =
+                    switch sourceRule.mode {
+                    case .regex:
+                        RegexAnalyzer.getElements(
+                            res: "\(result!)", regs: rule.split(separator: "&&").map(String.init).filter { !$0.isEmpty })
+                    case .js:
+                        evalJS(rule, result: result)
+                    case .json:
+                        getJsonPathAnalyzer(result!).getList(rule) ?? []
+                    case .xpath:
+                        getXPathAnalyzer(result!).getElements(rule) ?? []
+                    case .webJs:
+                        unsupportedWebJs(rule)
+                    default:
+                        getJsoupAnalyzer(result!).getElements(rule: rule)
+                    }
             }
         }
         return (result as? [Any]) ?? []
@@ -348,7 +349,7 @@ public final class AnalyzeRule {
         case .webJs:
             return unsupportedWebJs(rule)
         case .regex:
-            return rule // getString/getStringList 语义：正则模式直接返回规则文本
+            return rule  // getString/getStringList 语义：正则模式直接返回规则文本
         }
     }
 
@@ -440,9 +441,8 @@ public final class AnalyzeRule {
         }
 
         // JS_PATTERN: <js>(...)</js> 或 @js:(...)
-        let jsPattern = try! NSRegularExpression(pattern: "<js>([\\w\\W]*?)</js>|@js:([\\w\\W]*)", options: [.caseInsensitive])
         let ns = ruleStr as NSString
-        for m in jsPattern.matches(in: ruleStr, range: NSRange(location: 0, length: ns.length)) {
+        for m in SourceRulePatterns.matches(SourceRulePatterns.javascript, in: ruleStr) {
             if m.range.location > start {
                 let tmp = ns.substring(with: NSRange(location: start, length: m.range.location - start))
                     .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -458,8 +458,7 @@ public final class AnalyzeRule {
             start = m.range.location + m.range.length
         }
         // WebJS_PATTERN: @webjs:(...)
-        let webJsPattern = try! NSRegularExpression(pattern: "@webjs:([\\w\\W]{5,})", options: [.caseInsensitive])
-        for m in webJsPattern.matches(in: ruleStr, range: NSRange(location: 0, length: ns.length)) {
+        for m in SourceRulePatterns.matches(SourceRulePatterns.webJavaScript, in: ruleStr) {
             if m.range.location > start {
                 let tmp = ns.substring(with: NSRange(location: start, length: m.range.location - start))
                     .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -485,17 +484,16 @@ public final class AnalyzeRule {
 
     // MARK: - @put 规则
 
-    private static let putPattern = try! NSRegularExpression(pattern: "@put:(\\{[^}]+?\\})", options: [.caseInsensitive])
-
     private func splitPutRule(_ ruleStr: String, putMap: inout [String: String]) -> String {
         var vRuleStr = ruleStr
         let ns = vRuleStr as NSString
-        let matches = Self.putPattern.matches(in: vRuleStr, range: NSRange(location: 0, length: ns.length))
+        let matches = SourceRulePatterns.matches(SourceRulePatterns.putDirective, in: vRuleStr)
         for m in matches.reversed() {
             vRuleStr = (vRuleStr as NSString).replacingCharacters(in: m.range, with: "")
             let putJsonStr = ns.substring(with: m.range(at: 1))
             if let data = putJsonStr.data(using: .utf8),
-               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: String] {
+                let dict = try? JSONSerialization.jsonObject(with: data) as? [String: String]
+            {
                 for (k, v) in dict { putMap[k] = v }
             }
         }
@@ -503,8 +501,6 @@ public final class AnalyzeRule {
     }
 
     // MARK: - 正则替换
-
-    private static let regexPattern = try! NSRegularExpression(pattern: "\\$\\d{1,2}")
 
     private func compileRegexCache(_ regex: String) -> NSRegularExpression? {
         if let cached = regexCache[regex] { return cached }
@@ -594,9 +590,6 @@ public final class AnalyzeRule {
 
     /// 单条规则（移植 Android `AnalyzeRule.SourceRule`）
     public final class SourceRule {
-        fileprivate static let evalPattern = try! NSRegularExpression(
-            pattern: "@get:\\{[^}]+?\\}|\\{\\{[\\w\\W]*?\\}\\}", options: [.caseInsensitive])
-
         fileprivate var mode: Mode
         fileprivate var rule: String = ""
         fileprivate var replaceRegex = ""
@@ -645,7 +638,7 @@ public final class AnalyzeRule {
             // @get:{{}} 拆分
             var start = 0
             let ns = rule as NSString
-            let evalMatches = Self.evalPattern.matches(in: rule, range: NSRange(location: 0, length: ns.length))
+            let evalMatches = SourceRulePatterns.matches(SourceRulePatterns.templateReference, in: rule)
             if !evalMatches.isEmpty {
                 let first = evalMatches[0]
                 let tmp = ns.substring(with: NSRange(location: 0, length: first.range.location))
@@ -681,7 +674,7 @@ public final class AnalyzeRule {
         private func splitRegex(_ ruleStr: String) {
             var start = 0
             let ns = ruleStr as NSString
-            let matches = AnalyzeRule.regexPattern.matches(in: ruleStr, range: NSRange(location: 0, length: ns.length))
+            let matches = SourceRulePatterns.matches(SourceRulePatterns.captureReference, in: ruleStr)
             for m in matches {
                 if m.range.location > start {
                     let tmp = ns.substring(with: NSRange(location: start, length: m.range.location - start))

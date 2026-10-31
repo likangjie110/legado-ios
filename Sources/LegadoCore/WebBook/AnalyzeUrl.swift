@@ -77,11 +77,10 @@ public final class AnalyzeUrl {
 
     /// 执行 @js:/<js></js>
     private func analyzeJs() {
-        let jsPattern = try! NSRegularExpression(pattern: "<js>([\\w\\W]*?)</js>|@js:([\\w\\W]*)", options: [.caseInsensitive])
         var start = 0
         var result = ruleUrl
         let ns = ruleUrl as NSString
-        for m in jsPattern.matches(in: ruleUrl, range: NSRange(location: 0, length: ns.length)) {
+        for m in SourceRulePatterns.matches(SourceRulePatterns.javascript, in: ruleUrl) {
             if m.range.location > start {
                 let tmp = ns.substring(with: NSRange(location: start, length: m.range.location - start))
                     .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -89,7 +88,8 @@ public final class AnalyzeUrl {
                     result = tmp.replacingOccurrences(of: "@result", with: result)
                 }
             }
-            let jsContent = m.range(at: 2).location != NSNotFound
+            let jsContent =
+                m.range(at: 2).location != NSNotFound
                 ? ns.substring(with: m.range(at: 2))
                 : ns.substring(with: m.range(at: 1))
             result = "\(evalJS(jsContent, result: result) ?? "")"
@@ -119,9 +119,8 @@ public final class AnalyzeUrl {
             if !url.isEmpty { ruleUrl = url }
         }
         if let page {
-            let pagePattern = try! NSRegularExpression(pattern: "<(.*?)>")
             let ns = ruleUrl as NSString
-            let matches = pagePattern.matches(in: ruleUrl, range: NSRange(location: 0, length: ns.length))
+            let matches = SourceRulePatterns.matches(SourceRulePatterns.pageSelection, in: ruleUrl)
             for m in matches.reversed() {
                 let group = ns.substring(with: m.range(at: 1))
                 let pages = group.components(separatedBy: ",")
@@ -138,12 +137,11 @@ public final class AnalyzeUrl {
 
     /// 解析 URL 与选项
     private func analyzeUrl() {
-        let paramPattern = try! NSRegularExpression(pattern: "\\s*,\\s*(?=\\{)")
         let ns = ruleUrl as NSString
         let urlNoOption: String
         var optionStart = -1
         var optionEnd = -1
-        if let m = paramPattern.firstMatch(in: ruleUrl, range: NSRange(location: 0, length: ns.length)) {
+        if let m = SourceRulePatterns.firstMatch(SourceRulePatterns.urlOptions, in: ruleUrl) {
             urlNoOption = ns.substring(with: NSRange(location: 0, length: m.range.location))
             optionStart = m.range.location + m.range.length
             optionEnd = ns.length
@@ -158,16 +156,18 @@ public final class AnalyzeUrl {
             let optionStr = ns.substring(with: NSRange(location: optionStart, length: optionEnd - optionStart))
             if let option = parseUrlOption(optionStr) {
                 if let m = option["method"] as? String {
-                    method = switch m.uppercased() {
-                    case "POST": .post
-                    case "HEAD": .head
-                    default: .get
-                    }
+                    method =
+                        switch m.uppercased() {
+                        case "POST": .post
+                        case "HEAD": .head
+                        default: .get
+                        }
                 }
                 if let h = option["headers"] as? [String: Any] {
                     for (k, v) in h { headerMap[k] = "\(v)" }
                 } else if let h = option["headers"] as? String, let data = h.data(using: .utf8),
-                          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                {
                     for (k, v) in obj { headerMap[k] = "\(v)" }
                 }
                 if let b = option["body"] {
@@ -189,7 +189,8 @@ public final class AnalyzeUrl {
         switch method {
         case .post:
             if let body, !isJSONLike(body), !body.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("<?xml"),
-               headerMap["Content-Type"] == nil {
+                headerMap["Content-Type"] == nil
+            {
                 encodedForm = encodeParams(body, charset: charset, isQuery: false)
             }
         default:
@@ -206,7 +207,7 @@ public final class AnalyzeUrl {
     /// 编码表单/查询参数（charset 为空视为已编码原样返回）
     private func encodeParams(_ params: String, charset: String?, isQuery: Bool) -> String {
         guard let charset, !charset.isEmpty else { return params }
-        if isQuery && params.contains("%") { return params } // 已编码
+        if isQuery && params.contains("%") { return params }  // 已编码
         var parts: [String] = []
         for pair in params.components(separatedBy: "&") {
             let kv = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
@@ -344,7 +345,8 @@ public final class AnalyzeUrl {
     private func stringifyJSON(_ value: Any) -> String? {
         if let s = value as? String { return s }
         if JSONSerialization.isValidJSONObject(value),
-           let data = try? JSONSerialization.data(withJSONObject: value) {
+            let data = try? JSONSerialization.data(withJSONObject: value)
+        {
             return String(data: data, encoding: .utf8)
         }
         return "\(value)"
