@@ -25,6 +25,10 @@ final class TtsViewModel: ObservableObject {
     /// 当前朗读整章的句子/段落映射（4.6）。朗读选中片段时为 nil。
     private var segments: ReadAloudSegments?
     private var timerTask: Task<Void, Never>?
+    /// 远程命令（锁屏 / 耳机键）控制者身份：朗读激活时接管，回到 idle 立即释放。
+    private let remoteOwner = AudioCommandOwner.tts
+    /// 音频中断的恢复判定（Core 纯逻辑；App 只做通知接线）。
+    private var interruptionPolicy = TtsAudioInterruptionPolicy()
 
     init(engine: (any TtsEngine)? = nil) {
         if let engine {
@@ -35,6 +39,7 @@ final class TtsViewModel: ObservableObject {
         controller.rate = UserDefaults.standard.object(forKey: "tts_rate") as? Float ?? 0.5
         controller.pitch = UserDefaults.standard.object(forKey: "tts_pitch") as? Float ?? 1.0
         wireController()
+        wireInterruptions()
     }
 
     /// 切换 TTS 引擎（如 HTTP TTS 配置）
@@ -56,6 +61,7 @@ final class TtsViewModel: ObservableObject {
             guard let self else { return }
             self.state = state
             self.currentIndex = index
+            self.updateRemoteCommandOwnership(state)
             if state == .idle {
                 self.highlightRange = nil
                 self.highlightParagraph = nil
@@ -72,6 +78,51 @@ final class TtsViewModel: ObservableObject {
         controller.onCurrentRange = { [weak self] range in
             self?.handleSpeakRange(range)
         }
+    }
+
+    // MARK: - 远程命令与音频中断（锁屏 / 耳机键 / 来电）
+
+    /// 远程命令归属：朗读播放或暂停时接管锁屏与耳机键，回到 idle 立即释放给音频书。
+    private func updateRemoteCommandOwnership(_ state: TtsController.State) {
+        guard state != .idle else {
+            AudioNowPlayingManager.shared.release(remoteOwner)
+            return
+        }
+        AudioNowPlayingManager.shared.claim(
+            remoteOwner,
+            handlers: RemoteCommandHandlers(
+                play: { [weak self] in self?.toggle() },
+                pause: { [weak self] in self?.toggle() },
+                next: { [weak self] in self?.nextSegment() },
+                previous: { [weak self] in self?.previousSegment() }
+            ))
+    }
+
+    /// 音频中断接线（AudioSessionManager 已在主线程回调）。
+    private func wireInterruptions() {
+        AudioSessionManager.onInterruptionBegan = { [weak self] in
+            self?.handleInterruptionBegan()
+        }
+        AudioSessionManager.onInterruptionEnded = { [weak self] shouldResume in
+            self?.handleInterruptionEnded(shouldResume: shouldResume)
+        }
+    }
+
+    /// 中断开始：仅在朗读中时暂停（恢复意愿由 Core 策略记录）。
+    private func handleInterruptionBegan() {
+        let wasPlaying = controller.state == .playing
+        guard interruptionPolicy.interruptionBegan(isPlaying: wasPlaying) else { return }
+        controller.pause()
+    }
+
+    /// 中断结束：只有「中断开始时在朗读 + 系统建议恢复 + 仍停在中断造成的暂停」才恢复。
+    private func handleInterruptionEnded(shouldResume: Bool) {
+        let resume = interruptionPolicy.interruptionEnded(
+            shouldResume: shouldResume,
+            isPaused: controller.state == .paused
+        )
+        guard resume else { return }
+        controller.resume()
     }
 
     /// 朗读文本（按段落分段；整章，启用高亮映射）
@@ -118,6 +169,8 @@ final class TtsViewModel: ObservableObject {
             guard !texts.isEmpty else { return }
             controller.start(texts)
         case .playing:
+            // 手动暂停撤销中断自动恢复意愿（中断结束不得擅自恢复）。
+            interruptionPolicy.userCancelledResume()
             controller.pause()
         case .paused:
             controller.resume()
@@ -125,6 +178,8 @@ final class TtsViewModel: ObservableObject {
     }
 
     func stop() {
+        // 手动停止同样撤销恢复意愿；状态回调释放远程命令控制权。
+        interruptionPolicy.userCancelledResume()
         controller.stop()
     }
 

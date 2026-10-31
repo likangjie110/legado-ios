@@ -36,42 +36,33 @@ public final class AudioBookDownloader {
     public func isDownloaded(index: Int) -> Bool {
         let url = fileURL(index: index)
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let size = attrs[.size] as? Int else { return false }
+            let size = attrs[.size] as? Int
+        else { return false }
         return size > 0
     }
 
-    /// 逐章下载（跳过已有/失败单章跳过不中断），返回本次成功下载数。
-    /// 仅前台并发下载；不做 BGTaskScheduler 真后台任务调度。
-    public func downloadAll(
-        count: Int,
-        urls: [String],
-        onProgress: ((Int, Int) -> Void)? = nil
-    ) async -> Int {
+    /// 下载单章音频到 `<index>.mp3`，返回是否真的写入（已存在跳过、请求或写入失败均为 false）。
+    /// 仅前台下载；不做 BGTaskScheduler 真后台任务调度。
+    public func download(index: Int, url: String) async -> Bool {
+        guard index >= 0, !isDownloaded(index: index) else { return false }
         let fm = FileManager.default
         try? fm.createDirectory(at: bookDir, withIntermediateDirectories: true)
-        var downloaded = 0
-        for i in 0..<count {
-            onProgress?(i + 1, count)
-            guard i < urls.count else { continue }
-            let dest = fileURL(index: i)
-            guard !isDownloaded(index: i) else { continue }
-            guard let (data, code) = try? await client.rawData(url: urls[i]) else { continue }
-            guard code >= 200 && code < 300, !data.isEmpty else { continue }
-            do {
-                try data.write(to: dest, options: .atomic)
-                downloaded += 1
-            } catch {
-                continue
-            }
+        guard let (data, code) = try? await client.rawData(url: url) else { return false }
+        guard code >= 200 && code < 300, !data.isEmpty else { return false }
+        do {
+            try data.write(to: fileURL(index: index), options: .atomic)
+            return true
+        } catch {
+            return false
         }
-        return downloaded
     }
 
     /// 文件名安全转义：非法文件名字符替换为 "_"，并裁剪首尾空白与标点。
     /// 防御 `.`/`..`/纯空格等导致目录越界（`Documents/audio/..`→`Documents/`）或同名跨书共享目录；空结果回退 "book"。
     public static func safeName(_ name: String) -> String {
         let illegal = CharacterSet(charactersIn: "/\\:?%*|\"<>")
-        let cleaned = name
+        let cleaned =
+            name
             .components(separatedBy: illegal)
             .joined(separator: "_")
             .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
@@ -80,5 +71,35 @@ public final class AudioBookDownloader {
             return "book"
         }
         return cleaned
+    }
+}
+
+/// 音频书逐章下载的前置判定（纯逻辑，可单测）：
+/// 已下载章跳过；未解析或解析不到可用媒体地址的章跳过并计数；其余按真实地址下载。
+public enum AudioBookDownloadPlanner {
+    public enum Step: Equatable {
+        /// 本地已有非空文件，无需重复下载
+        case alreadyDownloaded
+        /// 可下载的真实媒体地址
+        case download(String)
+        /// 解析失败、无地址或地址不适用于下载器
+        case unresolved
+    }
+
+    /// 判定单章的下载步骤。
+    /// - Parameters:
+    ///   - resolvedPlayUrl: 书源 content rule 解析出的播放地址（未解析 / 解析失败为 nil）
+    ///   - isDownloaded: 该章本地文件是否已存在且非空
+    public static func step(resolvedPlayUrl: String?, isDownloaded: Bool) -> Step {
+        if isDownloaded { return .alreadyDownloaded }
+        // 只认 http(s)：本地 file:// 地址已在本机，下载器无法也无必要再抓取。
+        guard let raw = resolvedPlayUrl?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !raw.isEmpty,
+            let scheme = URL(string: raw)?.scheme?.lowercased(),
+            scheme == "http" || scheme == "https"
+        else {
+            return .unresolved
+        }
+        return .download(raw)
     }
 }

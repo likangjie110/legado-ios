@@ -1,6 +1,6 @@
-import SwiftUI
 import AVKit
 import LegadoCore
+import SwiftUI
 
 /// 阅读器分发：按书类型路由到文本阅读器 / 音频 / 漫画 / 视频（等价 Android ReadBookActivity 分发）
 struct ReaderDestinationView: View {
@@ -52,12 +52,22 @@ struct MediaAudioBookView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             HStack(spacing: 40) {
-                Button { model.previous() } label: { Image(systemName: "backward.fill").font(.title2) }
-                Button { model.playPause() } label: {
+                Button {
+                    model.previous()
+                } label: {
+                    Image(systemName: "backward.fill").font(.title2)
+                }
+                Button {
+                    model.playPause()
+                } label: {
                     Image(systemName: model.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                         .font(.system(size: 56))
                 }
-                Button { model.next() } label: { Image(systemName: "forward.fill").font(.title2) }
+                Button {
+                    model.next()
+                } label: {
+                    Image(systemName: "forward.fill").font(.title2)
+                }
             }
             HStack(spacing: 16) {
                 AudioSleepTimerBar(model: model)
@@ -107,9 +117,13 @@ struct MediaAudioBookView: View {
             if model.canDownload || model.isDownloading {
                 HStack(spacing: 6) {
                     if model.isDownloading { ProgressView().controlSize(.small) }
-                    Text(model.isDownloading ? String(localized: "后台下载中 \(model.downloadProgress)") : String(localized: "已下载 \(model.downloaded.count)/\(model.items.count) 章"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text(
+                        model.isDownloading
+                            ? String(localized: "后台下载中 \(model.downloadProgress)")
+                            : String(localized: "已下载 \(model.downloaded.count)/\(model.items.count) 章")
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
             }
         }
@@ -137,13 +151,24 @@ struct MediaAudioBookView: View {
     private func load() async {
         guard !loaded else { return }
         loaded = true
-        model.configureDownload(client: container.httpClient, bookName: book.name)
         let chapters = await loadChapters()
         self.chapters = chapters
         resolvedPlayUrls = Array(repeating: nil, count: chapters.count)
         lyrics = Array(repeating: nil, count: chapters.count)
         // 播放 URL 懒解析：仅以 chapter.url 占位加载，播放到某章时再按 content rule 取真实地址（见 playChapter/resolveChapter）。
         model.load(items: chapters.map { $0.url }, titles: chapters.map { $0.title }, title: book.name)
+        // 下载同样逐章解析真实地址（解析失败的章跳过并计数），避免把占位 URL 当媒体地址下载。
+        let snapshot = chapters
+        model.configureDownload(
+            client: container.httpClient,
+            bookName: book.name,
+            resolvePlayUrl: { index in
+                guard snapshot.indices.contains(index) else { return nil }
+                return await Self.fetchMediaContent(
+                    container: container, book: book, chapter: snapshot[index]
+                )?.playUrl
+            }
+        )
         // 解析当前章（默认第 0 章），避免首次直接点播放落空。
         await resolveChapter(at: model.currentIndex)
     }
@@ -156,24 +181,39 @@ struct MediaAudioBookView: View {
     }
 
     /// 懒解析某一章：网络书在未解析时按 content rule 取真实播放地址与歌词；本地书/失败保持占位。
-    private func resolveChapter(at index: Int) async {
-        guard index >= 0 && index < chapters.count else { return }
-        guard !book.origin.hasPrefix("loc_"),
-              index < resolvedPlayUrls.count,
-              resolvedPlayUrls[index] == nil else { return }
-        guard let source = try? container.sources.getSource(book.origin),
-              let mc = try? await WebBook.getMediaContentAwait(
-                  bookSource: source, book: book, chapter: chapters[index], context: container.webBookContext()) else { return }
+    /// - Returns: 该章真实播放地址（本地书 / 解析失败为 nil）。
+    @discardableResult
+    private func resolveChapter(at index: Int) async -> String? {
+        guard chapters.indices.contains(index), resolvedPlayUrls.indices.contains(index) else { return nil }
+        if let resolved = resolvedPlayUrls[index] { return resolved }
+        guard
+            let mc = await Self.fetchMediaContent(
+                container: container, book: book, chapter: chapters[index]
+            )
+        else { return nil }
         resolvedPlayUrls[index] = mc.playUrl
-        lyrics[index] = mc.lyric
+        if lyrics.indices.contains(index) { lyrics[index] = mc.lyric }
         model.updateNetworkUrl(at: index, to: mc.playUrl)
+        return mc.playUrl
+    }
+
+    /// 按书源 content rule 取真实媒体内容（播放与下载共用；本地书 / 无书源 / 解析失败返回 nil）。
+    private static func fetchMediaContent(
+        container: AppContainer, book: Book, chapter: Chapter
+    ) async -> WebBook.MediaContent? {
+        guard !book.origin.hasPrefix("loc_"),
+            let source = try? container.sources.getSource(book.origin)
+        else { return nil }
+        return try? await WebBook.getMediaContentAwait(
+            bookSource: source, book: book, chapter: chapter, context: container.webBookContext())
     }
 
     private func loadChapters() async -> [Chapter] {
         let local = (try? container.books.chapters(bookUrl: book.bookUrl)) ?? []
         guard local.isEmpty, let source = try? container.sources.getSource(book.origin) else { return local }
-        return (try? await WebBook.getChapterListAwait(
-            bookSource: source, book: book, context: container.webBookContext())) ?? []
+        return
+            (try? await WebBook.getChapterListAwait(
+                bookSource: source, book: book, context: container.webBookContext())) ?? []
     }
 }
 
@@ -290,10 +330,11 @@ struct MediaMangaView: View {
                     .accessibilityLabel("自动滚动")
                     .disabled(pageMode == 1)
                     // B9：自动滚动间隔（AppStorage 记忆；仅竖向使用）
-                    Stepper("间隔 \(Int(autoScrollInterval))s",
-                            value: $autoScrollInterval,
-                            in: 2...20,
-                            step: 1)
+                    Stepper(
+                        "间隔 \(Int(autoScrollInterval))s",
+                        value: $autoScrollInterval,
+                        in: 2...20,
+                        step: 1)
                     // B9 漫画：阅读方向 0 竖向（自动滚动）/ 1 横向（左右翻页）
                     Picker("阅读方向", selection: $pageMode) {
                         Text("竖向").tag(0)
@@ -321,10 +362,12 @@ struct MediaMangaView: View {
                 goChapter(index)
             }
         }
-        .fullScreenCover(isPresented: Binding(
-            get: { viewerURL != nil },
-            set: { if !$0 { viewerURL = nil } }
-        )) {
+        .fullScreenCover(
+            isPresented: Binding(
+                get: { viewerURL != nil },
+                set: { if !$0 { viewerURL = nil } }
+            )
+        ) {
             if let viewerURL, let url = URL(string: viewerURL) {
                 MangaImageViewer(url: url) { self.viewerURL = nil }
             }
@@ -395,7 +438,9 @@ struct MediaMangaView: View {
                     CachedRemoteImage(url: u) { phase, retry in
                         switch phase {
                         case .success(let ui):
-                            Image(uiImage: ComicFilter.apply(ui, mode: colorFilter)).resizable().scaledToFit().onTapGesture { viewerURL = url }
+                            Image(uiImage: ComicFilter.apply(ui, mode: colorFilter)).resizable().scaledToFit().onTapGesture {
+                                viewerURL = url
+                            }
                         case .failure:
                             Button {
                                 retry()
@@ -430,12 +475,14 @@ struct MediaMangaView: View {
         loaded = true
         chapters = (try? container.books.chapters(bookUrl: book.bookUrl)) ?? []
         if chapters.isEmpty, let source = try? container.sources.getSource(book.origin) {
-            chapters = (try? await WebBook.getChapterListAwait(
-                bookSource: source, book: book, context: container.webBookContext())) ?? []
+            chapters =
+                (try? await WebBook.getChapterListAwait(
+                    bookSource: source, book: book, context: container.webBookContext())) ?? []
         }
         currentIndex = min(Int(book.durChapterIndex), max(chapters.count - 1, 0))
         if let first = chapters.indices.contains(currentIndex) ? chapters[currentIndex] : chapters.first,
-           let idx = chapters.firstIndex(where: { $0.url == first.url }) {
+            let idx = chapters.firstIndex(where: { $0.url == first.url })
+        {
             await loadImages(for: first, at: idx)
         }
     }
@@ -486,7 +533,8 @@ struct MediaMangaView: View {
         currentIndex = index
         var content = container.contentStore.load(bookUrl: book.bookUrl, chapterUrl: chapter.url)
         if (content ?? "").isEmpty, !book.origin.hasPrefix("loc_"),
-           let source = try? container.sources.getSource(book.origin) {
+            let source = try? container.sources.getSource(book.origin)
+        {
             content = try? await WebBook.getContentAwait(
                 bookSource: source, book: book, chapter: chapter,
                 context: container.webBookContext())
@@ -514,7 +562,8 @@ struct MediaMangaView: View {
             guard let source = try? container.sources.getSource(book.origin) else { return }
             if let content = try? await WebBook.getContentAwait(
                 bookSource: source, book: book, chapter: next,
-                context: container.webBookContext()) {
+                context: container.webBookContext())
+            {
                 try? container.contentStore.save(bookUrl: book.bookUrl, chapterUrl: next.url, content: content)
             }
         }

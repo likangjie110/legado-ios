@@ -1,8 +1,8 @@
-import SwiftUI
 import AVFoundation
 import AVKit
-import WebKit
 import LegadoCore
+import SwiftUI
+import WebKit
 
 /// 音频书播放视图（等价 Android AudioPlayActivity）
 struct AudioBookView: View {
@@ -21,12 +21,22 @@ struct AudioBookView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             HStack(spacing: 40) {
-                Button { model.previous() } label: { Image(systemName: "backward.fill").font(.title2) }
-                Button { model.playPause() } label: {
+                Button {
+                    model.previous()
+                } label: {
+                    Image(systemName: "backward.fill").font(.title2)
+                }
+                Button {
+                    model.playPause()
+                } label: {
                     Image(systemName: model.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                         .font(.system(size: 56))
                 }
-                Button { model.next() } label: { Image(systemName: "forward.fill").font(.title2) }
+                Button {
+                    model.next()
+                } label: {
+                    Image(systemName: "forward.fill").font(.title2)
+                }
             }
             HStack(spacing: 16) {
                 AudioSleepTimerBar(model: model)
@@ -88,6 +98,11 @@ final class AudioBookViewModel: ObservableObject {
     // B15-f：networkItems 为下载源（网络音频 URL）；items 为有效播放/展示 URL（已下载章替换为本地）
     private var networkItems: [String] = []
     private var downloader: AudioBookDownloader?
+    /// 逐章真实播放地址解析（视图注入：书源 content rule 懒解析；解析失败返回 nil）
+    private var resolvePlayUrl: ((Int) async -> String?)?
+    /// 远程命令控制者身份：每个音频书页面实例独立，离开页面时释放。
+    private let remoteOwner = AudioCommandOwner.audioBook(UUID())
+    private var remoteOwnerClaimed = false
     /// 倍速持久化 key（与 UserDefaults 同 key `audio_rate` 一致）
     private static let rateKey = "audio_rate"
     /// 播放模式持久化 key
@@ -104,11 +119,32 @@ final class AudioBookViewModel: ObservableObject {
             self.currentURL = index < self.items.count ? self.items[index] : nil
             self.currentTitle = index < self.titles.count ? self.titles[index] : ""
             AudioNowPlayingManager.shared.update(title: self.currentTitle, isPlaying: playing, rate: self.rate)
+            // 首次起播时接管远程命令；此后暂停仍保留，锁屏/耳机键可恢复。
+            if playing { self.claimRemoteCommands() }
         }
-        AudioNowPlayingManager.shared.onPlay = { [weak self] in self?.resumePlay() }
-        AudioNowPlayingManager.shared.onPause = { [weak self] in self?.pausePlay() }
-        AudioNowPlayingManager.shared.onNext = { [weak self] in self?.next() }
-        AudioNowPlayingManager.shared.onPrevious = { [weak self] in self?.previous() }
+        // 没有其他控制者（朗读）占用时先登记，保持音频书原有的锁屏播放/暂停行为；
+        // 朗读激活后会接管，停止后回落到这里登记的音频书。
+        if AudioNowPlayingManager.shared.activeOwner == nil {
+            claimRemoteCommands()
+        }
+    }
+
+    deinit {
+        AudioNowPlayingManager.shared.release(remoteOwner)
+    }
+
+    /// 登记远程命令控制者（只登记一次，避免每次切章重复抢控制权）。
+    private func claimRemoteCommands() {
+        guard !remoteOwnerClaimed else { return }
+        remoteOwnerClaimed = true
+        AudioNowPlayingManager.shared.claim(
+            remoteOwner,
+            handlers: RemoteCommandHandlers(
+                play: { [weak self] in self?.resumePlay() },
+                pause: { [weak self] in self?.pausePlay() },
+                next: { [weak self] in self?.next() },
+                previous: { [weak self] in self?.previous() }
+            ))
     }
 
     private static func readRate() -> Float {
@@ -142,11 +178,12 @@ final class AudioBookViewModel: ObservableObject {
 
     func loadDemo() {
         // 演示：音频书章节
-        load(items: [
-            "https://example.com/audio/1.mp3",
-            "https://example.com/audio/2.mp3",
-            "https://example.com/audio/3.mp3",
-        ], titles: ["第一章", "第二章", "第三章"], title: "演示音频书")
+        load(
+            items: [
+                "https://example.com/audio/1.mp3",
+                "https://example.com/audio/2.mp3",
+                "https://example.com/audio/3.mp3",
+            ], titles: ["第一章", "第二章", "第三章"], title: "演示音频书")
     }
 
     /// 以书籍章节加载播放列表（媒体书源接线）；已下载章优先本地文件 URL。
@@ -158,28 +195,45 @@ final class AudioBookViewModel: ObservableObject {
         controller.setItems(items)
     }
 
-    /// 配置后台下载器（书源接线视图注入 httpClient 与书名）。
-    func configureDownload(client: HttpClient, bookName: String) {
+    /// 配置后台下载器（书源接线视图注入 httpClient、书名与逐章真实地址解析）。
+    /// `resolvePlayUrl` 负责按 content rule 取某章真实媒体地址，解析失败返回 nil（该章下载时跳过并计数）。
+    func configureDownload(
+        client: HttpClient,
+        bookName: String,
+        resolvePlayUrl: @escaping (Int) async -> String?
+    ) {
         downloader = AudioBookDownloader(client: client, bookName: bookName)
+        self.resolvePlayUrl = resolvePlayUrl
         refreshEffectiveItems()
     }
 
     /// 是否可发起下载（已配置下载器且存在章节）。
     var canDownload: Bool { downloader != nil && !networkItems.isEmpty }
 
-    /// B15-f：前台并发逐章下载音频到 Documents/audio/<书名>/<index>.mp3。
-    /// 跳过已下载章，单章失败不中断；完成后刷新列表优先本地播放。
+    /// B15-f：逐章解析真实媒体地址后下载到 Documents/audio/<书名>/<index>.mp3。
+    /// 已下载章跳过；解析失败 / 无可用地址的章跳过并计数，不中断后续章节。
     func downloadAll() {
         guard let downloader, !isDownloading, !networkItems.isEmpty else { return }
         isDownloading = true
-        downloadProgress = "0/\(networkItems.count)"
-        let urls = networkItems
-        let chapterCount = networkItems.count
+        let total = networkItems.count
+        downloadProgress = "0/\(total)"
         Task {
-            await downloader.downloadAll(count: chapterCount, urls: urls) { [weak self] done, total in
-                Task { @MainActor in
-                    self?.downloadProgress = "\(done)/\(total)"
+            var skipped = 0
+            for index in 0..<total {
+                let resolved = await resolvedPlayUrl(at: index)
+                switch AudioBookDownloadPlanner.step(
+                    resolvedPlayUrl: resolved,
+                    isDownloaded: downloader.isDownloaded(index: index)
+                ) {
+                case .alreadyDownloaded:
+                    break
+                case .unresolved:
+                    skipped += 1
+                case .download(let url):
+                    let written = await downloader.download(index: index, url: url)
+                    if !written { skipped += 1 }
                 }
+                downloadProgress = "\(index + 1)/\(total)"
             }
             refreshEffectiveItems()
             // 未播放时不打断：刷新 controller 引用列表，让 next/prev 也走本地文件。
@@ -188,8 +242,20 @@ final class AudioBookViewModel: ObservableObject {
                 controller.setItems(items, start: controller.currentIndex)
             }
             isDownloading = false
-            showToast(String(localized: "已下载 \(downloaded.count)/\(networkItems.count) 章"))
+            if skipped > 0 {
+                showToast(String(localized: "已下载 \(downloaded.count)/\(total) 章，跳过 \(skipped) 章"))
+            } else {
+                showToast(String(localized: "已下载 \(downloaded.count)/\(total) 章"))
+            }
         }
+    }
+
+    /// 该章的真实媒体地址：优先用视图注入的 content rule 解析；未注入时退回现有网络 URL。
+    private func resolvedPlayUrl(at index: Int) async -> String? {
+        guard let resolvePlayUrl else {
+            return index < networkItems.count ? networkItems[index] : nil
+        }
+        return await resolvePlayUrl(index)
     }
 
     /// 依据磁盘现状刷新 items（已下载章替换为本地 file URL）与 downloaded 集合。
@@ -519,8 +585,9 @@ struct VideoBookPlayerView: View {
         loaded = true
         var loadedChapters = (try? container.books.chapters(bookUrl: book.bookUrl)) ?? []
         if loadedChapters.isEmpty, let source = try? container.sources.getSource(book.origin) {
-            loadedChapters = (try? await WebBook.getChapterListAwait(
-                bookSource: source, book: book, context: container.webBookContext())) ?? []
+            loadedChapters =
+                (try? await WebBook.getChapterListAwait(
+                    bookSource: source, book: book, context: container.webBookContext())) ?? []
         }
         chapters = loadedChapters
         guard !chapters.isEmpty else { return }
@@ -540,9 +607,10 @@ struct VideoBookPlayerView: View {
         var hasRealDanmaku = false
         // 本地书（演示/UI 测试）直接用 chapter.url；网络书先跑 content rule 取真实媒体地址
         if !book.origin.hasPrefix("loc_"),
-           let source = try? container.sources.getSource(book.origin),
-           let mc = try? await WebBook.getMediaContentAwait(
-               bookSource: source, book: book, chapter: chapter, context: container.webBookContext()) {
+            let source = try? container.sources.getSource(book.origin),
+            let mc = try? await WebBook.getMediaContentAwait(
+                bookSource: source, book: book, chapter: chapter, context: container.webBookContext())
+        {
             playURL = mc.playUrl
             if let danmaku = mc.danmaku, !danmaku.isEmpty {
                 let entries = DanmakuParser.parse(danmaku)
@@ -647,14 +715,16 @@ struct BookIntroWebView: UIViewRepresentable {
 /// 将书籍简介（book.intro）渲染为可展示 HTML：已是 HTML 原样，纯文本则转义 + 分段。
 enum BookIntroHTML {
     static func render(_ intro: String) -> String {
-        let body = looksLikeHTML(intro)
+        let body =
+            looksLikeHTML(intro)
             ? intro
             : escapeHTML(intro).replacingOccurrences(of: "\n", with: "<br>")
-        let style = "body{font-family:-apple-system,system-ui;font-size:15px;line-height:1.6;padding:10px 14px;color:#3a3a3a;word-break:break-word;margin:0}"
+        let style =
+            "body{font-family:-apple-system,system-ui;font-size:15px;line-height:1.6;padding:10px 14px;color:#3a3a3a;word-break:break-word;margin:0}"
         return """
-        <html><head><meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <style>\(style)</style></head><body>\(body)</body></html>
-        """
+            <html><head><meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <style>\(style)</style></head><body>\(body)</body></html>
+            """
     }
 
     private static func looksLikeHTML(_ s: String) -> Bool {

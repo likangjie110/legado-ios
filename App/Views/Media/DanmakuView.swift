@@ -1,12 +1,12 @@
-import SwiftUI
 import LegadoCore
+import SwiftUI
 
 /// 弹幕模式（与 Bilibili 弹幕 `mode` 字段对齐）。
 enum DanmakuMode: Int {
-    case scrollRL = 1   // 右→左滚动
-    case bottom = 4     // 底部固定
-    case top = 5        // 顶部固定
-    case scrollLR = 6   // 左→右滚动
+    case scrollRL = 1  // 右→左滚动
+    case bottom = 4  // 底部固定
+    case top = 5  // 顶部固定
+    case scrollLR = 6  // 左→右滚动
 }
 
 /// 弹幕条目（B15-a）：按时间戳在视频上方滚动/固定显示。
@@ -37,6 +37,11 @@ struct DanmakuItem: Identifiable {
         self.text = entry.text
         self.mode = DanmakuMode(rawValue: entry.mode) ?? .scrollRL
         self.colorHex = entry.colorHex
+    }
+
+    /// 轨道分配器输入（模式转回 Bilibili 原始值，避免把 App 私有枚举泄漏到 Core）。
+    var laneInput: DanmakuEntry {
+        DanmakuEntry(id: id, time: time, text: text, mode: mode.rawValue, colorHex: colorHex)
     }
 
     /// 解析 hex → SwiftUI Color（nil 表示无有效颜色，回退默认白色）。
@@ -82,12 +87,17 @@ struct DanmakuView: View {
     let currentTime: Double
 
     /// 滚动弹幕越过屏幕的时间（秒）。
-    private let travelDuration: Double = 8
+    private static let travelDuration: Double = 8
     /// 顶部/底部固定弹幕的停留时间（秒）。
-    private let fixedDuration: Double = 4
-    /// 竖向轨道数（避免多条弹幕重叠）。
-    private let laneCount = 4
-    private let laneHeight: CGFloat = 30
+    private static let fixedDuration: Double = 4
+    /// 滚动弹幕轨道数（中段轨区）。
+    private static let scrollLaneCount = 4
+    /// 顶部 / 底部固定弹幕各自的轨道数（靠边轨区）。
+    private static let fixedLaneCount = 2
+    private static let laneHeight: CGFloat = 30
+
+    /// 轨道分配结果（同轨展示窗口不重叠，由 Core 纯逻辑计算）。
+    private let lanes: DanmakuLaneAllocator.Lanes
 
     /// 锚点：`anchorWall` 时刻对应的播放时间为 `anchorTime`。
     @State private var anchorTime: Double
@@ -98,6 +108,12 @@ struct DanmakuView: View {
         self.items = items
         self.isPlaying = isPlaying
         self.currentTime = currentTime
+        lanes = DanmakuLaneAllocator.allocate(
+            items.map(\.laneInput),
+            scrollLaneCount: Self.scrollLaneCount,
+            fixedLaneCount: Self.fixedLaneCount,
+            timing: .init(scroll: Self.travelDuration, fixed: Self.fixedDuration)
+        )
         _anchorTime = State(initialValue: currentTime)
     }
 
@@ -154,9 +170,9 @@ struct DanmakuView: View {
             let e = effective - item.time
             switch item.mode {
             case .top, .bottom:
-                return e >= 0 && e <= fixedDuration
+                return e >= 0 && e <= Self.fixedDuration
             case .scrollRL, .scrollLR:
-                return e >= 0 && e <= travelDuration
+                return e >= 0 && e <= Self.travelDuration
             }
         }
     }
@@ -166,15 +182,15 @@ struct DanmakuView: View {
         let e = effective - item.time
         switch item.mode {
         case .top, .bottom:
-            return min(max(e / fixedDuration, 0), 1)
+            return min(max(e / Self.fixedDuration, 0), 1)
         case .scrollRL, .scrollLR:
-            return min(max(e / travelDuration, 0), 1)
+            return min(max(e / Self.travelDuration, 0), 1)
         }
     }
 
     /// 横向位移：右→左从右缘入/左缘出；左→右反之；顶部/底部固定居中。
     private func xPosition(item: DanmakuItem, progress: Double, width: CGFloat) -> CGFloat {
-        let overhang: CGFloat = 180 // 预留文本宽度，保证完全移入/移出
+        let overhang: CGFloat = 180  // 预留文本宽度，保证完全移入/移出
         switch item.mode {
         case .scrollRL:
             let startX = width + overhang
@@ -189,20 +205,36 @@ struct DanmakuView: View {
         }
     }
 
-    /// 竖向轨道：按条目 id 归入固定轨道，避免多条重叠。
-    /// 顶部/底部弹幕分别靠上/靠下聚集；滚动弹幕在顶部区块。
-    /// TODO(ponytail): 同轨道弹幕时间窗重叠未避让（可能叠字），后续按最近已占用轨道/时间窗优化。
+    /// 竖向位置：顶部固定贴顶、滚动中段、底部固定贴底，轨道来自 `DanmakuLaneAllocator`。
+    /// 同一区域内同轨弹幕的展示窗口不重叠，轨道不足时由分配器复用最早释放的轨道。
+    /// 行距按可用高度压缩（不足 8 行时仍保持三个轨区不交叉），高度足够时用固定的 `laneHeight`。
     private func yPosition(item: DanmakuItem, height: CGFloat) -> CGFloat {
-        let topMargin: CGFloat = 44 // 让开顶部章节标题
+        let topMargin: CGFloat = 44  // 让开顶部章节标题
         let bottomMargin: CGFloat = 44
-        let lane = abs(item.id) % laneCount
+        let totalLanes = CGFloat(Self.fixedLaneCount * 2 + Self.scrollLaneCount)
+        let available = max(height - topMargin - bottomMargin, 0)
+        let step = min(Self.laneHeight, available / totalLanes)
+        let lane = CGFloat(laneIndex(for: item))
         switch item.mode {
         case .top:
-            return topMargin + CGFloat(lane) * laneHeight
+            return topMargin + lane * step
         case .bottom:
-            return height - bottomMargin - CGFloat(lane) * laneHeight
+            return height - bottomMargin - lane * step
         case .scrollRL, .scrollLR:
-            return topMargin + CGFloat(lane) * laneHeight
+            // 滚动弹幕占中段轨区，整体让开顶部/底部固定弹幕的靠边轨区。
+            return topMargin + (CGFloat(Self.fixedLaneCount) + lane) * step
+        }
+    }
+
+    /// 取该弹幕在其模式对应区域内的轨号；分配器缺省（轨道数为 0）时回退 0 轨。
+    private func laneIndex(for item: DanmakuItem) -> Int {
+        switch item.mode {
+        case .top:
+            return lanes.top[item.id] ?? 0
+        case .bottom:
+            return lanes.bottom[item.id] ?? 0
+        case .scrollRL, .scrollLR:
+            return lanes.scroll[item.id] ?? 0
         }
     }
 }

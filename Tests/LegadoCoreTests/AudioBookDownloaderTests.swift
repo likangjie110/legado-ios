@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import LegadoCore
 
 /// 捕获请求 URL 的 mock（每套件独立协议类，串行执行避免静态污染）。
@@ -53,15 +54,34 @@ struct AudioBookDownloaderTests {
 
         let d = downloader(bookName: bookName)
         let urls = ["https://a.test/1.mp3", "https://a.test/2.mp3", "https://a.test/3.mp3"]
-        let downloaded = await d.downloadAll(count: urls.count, urls: urls)
-        #expect(downloaded == 2) // 3.mp3 404 被跳过
+        var written = 0
+        for (index, url) in urls.enumerated() {
+            if await d.download(index: index, url: url) { written += 1 }
+        }
+        #expect(written == 2)  // 3.mp3 404 被跳过
         #expect(d.isDownloaded(index: 0))
         #expect(d.isDownloaded(index: 1))
         #expect(!d.isDownloaded(index: 2))
         #expect(FileManager.default.fileExists(atPath: d.fileURL(index: 0).path))
 
-        let again = await d.downloadAll(count: urls.count, urls: urls)
-        #expect(again == 0) // 全部已有，跳过
+        // 全部已有：重复调用不再写入
+        for (index, url) in urls.enumerated() {
+            let again = await d.download(index: index, url: url)
+            #expect(again == false)
+        }
+    }
+
+    @Test("下载前置判定：已下载 / 真实地址 / 解析失败跳过")
+    func plannerSteps() {
+        #expect(AudioBookDownloadPlanner.step(resolvedPlayUrl: "https://a.test/1.mp3", isDownloaded: true) == .alreadyDownloaded)
+        #expect(
+            AudioBookDownloadPlanner.step(resolvedPlayUrl: "https://a.test/1.mp3", isDownloaded: false) == .download("https://a.test/1.mp3")
+        )
+        // 未解析、空地址、占位非 http(s) 地址都算解析失败
+        #expect(AudioBookDownloadPlanner.step(resolvedPlayUrl: nil, isDownloaded: false) == .unresolved)
+        #expect(AudioBookDownloadPlanner.step(resolvedPlayUrl: "   ", isDownloaded: false) == .unresolved)
+        #expect(AudioBookDownloadPlanner.step(resolvedPlayUrl: "chapter/ch0001", isDownloaded: false) == .unresolved)
+        #expect(AudioBookDownloadPlanner.step(resolvedPlayUrl: "file:///tmp/a.mp3", isDownloaded: false) == .unresolved)
     }
 
     @Test("safeName 转义非法字符并防御目录越界/跨书共享")
