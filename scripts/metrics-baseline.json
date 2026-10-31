@@ -1,0 +1,129 @@
+{
+  "_comment": "Measured baseline for scripts/check_metrics.py; regenerate with `python3 -B scripts/check_metrics.py --write-baseline` after a reviewed change. Limits live in scripts/check_metrics.py; exceptions live in scripts/metrics-exemptions.json.",
+  "measured_at": "2026-11-01",
+  "generator": "python3 -B scripts/check_metrics.py --write-baseline",
+  "limits": {
+    "function_lines": 120,
+    "function_complexity": 20,
+    "duplicate_window_lines": 5
+  },
+  "swift_files": 331,
+  "functions": 2574,
+  "max_function_lines": 175,
+  "max_function_complexity": 73,
+  "total_windows": 3244,
+  "cross_file_duplicate_windows": 55,
+  "cross_file_duplicate_pairs": 37,
+  "cross_file_duplicate_ratio": 0.016954,
+  "over_limit_functions": [
+    {
+      "rule": "function_length",
+      "path": "App/WebServerController.swift",
+      "function": "buildRouter",
+      "line": 84,
+      "lines": 175,
+      "complexity": 56,
+      "max_depth": 5
+    },
+    {
+      "rule": "cyclomatic_complexity",
+      "path": "App/WebServerController.swift",
+      "function": "buildRouter",
+      "line": 84,
+      "lines": 175,
+      "complexity": 56,
+      "max_depth": 5
+    },
+    {
+      "rule": "cyclomatic_complexity",
+      "path": "Sources/LegadoCore/Engine/AnalyzeRule.swift",
+      "function": "init#2",
+      "line": 611,
+      "lines": 61,
+      "complexity": 21,
+      "max_depth": 4
+    },
+    {
+      "rule": "cyclomatic_complexity",
+      "path": "Sources/LegadoCore/Engine/JsonPath.swift",
+      "function": "tokenize",
+      "line": 59,
+      "lines": 84,
+      "complexity": 36,
+      "max_depth": 7
+    },
+    {
+      "rule": "cyclomatic_complexity",
+      "path": "Sources/LegadoCore/Engine/JsoupAnalyzer.swift",
+      "function": "getResultLast",
+      "line": 184,
+      "lines": 41,
+      "complexity": 21,
+      "max_depth": 4
+    },
+    {
+      "rule": "cyclomatic_complexity",
+      "path": "Sources/LegadoCore/Engine/JsoupAnalyzer.swift",
+      "function": "getElementsSingle",
+      "line": 262,
+      "lines": 86,
+      "complexity": 46,
+      "max_depth": 6
+    },
+    {
+      "rule": "cyclomatic_complexity",
+      "path": "Sources/LegadoCore/Engine/JsoupAnalyzer.swift",
+      "function": "findIndexSet",
+      "line": 349,
+      "lines": 88,
+      "complexity": 26,
+      "max_depth": 7
+    },
+    {
+      "rule": "cyclomatic_complexity",
+      "path": "Sources/LegadoCore/Parsers/EpubParser.swift",
+      "function": "parse#2",
+      "line": 41,
+      "lines": 73,
+      "complexity": 33,
+      "max_depth": 5
+    },
+    {
+      "rule": "cyclomatic_complexity",
+      "path": "Sources/LegadoCore/WebBook/AnalyzeUrl.swift",
+      "function": "analyzeUrl",
+      "line": 139,
+      "lines": 65,
+      "complexity": 27,
+      "max_depth": 5
+    },
+    {
+      "rule": "cyclomatic_complexity",
+      "path": "Sources/LegadoCore/WebBook/WebBook.swift",
+      "function": "analyzeBookInfo",
+      "line": 558,
+      "lines": 62,
+      "complexity": 26,
+      "max_depth": 3
+    },
+    {
+      "rule": "cyclomatic_complexity",
+      "path": "Sources/LegadoCore/WebServer/WebServerRouter.swift",
+      "function": "handle",
+      "line": 90,
+      "lines": 83,
+      "complexity": 73,
+      "max_depth": 3
+    },
+    {
+      "rule": "cyclomatic_complexity",
+      "path": "Sources/LegadoCore/WebServer/WebServerRouter.swift",
+      "function": "isAllowedImageProxyURL",
+      "line": 198,
+      "lines": 30,
+      "complexity": 22,
+      "max_depth": 3
+    }
+  ],
+  "duplicate_window_budget": 55
+}

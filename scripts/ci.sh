@@ -55,6 +55,7 @@ python3 -B -m unittest discover -s scripts/tests -v
 echo "==> Architecture and quality checks"
 python3 -B scripts/check_architecture.py
 python3 -B scripts/check_quality.py
+python3 -B scripts/check_metrics.py
 python3 -B scripts/lint_changed_swift.py
 
 echo "==> SwiftPM build and tests"

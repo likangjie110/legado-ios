@@ -1,0 +1,91 @@
+{
+  "function_length": [
+    {
+      "path": "App/WebServerController.swift",
+      "function": "buildRouter",
+      "lines": 175,
+      "reason": "The local web-server router builder registers every Android-compatible endpoint as a closure in one place; split it when the WebServer handler table refactor lands, and record the new line count here meanwhile.",
+      "expires": "2027-01-31"
+    }
+  ],
+  "cyclomatic_complexity": [
+    {
+      "path": "App/WebServerController.swift",
+      "function": "buildRouter",
+      "complexity": 56,
+      "reason": "Same endpoint registry as the length exception: each branch wires one HTTP handler, so the branch count is the API surface; split by endpoint group in the WebServer handler table refactor.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/Engine/AnalyzeRule.swift",
+      "function": "init#2",
+      "complexity": 21,
+      "reason": "The source-rule initializer is a mechanical port of the Android rule-prefix chain (@css:, @@, :, ##, &&, ||, %%); the engine rule tests pin that grammar, so split it only together with the rule-parser extraction.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/Engine/JsonPath.swift",
+      "function": "tokenize",
+      "complexity": 36,
+      "reason": "One-character-at-a-time switch over the JsonPath grammar ported from Android; the per-token readers already live beside it, so the remaining branch table stays together until the grammar is frozen.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/Engine/JsoupAnalyzer.swift",
+      "function": "findIndexSet",
+      "complexity": 26,
+      "reason": "Parser for the Android [start:end:step] index suffix; the state machine is character-driven and covered by the engine index tests, so split only with a dedicated test-first rewrite.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/Engine/JsoupAnalyzer.swift",
+      "function": "getElementsSingle",
+      "complexity": 46,
+      "reason": "Element selection combines tag/id/class/attribute/child predicates exactly as the Android Jsoup path does; extract per-predicate helpers when the selector rewrite starts, and keep the current branch order for compatibility meanwhile.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/Engine/JsoupAnalyzer.swift",
+      "function": "getResultLast",
+      "complexity": 21,
+      "reason": "Case table mirroring the Android last-rule semantics (text/textNodes/ownText/html/all); splitting per case would duplicate the shared dispatch, so keep it until the selector rules are versioned.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/Parsers/EpubParser.swift",
+      "function": "parse#2",
+      "complexity": 33,
+      "reason": "EPUB parsing walks container.xml, OPF manifest, spine, and resource entries in one pass; extract the per-stage readers when the parser gains the remaining metadata fields, and keep the current ordering for archive-error fidelity.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/WebBook/AnalyzeUrl.swift",
+      "function": "analyzeUrl",
+      "complexity": 27,
+      "reason": "URL and option parsing follows the Android AnalyzeUrl option grammar (@js, #, url options, POST body); the branch order is part of that compatibility contract, so split only with a golden-case suite.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/WebBook/WebBook.swift",
+      "function": "analyzeBookInfo",
+      "complexity": 26,
+      "reason": "Book-detail analysis chains name/author/kind/cover/intro/word-count rules with per-field fallbacks; extract per-field analyzers when the detail pipeline is refactored, keeping current fallback order until then.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/WebServer/WebServerRouter.swift",
+      "function": "handle",
+      "complexity": 73,
+      "reason": "Single dispatch entry for the Android-compatible HTTP API; each branch is one documented endpoint. The branch table is the API contract, so split it together with the endpoint registry refactor.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/WebServer/WebServerRouter.swift",
+      "function": "isAllowedImageProxyURL",
+      "complexity": 22,
+      "reason": "Image-proxy SSRF guard: scheme, userinfo, loopback/private/link-local/multicast literal checks. Keep the guards inline and ordered next to their security comments; split only with the same test suite that pins each rejection reason.",
+      "expires": "2027-01-31"
+    }
+  ],
+  "duplicate_windows": []
+}

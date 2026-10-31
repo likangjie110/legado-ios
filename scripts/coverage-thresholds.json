@@ -4,8 +4,10 @@
     "Data": 67.0,
     "Engine": 76.0,
     "Http": 66.0,
+    "Media": 93.0,
     "Parsers": 81.0,
     "Reader": 90.0,
+    "Tts": 90.0,
     "WebBook": 84.0,
     "WebServer": 65.0
   }
