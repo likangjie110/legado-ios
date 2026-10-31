@@ -61,7 +61,7 @@
 - 默认 TLS 全信任是书源场景的取舍；更新检查与 WebDAV 备份/同步走标准 TLS（`UpdateChecker.swift:26-39`、`WebDavClient.swift:37-41`）。WebDAV 默认拒绝 `http://`，仅在显式 `allowInsecureHTTP` 时允许（`WebDavClient.swift:95-105`）。
 - `StrResponse` 无响应头/重定向链/Cookie 访问；非 2xx 需调用方判 `code`；`charset` 不用于请求体编码；图片全量读入。
 - CustomHosts 全局单份、格式启发式有歧义（见 §3）、内层会话无磁盘缓存。
-- `UpdateChecker` 未显式设超时，而 UI 测试按 30s 等待“检查更新”，口径不完全一致（`Tests/LegadoUITests/LegadoUITests.swift:863`）。
+- `UpdateChecker` 未显式设超时，而 UI 测试按 30s 等待“检查更新”，口径不完全一致（`Tests/LegadoUITests/LegadoUITestsPhase2.swift:82-96`）。
 
 ## 9. 测试覆盖
 

@@ -2,12 +2,6 @@
   "architectural_imports": [
   ],
   "file_sizes": [
-    {
-      "path": "Tests/LegadoUITests/LegadoUITests.swift",
-      "max_lines": 1945,
-      "reason": "T1 will split the existing UI test scenarios by product flow after the gate is established.",
-      "expires": "2027-01-31"
-    }
   ],
   "unstructured_logs": [
     {
@@ -17,7 +11,7 @@
       "expires": "2027-01-31"
     },
     {
-      "path": "Tests/LegadoUITests/LegadoUITests.swift",
+      "path": "Tests/LegadoUITests/LegadoUITestsFeatureFlows.swift",
       "count": 3,
       "reason": "Keep existing WebServer UI diagnostics while T1 splits the test file; remove or replace them with XCTest attachments.",
       "expires": "2027-01-31"

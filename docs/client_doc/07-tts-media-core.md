@@ -61,7 +61,7 @@
 - `MediaStateMachineTests.swift:40`：装载态、暂停 / 停止 / 换列表后迟到完成、重复段完成、旧系统语音回调；`:130` 起以真实 `AVFoundationAudioPlayer` / `AVPlayerItem` 验证外部 / 旧 item 与暂停 / stop 通知；`:276` 起覆盖会话身份、自然结束、idle stop 与定时停止。
 - `HttpTtsSessionTests.swift:103`：真实引擎、客户端和 URLSession，以 URLProtocol 控制迟到响应；覆盖停止取消、旧播放器身份、下载暂停、暂停期间失败及自然结束后恢复。真实音频字节解码，仅声音输出替换为确定性 Fake（`Tests/LegadoCoreTests/HttpTtsSessionTests.swift:259`、`:280`；`Tests/LegadoCoreTests/MediaStateMachineTests.swift:215`）。
 - `ReadAloudMapperTests.swift:5`。
-- 未覆盖系统实际发声、真实 HTTP 服务及真机后台音频；系统语音测试控制 synthesizer 投递，音频通知测试使用真实 item 手动投递结束通知（`Tests/LegadoCoreTests/MediaStateMachineTests.swift:34`、`:130`；`HttpTtsSessionTests.swift:69`）。UI 结构覆盖 `Tests/LegadoUITests/LegadoUITests.swift:502`、`:578`、`:772`、`:1766`。
+- 未覆盖系统实际发声、真实 HTTP 服务及真机后台音频；系统语音测试控制 synthesizer 投递，音频通知测试使用真实 item 手动投递结束通知（`Tests/LegadoCoreTests/MediaStateMachineTests.swift:34`、`:130`；`HttpTtsSessionTests.swift:69`）。UI 结构覆盖 `Tests/LegadoUITests/LegadoUITestsFeatureFlows.swift:58`、`Tests/LegadoUITests/LegadoUITestsPhase1.swift:144`、`Tests/LegadoUITests/LegadoUITestsReaderRegression.swift:220`。
 
 ## 9. 关键锚点
 

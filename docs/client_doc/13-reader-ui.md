@@ -35,6 +35,6 @@
 ## 5. 回归与限制
 
 - Core 测试覆盖分页范围、页码映射、章节 feed 代次、正文请求门、续章许可、点击区与进度映射（`Tests/LegadoCoreTests/ReaderBookPaginationMapTests.swift:5`、`ReaderChapterStateTests.swift:26`、`ReaderTapAndProgressTests.swift:33`）。
-- UI 回归覆盖阅读设置 / TTS、目录与书签编辑、全书页码、点击进度、覆盖 / 无动画分页及双向滚动章节进度（`Tests/LegadoUITests/LegadoUITests.swift:578`、`:1648`、`:1674`、`:1717`、`:1744`、`:1765`、`:1836`）。
+- UI 回归覆盖阅读设置 / TTS、目录与书签编辑、全书页码、点击进度、覆盖 / 无动画分页及双向滚动章节进度（`Tests/LegadoUITests/LegadoUITestsFeatureFlows.swift:135`、`Tests/LegadoUITests/LegadoUITestsReaderRegression.swift:85`、`:111`、`:154`、`:181`、`:204`、`:275`）。
 - 阅读页快照覆盖混排浅色与大字号深色配置（`Tests/LegadoSnapshotTests/LegadoSnapshotTests.swift:127`、`:132`）。UI / 快照测试需保留模拟器默认签名和 App Group entitlement（`docs/client_doc/16-testing.md:15`）。
 - 分页目前在设置或内容变化时全量重算，尚无分页缓存；音量键翻页默认关闭，自动翻页按调用方轮询（`App/Views/Reader/ReaderView.swift:561`、`App/Views/Reader/ReaderVolumeKeyObserver.swift:8`、`Sources/LegadoCore/Reader/ReaderAutoPager.swift:18`）。
