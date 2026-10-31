@@ -13,11 +13,12 @@
 |---|---|---|---|---|
 | `.github/workflows/ci.yml` | push、pull request、手动 | GitHub `macos-26` | 否 | 运行 `scripts/ci.sh --skip-security-scan`；依赖审计由独立 workflow 覆盖 |
 | `.github/workflows/dependency-security.yml` | pull request、push、每周一、手动 | GitHub-hosted reusable workflow | 否 | PR 差异扫描；push、排程与手动触发全仓扫描 |
-| `.github/workflows/docs-gardening.yml` | 每周一、手动 | GitHub `ubuntu-24.04` | 否 | 检查文档链接、索引、源码锚点、新鲜度，并运行检查器回归测试 |
+| `.github/workflows/docs-gardening.yml` | 每周一、手动 | GitHub `ubuntu-24.04` | 否（只开 draft PR） | 权限 `contents: write`、`pull-requests: write`；检查文档链接、索引、源码锚点、新鲜度并运行门禁单测，发现漂移时在固定分支 `docs/drift-report` 生成报告并创建或更新 draft PR，不改动文档与源码 |
 | `scripts/hooks/pre-commit` | 本地提交前 | 本机 Python 与 Xcode 工具链 | 否 | 文档、架构、质量、门禁单测和改动 Swift 格式 |
 | `scripts/hooks/commit-msg` | 本地提交信息生成时 | 本机 Python | 否 | 检查 Conventional Commits 标题、正文、验证说明与测试状态标记 |
 | `scripts/hooks/pre-push` | 本地推送前 | 本机完整工具链、OSV Scanner 或 Docker | 否 | 执行 `scripts/ci.sh` 完整门禁 |
 | `scripts/check_docs.py` | pre-commit、CI | Python 标准库 | 否 | Markdown 链接、索引可达性、必需章节、模块文档新鲜度与源码行号锚点 |
+| `scripts/docs_drift_report.py` | 每周文档任务、手动 | Python 标准库 | 否 | 复用 `check_docs.lint` 的结果渲染 Markdown 漂移报告；`--dry-run` 只写 stdout，`--output` 落盘；无漂移时不产出报告并以 0 退出 |
 | `scripts/check_architecture.py`、`check_quality.py`、`check_coverage.py`、`lint_changed_swift.py` | pre-commit、CI | Python、选定 Xcode 工具链 | 否 | Xcode target 边界、Core UI 框架边界、T1–T8 品味规则、整体 / 关键域覆盖率与改动格式 |
 
 当前本地 Git 仓库位于 `harnessing` 分支，根提交 `4e9a85d` 导入现有工作区；未配置 remote，且没有可恢复的原始历史。以上 workflow / hook 结论同时依据当前文件扫描与版本库状态。
@@ -48,10 +49,20 @@ Tauri 项目专属的“是否生成 GitHub CI / 目标平台 / Release 直接�
 - 本地钩子：`scripts/install-hooks.sh`。
 - UI / 快照测试使用 Xcode 与 iOS Simulator，并保留默认签名和 App Group entitlement；不要设置 `CODE_SIGNING_ALLOWED=NO`。
 - 若 `xcode-select` 指向 CommandLineTools，完整门禁会优先选用 `/Applications/Xcode.app`，或提示设置 `DEVELOPER_DIR`。
-- 阶段 3–5 最新完整本地门禁（2026-10-31）为 **753 tests / 129 suites**、8,917 / 11,054 行（80.67%）；整体及 Data / Engine / Http / Parsers / Reader / WebBook / WebServer 域下限通过。OSV 扫描 4 个锁定包、未发现 advisory；iOS Simulator 通用 build 成功；确定性 UI 70/70、快照 6/6 通过。另有 6 个外网书源用例按门禁约定跳过，真机测试未运行。
+- 阶段 3–5 最新完整本地门禁（2026-11-01）为 **818 tests / 141 suites**、9,393 / 11,536 行（81.42%）；整体及 Data / Engine / Http / Media / Parsers / Reader / Tts / WebBook / WebServer 域下限通过。OSV 扫描 4 个锁定包、未发现 advisory；iOS Simulator 通用 build 成功；确定性 UI 76/76、快照 6/6 通过。另有 6 个外网书源用例按门禁约定跳过，真机测试未运行。
 
 ## 6. 当前 CI 决策
 
 按用户于 2026-10-31 的决定添加 GitHub Actions，范围为质量门禁、依赖漏洞扫描和定期文档新鲜度检查。项目为原生 iOS / SwiftPM + XcodeGen，因此不生成 Tauri 多平台打包、Release 或自动发布 workflow。
 
 触发条件、权限、Action SHA、门禁含义与修复指引见 [`quality-gates.md`](quality-gates.md)。仓库尚无 Git remote，当前只能在本地验证 workflow 文件与复用脚本；实际托管执行要等分支推送后确认。
+
+### 每周文档漂移报告（draft PR 试点）
+
+- 触发：`schedule` 每周一 08:29 UTC 与 `workflow_dispatch`；并发组 `docs-gardening` 串行执行，避免两次运行同时改写报告分支。签出固定使用 `ref: github.event.repository.default_branch`，手动触发也以默认分支为基准。
+- 权限：只用 `contents: write` 与 `pull-requests: write`，不额外声明其他权限。
+- 产物：先在 `$RUNNER_TEMP` 生成报告，只把 `.github/docs-drift/report.md` 写入固定分支 `docs/drift-report`，并在 draft PR 正文内嵌报告全文与复核要求。报告含生成日期、`scripts/check_docs.py` 源码指纹、仓库提交、失败项表格与逐条修复建议，由 `scripts/docs_drift_report.py` 的纯函数渲染，CLI 只负责采集与落盘。
+- 幂等：分支上的报告与本轮输出逐字节相同时跳过提交、推送与 PR 更新，只写 step summary；同一漂移复用同一个 draft PR（按 `docs/drift-report` 查已有 PR，命中则更新正文，否则新建 draft），不会重复开 PR；无漂移时不生成报告文件、不改动分支与 PR，任务以退出码 0 结束。
+- 边界：本任务只报告、不自动改文档。提交前用 `git diff --cached --name-only` 校验暂存区只含报告文件，出现其他路径立即失败；draft 状态与正文复核要求把修正留给维护者，修复提交走正常分支。
+- 本地 dry-run：`python3 -B scripts/docs_drift_report.py --dry-run` 只把报告写到 stdout、不落盘，`--output <path>` 落盘；退出码 0 表示无漂移、1 表示有漂移、2 表示参数或采集错误。注入漂移的验证方式是从 `git archive HEAD` 解出临时副本、改坏其中一个链接后运行，真实仓库不受影响。
+- 托管验证缺口：仓库尚无 remote，`git push` 到 `docs/drift-report`、`gh pr create --draft`、`GITHUB_TOKEN` 的写权限、分支保护是否允许 Actions 推送该分支，以及 draft PR 的实际渲染都未在托管 runner 上执行过；这些要等推送仓库后用 `workflow_dispatch` 手动触发一次才能确认。文档检查器的行内代码盲区已于 2026-11-01 修复：行内代码替换为等长空白，链接文字为行内代码时仍参与断链检查，行内代码里的示例链接不误报（`scripts/tests/test_check_docs.py`）。

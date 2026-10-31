@@ -6,24 +6,136 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: docs-gardening
+  cancel-in-progress: false
+
+env:
+  DRIFT_BRANCH: docs/drift-report
+  DRIFT_REPORT_PATH: .github/docs-drift/report.md
+  DRIFT_TITLE: 'docs(gardening): weekly documentation drift report'
 
 jobs:
   document-health:
     name: Document freshness and links
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - name: Check out source
+      - name: Check out the default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 1
 
       - name: Record Python version
         run: python3 --version
 
-      - name: Check documentation
-        run: python3 -B scripts/check_docs.py
+      - name: Test documentation checker and report renderer
+        run: python3 -B -m unittest discover -s scripts/tests -v
 
-      - name: Test documentation checker
-        run: python3 -B -m unittest scripts.tests.test_check_docs -v
+      - name: Generate drift report
+        id: drift
+        run: |
+          set -uo pipefail
+          report="$RUNNER_TEMP/docs-drift-report.md"
+          status=0
+          python3 -B scripts/docs_drift_report.py --output "$report" || status=$?
+          if [ "$status" -gt 1 ]; then
+            echo "::error::docs_drift_report.py failed with status $status"
+            exit "$status"
+          fi
+          if [ "$status" -eq 0 ]; then
+            echo "drift=false" >> "$GITHUB_OUTPUT"
+            echo "Documentation check passed: no drift and no report produced." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "drift=true" >> "$GITHUB_OUTPUT"
+          echo "report=$report" >> "$GITHUB_OUTPUT"
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the report branch
+        id: publish
+        if: steps.drift.outputs.drift == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          report="${{ steps.drift.outputs.report }}"
+          remote_report="$RUNNER_TEMP/remote-drift-report.md"
+          rm -f "$remote_report"
+
+          if git ls-remote --exit-code --heads origin "refs/heads/$DRIFT_BRANCH" >/dev/null 2>&1; then
+            git fetch --depth=1 origin "refs/heads/$DRIFT_BRANCH:refs/remotes/origin/$DRIFT_BRANCH"
+            if git show "origin/$DRIFT_BRANCH:$DRIFT_REPORT_PATH" > "$remote_report" 2>/dev/null; then
+              if cmp -s "$remote_report" "$report"; then
+                echo "changed=false" >> "$GITHUB_OUTPUT"
+                echo "Report unchanged: $DRIFT_BRANCH and its pull request stay as they are." >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+            fi
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$DRIFT_BRANCH"
+          mkdir -p "$(dirname "$DRIFT_REPORT_PATH")"
+          cp "$report" "$DRIFT_REPORT_PATH"
+          git add -- "$DRIFT_REPORT_PATH"
+          staged="$(git diff --cached --name-only)"
+          if [ "$staged" != "$DRIFT_REPORT_PATH" ]; then
+            echo "::error::the report branch may only add $DRIFT_REPORT_PATH, but staged: $staged"
+            exit 1
+          fi
+          git commit -F - <<'COMMIT_MESSAGE'
+          docs(gardening): refresh the documentation drift report
+
+          报告由 scripts/docs_drift_report.py 生成，只新增报告文件，不含文档或源码修改。
+          验证：python3 -B -m unittest discover -s scripts/tests；
+          python3 -B scripts/docs_drift_report.py --output <path>。
+          COMMIT_MESSAGE
+          git push --force origin "refs/heads/$DRIFT_BRANCH"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Open or update the draft pull request
+        if: steps.drift.outputs.drift == 'true' && steps.publish.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          report="${{ steps.drift.outputs.report }}"
+          body="$RUNNER_TEMP/pull-request-body.md"
+          {
+            echo "## 文档漂移（自动生成）"
+            echo
+            echo "每周文档检查发现漂移。本分支只新增报告文件 \`$DRIFT_REPORT_PATH\`，不改动任何源码或文档；修正必须由维护者手工完成并在评审中确认。"
+            echo
+            echo "- 报告分支：\`$DRIFT_BRANCH\`"
+            echo "- 报告生成：\`python3 -B scripts/docs_drift_report.py --output <path>\`"
+            echo "- 复核要求：逐条判断是文档缺陷还是检查器规则需要更新；合并前重新运行 \`python3 -B scripts/check_docs.py\`，并把修正提交到正常分支而不是本报告分支。"
+            echo
+            echo "---"
+            echo
+            cat "$report"
+          } > "$body"
+
+          existing="$(gh pr list --head "$DRIFT_BRANCH" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --title "$DRIFT_TITLE" --body-file "$body"
+            echo "Updated draft pull request #$existing." >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh pr create --draft \
+              --base "${{ github.event.repository.default_branch }}" \
+              --head "$DRIFT_BRANCH" \
+              --title "$DRIFT_TITLE" \
+              --body-file "$body"
+            echo "Opened a draft pull request from $DRIFT_BRANCH." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Fail the run while drift remains
+        if: steps.drift.outputs.drift == 'true'
+        run: |
+          echo "::error::Documentation drift detected. Review the draft pull request, repair the documents, then re-run this workflow."
+          exit 1
