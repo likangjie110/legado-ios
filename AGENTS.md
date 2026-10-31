@@ -14,6 +14,8 @@ legado-ios 是 legado Android 阅读 App 的 iOS 原生实现，使用 SwiftUI�
 ## 常用命令
 
 ```bash
+scripts/ci.sh
+scripts/install-hooks.sh
 swift build
 swift test
 python3 scripts/check_docs.py

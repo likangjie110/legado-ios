@@ -15,7 +15,7 @@ swift test --scratch-path .build-xcode list
 
 测试默认串行执行。共享 mock 状态的 suite 标记为 serialized；新增共享状态时沿用该隔离方式。保留命令真实退出码，例如不要用 `swift test | tail` 作为成功判据。
 
-生成覆盖率数据可使用 `swift test --scratch-path .build-xcode --enable-code-coverage`。随后用 `xcrun llvm-cov report` 检查 SwiftPM 输出的测试二进制与 profile；产物位置会随工具链变化，可先用 `find .build-xcode -name '*.xctest' -o -name 'default.profdata'` 定位。阶段 3/5 会固定可复现报告命令与覆盖率阈值。
+覆盖率门禁由完整本地流程执行：`swift test --enable-code-coverage --scratch-path .build-harness` 生成 SwiftPM LLVM 覆盖率报告，随后 `python3 -B scripts/check_coverage.py` 检查 `scripts/coverage-thresholds.json` 中的整体和关键域下限。报告缺失时先运行覆盖率测试；覆盖率低于门限时补充行为测试，只有新鲜报告证明基线变化后才调整阈值。
 
 ## App、Widget、Share 与 UI
 
@@ -53,10 +53,10 @@ python3 scripts/check_docs.py
 python3 -m unittest discover -s scripts/tests
 ```
 
-检查器校验 Markdown 链接、索引可达性、必需章节、源码行号和模块文档复核日期。当前由本地手动运行，阶段 3 将其纳入统一门禁。
+检查器校验 Markdown 链接、索引可达性、必需章节、源码行号和模块文档复核日期。完整门禁由 `scripts/ci.sh` 串联；逐项触发时机与修复方法见 [`quality-gates.md`](quality-gates.md)。
 
 ## 环境诊断与自动化状态
 
 若 Xcode 命令因 `xcode-select` 指向 CommandLineTools 而失败，应为该命令指定已安装的 Xcode Developer Directory。保持设置在命令或当前 shell 内，不修改用户启动文件。`Legado.xcodeproj` 是生成物；工程配置只改 `project.yml`。
 
-当前没有托管 CI 或 pre-commit hook。框架判定、发布现状与门禁进度见 [`CI.md`](CI.md)。
+pre-commit / pre-push hooks 由 `scripts/install-hooks.sh` 安装到当前仓库的本地 Git 配置。GitHub Actions 配置已版本化；当前本地分支未设置 remote，托管执行须等推送后验证。框架判定、发布现状与门禁进度见 [`CI.md`](CI.md)。

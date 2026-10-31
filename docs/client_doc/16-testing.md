@@ -1,7 +1,7 @@
 # 16 测试体系
 
-> 状态：当前入口、计数和 Core / App build 基线于 2026-10-31 核验；UI 全量、Release 与真机结果分别标注测试日期。
-> 来源：`Tests/`、`Package.swift`、`project.yml`、`docs/testing.md` 与当前命令输出。
+> 状态：当前入口、计数、门禁与 Core / App build 基线于 2026-10-31 核验；UI 全量、Release 与真机结果分别标注测试日期。
+> 来源：`Tests/`、`Package.swift`、`project.yml`、`scripts/`、`docs/testing.md` 与当前命令输出。
 > 维护：改测试结构、计数、门禁或失败状态后同批更新；文档入口见 `INDEX.md`。
 
 ## 1. 测试层级
@@ -27,6 +27,7 @@ Core 是日常主要验证入口。UI / 快照用例需保留模拟器默认签�
 ## 3. 最近实测基线
 
 - 2026-10-31：`swift test --scratch-path .build-xcode` → **746 tests / 127 suites 全通过**。
+- 2026-10-31：SwiftPM Core 覆盖率 → **8,816 / 10,954 executable lines，80.48%**；`scripts/check_coverage.py` 执行 80.0% 总下限及 Data / Engine / Http / Parsers / Reader / WebBook / WebServer 域下限。
 - 2026-10-31：`xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build` 在可用 Xcode Developer Directory 下 → **BUILD SUCCEEDED**，构建 App、Widget 与 Share。
 - 2026-10-31 未运行完整 UI / 快照套件、Release Core tests、外网书源或真机测试；不能将其他日期的结果当成本轮结果。
 - 2026-10-24 历史确定性 UI / 快照运行曾在排除六个书源外网用例后通过 70 个 UI 与 6 个快照。完整 76 个 UI 用例未由该次运行证明。
@@ -59,12 +60,17 @@ Core 是日常主要验证入口。UI / 快照用例需保留模拟器默认签�
 - 六个书源外网 UI 场景依赖镜像和公共网络；日常门禁应运行确定性离线套件，在线样本单独报告。相关方法见 `Tests/LegadoUITests/LegadoUITests.swift:250-400`。
 - 真机 AVSpeech / AVFoundation、后台任务实际唤醒、系统 Share 面板与权限路径仍需设备 / 系统环境验证。
 - `WebDavAutoBackup` 完整执行器、`WebServerController` 映射、损坏 zip 和多版本 Android 备份仍缺直接端到端覆盖。
-- 当前没有覆盖率报告、覆盖率阈值、架构结构测试或 CI 门禁；阶段 3 / 5 必须补齐并实测能拦截注入缺陷。
+- 2026-10-31 完整本地 CI 新鲜报告显示 Core 源码行为行覆盖率为 80.48%（8,816 / 10,954）；当前门禁阈值为总计 80.0%，关键域下限见 `scripts/coverage-thresholds.json`。阶段 5 会在 R1–R4 完成后复算并调整阈值，同时加入至少三处 mutation 验证。
+- 阶段 3 已加入 Xcode target / 产品导入结构检查、T1–T8 品味检查、Core UI 框架边界、覆盖率、文档检查、改动 Swift 格式、pre-commit / pre-push、OSV 与 GitHub Actions。门禁清单见 [`../quality-gates.md`](../quality-gates.md)。
+- GitHub Actions 文件已通过本地 YAML 解析，当前分支没有 remote，尚无 GitHub 托管运行结果。
 - Core pagination 将移除 UIKit / AppKit 字体构造；改动后重新运行 `PageLayoutEngineUnifiedTests`、Core 全量测试及 Reader UI / snapshots。
 
 ## 7. 常用命令
 
 ```bash
+scripts/ci.sh
+scripts/install-hooks.sh
+python3 -B scripts/check_coverage.py
 swift build
 swift test --scratch-path .build-xcode
 xcodegen generate
@@ -81,3 +87,5 @@ UI / snapshot tests must use simulator signing and the `group.io.legado.app` ent
 - `project.yml:187-200` — scheme build / test targets
 - `Tests/LegadoUITests/LegadoUITests.swift:5-31` — UI test launch setup
 - `Tests/LegadoSnapshotTests/LegadoSnapshotTests.swift:14` — snapshot viewport setup
+- `scripts/ci.sh:1`、`scripts/check_architecture.py:1`、`scripts/check_quality.py:1` — 本地构建、结构和品味门禁
+- `scripts/hooks/pre-commit:1`、`scripts/hooks/pre-push:1` — 提交与推送钩子

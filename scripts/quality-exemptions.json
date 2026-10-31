@@ -1,0 +1,147 @@
+{
+  "architectural_imports": [
+    {
+      "path": "Sources/LegadoCore/Reader/PageLayoutEngine.swift",
+      "module": "AppKit",
+      "count": 1,
+      "reason": "R1 temporarily retains the existing macOS font adapter until pagination measurement moves behind a Core-safe provider.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/Reader/PageLayoutEngine.swift",
+      "module": "UIKit",
+      "count": 1,
+      "reason": "R1 temporarily retains the existing iOS font adapter until pagination measurement moves behind a Core-safe provider.",
+      "expires": "2027-01-31"
+    }
+  ],
+  "file_sizes": [
+    {
+      "path": "Tests/LegadoUITests/LegadoUITests.swift",
+      "max_lines": 1945,
+      "reason": "T1 will split the existing UI test scenarios by product flow after the gate is established.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "App/Views/Phase3Views.swift",
+      "max_lines": 1356,
+      "reason": "R4 will separate the existing view responsibilities after the gate is established.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "App/Views/Reader/ReaderView.swift",
+      "max_lines": 1333,
+      "reason": "R1 will separate reader rendering and interaction responsibilities after the gate is established.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "App/Views/Reader/ReaderContainerView.swift",
+      "max_lines": 1086,
+      "reason": "R1 will separate reader assembly and state ownership after the gate is established.",
+      "expires": "2027-01-31"
+    }
+  ],
+  "unstructured_logs": [
+    {
+      "path": "App/AudioSessionManager.swift",
+      "count": 1,
+      "reason": "Keep the existing audio-session failure diagnostic during the first gate rollout; migrate it to structured logging in R4.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Tests/LegadoUITests/LegadoUITests.swift",
+      "count": 3,
+      "reason": "Keep existing WebServer UI diagnostics while T1 splits the test file; remove or replace them with XCTest attachments.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/Engine/LegadoScriptEngine.swift",
+      "count": 6,
+      "reason": "These existing rule-execution diagnostics need a Core-compatible structured diagnostic sink; tracked for R2.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/WebServer/LegadoWebServer.swift",
+      "count": 1,
+      "reason": "Keep the existing server-start diagnostic until the Core logging boundary is established in R4.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/Engine/DefaultJavaSourceBridge.swift",
+      "count": 1,
+      "reason": "The existing source-log bridge has no structured sink contract yet; migrate it with the R2 logging boundary.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/Parsers/ContentProcessor.swift",
+      "count": 1,
+      "reason": "Keep the existing replacement-rule diagnostic until Core logging and source.log behavior are aligned in R2.",
+      "expires": "2027-01-31"
+    }
+  ],
+  "untyped_json_parsing": [
+    {
+      "path": "Share/ShareViewController.swift",
+      "count": 1,
+      "reason": "The Share extension only checks whether pasted content is syntactically valid JSON; the host App performs typed import recognition before persistence.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/Engine/JsonPath.swift",
+      "count": 1,
+      "reason": "JsonPath intentionally exposes a dynamic JSON value tree because book-source rules address arbitrary keys; callers validate the requested path and result type.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/Engine/LegadoScriptEngine.swift",
+      "count": 2,
+      "reason": "These JSON round trips bridge already typed Swift arrays and dictionaries into JavaScriptCore-compatible Foundation values; they are not external input parsers.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/WebBook/BookSourceImporter.swift",
+      "count": 1,
+      "reason": "Nested rule JSON is retained as a dynamic value for Android-compatible source export; the outer source record and required identity are validated by the importer.",
+      "expires": "2027-01-31"
+    }
+  ],
+  "duplicate_helpers": [
+    {
+      "path": "App/Views/BookSourceEditView.swift",
+      "helper": "emptyToNil",
+      "duplicate_with": "App/Views/RssEditViews.swift",
+      "reason": "The two editors currently share the same small optional-string conversion; consolidate with the R4 view-support cleanup.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "App/Views/Media/MediaViews.swift",
+      "helper": "escapeHTML",
+      "duplicate_with": "App/Views/RssViews.swift",
+      "reason": "The media and RSS views contain identical HTML escaping helpers; consolidate with the R4 view-support cleanup.",
+      "expires": "2027-01-31"
+    }
+  ],
+  "unsafe_calls": [
+    {
+      "path": "Sources/LegadoCore/Engine/JsoupAnalyzer.swift",
+      "rule": "force_try",
+      "count": 2,
+      "reason": "Existing fallback parsing uses a constant empty document; replace the forced fallback with a non-crashing constructor in R2.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/Engine/AnalyzeRule.swift",
+      "rule": "force_try",
+      "count": 5,
+      "reason": "Existing regular expressions use fixed source literals; migrate construction to a non-forcing helper in R2.",
+      "expires": "2027-01-31"
+    },
+    {
+      "path": "Sources/LegadoCore/WebBook/AnalyzeUrl.swift",
+      "rule": "force_try",
+      "count": 3,
+      "reason": "Existing regular expressions use fixed source literals; migrate construction to a non-forcing helper in R2.",
+      "expires": "2027-01-31"
+    }
+  ]
+}

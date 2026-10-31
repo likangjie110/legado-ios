@@ -8,6 +8,7 @@
 - [Design documents](design-docs/index.md)
 - [Product specifications](product-specs/index.md)
 - [CI decisions and validation commands](CI.md)
+- [Quality gate inventory and local runner](quality-gates.md)
 - [Quality score and gaps](QUALITY_SCORE.md)
 
 ## Current execution and engineering references

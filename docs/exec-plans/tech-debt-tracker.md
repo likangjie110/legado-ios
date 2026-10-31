@@ -1,6 +1,6 @@
 # Harness 技术债台账
 
-> 状态：阶段 1 初始盘点（2026-10-31）。只登记有当前仓库证据的问题；未测量项明确标作未知，不推断为通过或失败。
+> 状态：阶段 3 更新（2026-10-31）。只登记有当前仓库证据的问题；未测量项明确标作未知，不推断为通过或失败。
 > 维护：每项修复后更新状态、验收证据；行为修复与行为变更必须分开提交。
 
 | ID | 标题 | 位置 | 类别 | 严重度 |
@@ -12,10 +12,10 @@
 | TD-SIZE-002 | 大型视图与依赖容器集中多项职责 | `App/Views/Phase3Views.swift:1`（1,356 行）；`App/DI/Container.swift:1`（757 行） | 复杂度 | P1 |
 | TD-SIZE-003 | UI 测试集中在单个大型文件，维护与场景隔离成本高 | `Tests/LegadoUITests/LegadoUITests.swift:1`（1,945 行） | 测试 / 复杂度 | P1 |
 | TD-SIZE-004 | 规则解析与 WebBook 编排是高行为风险的大型模块 | `Sources/LegadoCore/Engine/AnalyzeRule.swift:1`（768 行）；`Sources/LegadoCore/WebBook/WebBook.swift:1`（724 行） | 复杂度 | P1 |
-| TD-TEST-001 | iOS Core 测试 bundle 未纳入 Xcode scheme | `project.yml:193`；Core tests 当前由 SwiftPM `swift test` 运行 | 测试 | P1 |
+| TD-TEST-001 | iOS Core 测试 bundle 未纳入 Xcode scheme；SwiftPM 已指定为唯一 Core 测试入口 | `project.yml:193`、`scripts/ci.sh` | 测试 | P2 |
 | TD-TEST-002 | 外网书源与真机 / 系统集成场景无法作为稳定本地门禁 | `docs/client_doc/16-testing.md:6`（测试边界说明）；`docs/release-checklist.md` | 测试 | P1 |
-| TD-CI-001 | 基础构建、测试、架构与依赖门禁缺失 | 无 `.github/workflows/` 或提交 hooks；当前仅有本地文档检查器 | 流程 | P1 |
-| TD-SEC-001 | 依赖已知漏洞状态未经审计 | `Package.swift:19-24`；没有依赖审计配置或本轮漏洞扫描结果 | 安全 / 依赖 | P1 |
+| TD-CI-001 | GitHub-hosted 工作流尚无运行证据 | `.github/workflows/` 已配置；本地 `scripts/ci.sh` 通过；仓库无 remote | 流程 | P1 |
+| TD-SEC-001 | OSV 本地扫描通过，托管 PR / 定期扫描待首次推送验证 | `scripts/security_scan.sh`、`.github/workflows/dependency-security.yml` | 安全 / 依赖 | P2 |
 | TD-DOC-001 | Core 边界与测试现状文档需要统一并更新日期 | README、架构地图、Reader / 测试模块文档与检查器 | 文档 | P1 |
 | TD-METRIC-001 | 函数复杂度、重复率、深嵌套和动态性能没有统一基线 | 全仓；当前仅完成 Swift 文件行数盘点 | 复杂度 / 性能 | P2 |
 
@@ -84,14 +84,14 @@
 - **验收方式：** 规则解析、默认书源回归、详情重定向、搜索聚合测试通过；复杂度与重复指标改善。
 - **状态：** 待处理。
 
-### TD-TEST-001 — iOS Core 测试 target 不在 scheme
+### TD-TEST-001 — Core 测试入口统一使用 SwiftPM
 
 - **证据：** `project.yml:193` 明确说明 iOS `LegadoCoreTests` bundle 有 GRDB / ZIPFoundation 链接问题并暂不进入 scheme；`swift test` 可运行 Core 测试，本轮 746 / 127 通过。
-- **修复建议：** 阶段 3 评估是否有必要恢复 iOS Core test bundle；若没有明确需求，保留 SwiftPM 作为 Core 唯一入口并将架构规则覆盖到 `swift test`。
+- **修复建议：** 保留 SwiftPM `swift test` 作为 Core 唯一测试入口；将结构、质量和覆盖率检查接入统一 CI。Xcode scheme 继续负责 App、Widget、Share 与 UI / 快照构建。
 - **业务行为影响：** 无。
 - **关联批次：** Q1、T1。
 - **验收方式：** Core 测试入口在 `docs/CI.md` 和本地门禁中唯一、可复现；若恢复 Xcode target，则完整 scheme 构建与测试成功。
-- **状态：** 待处理。
+- **状态：** 已接受（阶段 3；统一入口已由 `scripts/ci.sh` 执行，Xcode Core test bundle 不再作为当前验收要求）。
 
 ### TD-TEST-002 — 网络与设备验证边界
 
@@ -102,23 +102,23 @@
 - **验收方式：** 门禁清楚区分离线 / 外网 / 真机层；离线主门禁不依赖不可控书源镜像；发布前设备清单有结果记录。
 - **状态：** 待处理。
 
-### TD-CI-001 — 自动化门禁缺失
+### TD-CI-001 — GitHub-hosted 工作流待验证
 
-- **证据：** `.github/workflows/` 和提交 hooks 仍不存在；阶段 2 新增的 `scripts/check_docs.py` 只覆盖文档完整性，尚无 Swift build / test、XcodeGen、架构或依赖审计门禁；`docs/CI.md` 记录当前状态。
-- **修复建议：** Q1 建立本地单命令门禁，再结合托管环境决定是否接 CI；包含 Swift build / test、XcodeGen 与 App build、文档、依赖审计和架构检查。
+- **证据：** `.github/workflows/ci.yml` 与 `dependency-security.yml`、本地脚本及 hooks 已建立；2026-10-31 `scripts/ci.sh` 全量通过，OSV 扫描 4 个锁定包无 advisory。当前无 Git remote，无法观察托管运行。
+- **修复建议：** 首次推送到 GitHub 后核验质量与依赖扫描 workflow；之后按 workflow 结果修复配置或环境差异。
 - **业务行为影响：** 无。
 - **关联批次：** Q1。
-- **验收方式：** 干净环境按文档执行成功；注入越层依赖、死链、超限文件能被门禁拦截并输出修复提示。
-- **状态：** 待处理。
+- **验收方式：** 本地 `scripts/ci.sh` 全量成功；故障注入单测拦截越层依赖、死链、超限文件并输出修复提示；GitHub 托管运行待 remote。
+- **状态：** 本地完成；托管执行待验证。
 
-### TD-SEC-001 — 依赖漏洞状态未知
+### TD-SEC-001 — 依赖扫描托管结果待观察
 
-- **证据：** `Package.swift:19-24` 声明 GRDB、SwiftSoup、Fuzi、ZIPFoundation；本轮静态密钥模式扫描未发现候选项，但没有执行依赖漏洞数据库检查。
-- **修复建议：** Q1 确认适用于 SwiftPM / Xcode 的可维护扫描方式，固定报告格式和更新频率；先审计锁定依赖，再决定是否升级。
+- **证据：** 本地 OSV Scanner 扫描 `Package.resolved` 中的 4 个锁定包，未发现 advisory；PR 差异扫描、push、每周排程和手动 workflow 已配置，托管执行尚未发生。
+- **修复建议：** 首次 GitHub 托管运行后检查 PR / 全量扫描结果；发现 advisory 时再立项评估升级与兼容性。
 - **业务行为影响：** 仅审计无行为影响；依赖升级须单独验证解析、备份和数据库行为。
 - **关联批次：** Q1；如发现漏洞，按实际风险另立修复项。
 - **验收方式：** 依赖清单与漏洞报告可复现；未处理项含严重度、影响版本与处置理由。
-- **状态：** 待处理（未知状态不代表已发现漏洞）。
+- **状态：** 本地扫描通过；托管验证待首次推送。
 
 ### TD-DOC-001 — 架构与测试文档口径漂移
 
@@ -127,13 +127,13 @@
 - **业务行为影响：** 无。
 - **关联批次：** D1。
 - **验收方式：** 对齐后的陈述与源码一致；索引和行号检查通过；测试日期与引用日志一致。
-- **状态：** 已完成（阶段 2；2026-10-31 抽查 README、总览、Reader、测试模块与依赖关系；文档检查覆盖 61 篇 Markdown，单测 7/7 通过）。
+- **状态：** 已完成（阶段 2；2026-10-31 抽查 README、总览、Reader、测试模块与依赖关系；阶段 3 检查覆盖 62 篇 Markdown，脚本单测 30/30 通过）。
 
 ### TD-METRIC-001 — 复杂度、重复与性能基线缺失
 
-- **证据：** 本轮采集 Swift 文件行数和项目结构；没有运行函数级复杂度、重复代码、动态性能或依赖漏洞审计工具。
-- **修复建议：** Q1 选择可在本地稳定运行的分析器；记录工具版本、扫描范围与误报处理。阶段 4 前冻结基线，不以行数单独判断拆分收益。
+- **证据：** 阶段 3 建立 800 行文件限额与精确重复 private helper 检查，当前有 2 对既存 helper 获得限期豁免；全仓函数复杂度、深嵌套和动态性能尚未量化。
+- **修复建议：** R1–R4 按域记录改造前后的文件行数、函数长度 / 分支与重复 helper 数；用前后测试验证接口拆分与行为守恒，不把单一行数当作复杂度结论。
 - **业务行为影响：** 无。
 - **关联批次：** Q1，之后按 R1-R4 排序。
 - **验收方式：** 同一工具可重跑并产生基线报告；每个重构域有可比较的前后数值。
-- **状态：** 待处理。
+- **状态：** 部分完成；阶段 4 继续采集分域前后指标。

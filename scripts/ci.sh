@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SKIP_SECURITY_SCAN=0
+for argument in "$@"; do
+    case "$argument" in
+        --skip-security-scan) SKIP_SECURITY_SCAN=1 ;;
+        *) echo "Unknown argument: $argument" >&2; exit 2 ;;
+    esac
+done
+cd "$ROOT"
+
+if [[ -z "${DEVELOPER_DIR:-}" ]]; then
+    selected_developer_dir="$(xcode-select -p 2>/dev/null || true)"
+    if [[ "$selected_developer_dir" == *CommandLineTools* ]]; then
+        for candidate in /Applications/Xcode.app/Contents/Developer /Applications/Xcode-beta.app/Contents/Developer; do
+            if [[ -x "$candidate/usr/bin/xcodebuild" ]]; then
+                export DEVELOPER_DIR="$candidate"
+                break
+            fi
+        done
+    fi
+fi
+
+if [[ -z "${DEVELOPER_DIR:-}" && "${selected_developer_dir:-}" == *CommandLineTools* ]]; then
+    echo "xcode-select points to CommandLineTools; set DEVELOPER_DIR to an installed Xcode Developer directory." >&2
+    exit 2
+fi
+if [[ -n "${DEVELOPER_DIR:-}" && "$DEVELOPER_DIR" == *CommandLineTools* ]]; then
+    echo "DEVELOPER_DIR points to CommandLineTools; set it to an installed Xcode Developer directory." >&2
+    exit 2
+fi
+if ! command -v xcodebuild >/dev/null 2>&1 || ! command -v xcodegen >/dev/null 2>&1; then
+    echo "Xcode and XcodeGen are required; install Xcode, select it with xcode-select, and install XcodeGen with brew install xcodegen." >&2
+    exit 2
+fi
+if ! xcrun --find swift-format >/dev/null 2>&1; then
+    echo "swift-format is unavailable in the selected Xcode toolchain; select an Xcode installation that includes it." >&2
+    exit 2
+fi
+
+printf 'Using Xcode: '
+xcodebuild -version
+
+if [[ "$SKIP_SECURITY_SCAN" == 0 ]]; then
+    echo "==> Dependency vulnerability scan"
+    scripts/security_scan.sh
+fi
+
+echo "==> Documentation checks and checker tests"
+python3 -B scripts/check_docs.py
+python3 -B -m unittest discover -s scripts/tests -v
+
+echo "==> Architecture and quality checks"
+python3 -B scripts/check_architecture.py
+python3 -B scripts/check_quality.py
+python3 -B scripts/lint_changed_swift.py
+
+echo "==> SwiftPM build and tests"
+swift build --scratch-path .build-harness
+swift test --enable-code-coverage --scratch-path .build-harness
+python3 -B scripts/check_coverage.py --report .build-harness/out/Products/Debug/codecov/LegadoCore.json
+
+echo "==> XcodeGen and iOS Simulator build"
+xcodegen generate
+xcodebuild -scheme Legado \
+    -destination 'generic/platform=iOS Simulator' \
+    -derivedDataPath .build-harness/DerivedData \
+    build
+
+echo "All local quality gates passed."

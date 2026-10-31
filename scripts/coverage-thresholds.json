@@ -1,0 +1,12 @@
+{
+  "overall_percent": 80.0,
+  "critical_domains": {
+    "Data": 67.0,
+    "Engine": 76.0,
+    "Http": 66.0,
+    "Parsers": 81.0,
+    "Reader": 90.0,
+    "WebBook": 84.0,
+    "WebServer": 65.0
+  }
+}

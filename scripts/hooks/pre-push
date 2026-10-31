@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT"
+while read -r local_ref local_sha remote_ref remote_sha; do
+    if [[ -z "${CI_DIFF_BASE:-}" ]]; then
+        if [[ -n "$remote_sha" && "$remote_sha" != "0000000000000000000000000000000000000000" ]]; then
+            export CI_DIFF_BASE="$remote_sha"
+        elif [[ -n "$local_sha" ]] && parent="$(git rev-parse "$local_sha^" 2>/dev/null)"; then
+            export CI_DIFF_BASE="$parent"
+        fi
+    fi
+done
+exec "$ROOT/scripts/ci.sh"

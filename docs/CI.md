@@ -11,10 +11,12 @@
 
 | 文件 | 触发条件 | 覆盖平台 | 是否自动发布 | 备注 |
 |---|---|---|---|---|
-| 未发现 `.github/workflows/` | — | — | 否 | 仓库当前没有 GitHub Actions workflow |
-| 未发现 pre-commit / pre-push hooks | — | — | 否 | 没有可发现的本地提交门禁配置 |
-| `scripts/check_docs.py` 与标准库单测 | 本地手动运行 | 任意可用 Python 3 环境 | 否 | 校验 Markdown 链接、索引可达性、必需章节、模块文档新鲜度与源码行号锚点；尚未接入 CI |
-| 其他项目级 lint / format / 提交钩子 | 未发现 | — | 否 | Swift 与 Xcode 门禁在阶段 3 建立 |
+| `.github/workflows/ci.yml` | push、pull request、手动 | GitHub `macos-26` | 否 | 运行 `scripts/ci.sh --skip-security-scan`；依赖审计由独立 workflow 覆盖 |
+| `.github/workflows/dependency-security.yml` | pull request、push、每周一、手动 | GitHub-hosted reusable workflow | 否 | PR 差异扫描；push、排程与手动触发全仓扫描 |
+| `scripts/hooks/pre-commit` | 本地提交前 | 本机 Python 与 Xcode 工具链 | 否 | 文档、架构、质量、门禁单测和改动 Swift 格式 |
+| `scripts/hooks/pre-push` | 本地推送前 | 本机完整工具链、OSV Scanner 或 Docker | 否 | 执行 `scripts/ci.sh` 完整门禁 |
+| `scripts/check_docs.py` | pre-commit、CI | Python 标准库 | 否 | Markdown 链接、索引可达性、必需章节、模块文档新鲜度与源码行号锚点 |
+| `scripts/check_architecture.py`、`check_quality.py`、`check_coverage.py`、`lint_changed_swift.py` | pre-commit、CI | Python、选定 Xcode 工具链 | 否 | Xcode target 边界、Core UI 框架边界、T1–T8 品味规则、整体 / 关键域覆盖率与改动格式 |
 
 当前本地 Git 仓库位于 `harnessing` 分支，根提交 `4e9a85d` 导入现有工作区；未配置 remote，且没有可恢复的原始历史。以上 workflow / hook 结论同时依据当前文件扫描与版本库状态。
 
@@ -31,17 +33,23 @@ Tauri 项目专属的“是否生成 GitHub CI / 目标平台 / Release 直接�
 | 问题 | 用户回答 | 时间 |
 |---|---|---|
 | 是否生成 Tauri GitHub 打包 / Release workflow | 不适用：非 Tauri | 2026-10-31 |
-| 基础 lint / test / build 门禁 | 阶段 3 规划与确认 | 待定 |
+| 非 Tauri GitHub Actions 基础质量与依赖检查 | 添加 GitHub Actions；仅覆盖质量门禁与依赖安全扫描 | 2026-10-31 |
 
 ## 5. 当前可复现的本地验证
 
-- Core：`swift build`、`swift test`。
-- iOS 工程：`xcodegen generate` 后运行 `xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build`。
+- 完整本地门禁：`scripts/ci.sh`。
+- Core：`swift build --scratch-path .build-harness`、`swift test --enable-code-coverage --scratch-path .build-harness`、`python3 -B scripts/check_coverage.py`。
+- iOS 工程：`xcodegen generate` 后运行 `xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' -derivedDataPath .build-harness/DerivedData build`。
 - 文档：`python3 scripts/check_docs.py`、`python3 -m unittest discover -s scripts/tests`。
+- 架构与品味规则：`python3 scripts/check_architecture.py`、`python3 scripts/check_quality.py`、`python3 scripts/lint_changed_swift.py`。
+- 依赖漏洞：`scripts/security_scan.sh`；使用本机 `osv-scanner` 或 Docker 中固定版本 OSV Scanner。
+- 本地钩子：`scripts/install-hooks.sh`。
 - UI / 快照测试使用 Xcode 与 iOS Simulator，并保留默认签名和 App Group entitlement；不要设置 `CODE_SIGNING_ALLOWED=NO`。
-- 本机 `xcode-select` 若指向 CommandLineTools，需先使用可用的 Xcode Developer Directory；阶段 3 应把环境前置条件写成可诊断的检查。
-- 本轮实测：Core 746 tests / 127 suites 通过；iOS Simulator 通用 build 成功。未运行 UI 全量、外网书源或真机测试。
+- 若 `xcode-select` 指向 CommandLineTools，完整门禁会优先选用 `/Applications/Xcode.app`，或提示设置 `DEVELOPER_DIR`。
+- 本轮门禁基线：Core 测试全套通过；覆盖率报告 8,816 / 10,954 行（80.48%），门禁 floor 为整体 80.0% 及 Data 67%、Engine 76%、Http 66%、Parsers 81%、Reader 90%、WebBook 84%、WebServer 65%。OSV 扫描 4 个锁定包、未发现 advisory；iOS Simulator 通用 build 成功。完整 CI 运行结果记录在当前执行计划；未运行 UI 全量、外网书源或真机测试。
 
-## 6. 阶段 3 待定工作
+## 6. 当前 CI 决策
 
-依据非 Tauri 规则，阶段 3 继续审计并落地基础质量门禁：本地 Swift build / test、XcodeGen 与 App build、文档链接和结构校验、架构边界、文件 / 函数复杂度、依赖漏洞扫描，以及可复现的合并检查。文档检查脚本已建成但尚未接入 CI；托管 CI 方案在阶段 3 按仓库实际托管环境确定，不生成 Tauri 打包或 Release 流水线。
+按用户于 2026-10-31 的决定添加 GitHub Actions，范围为质量门禁与依赖漏洞扫描。项目为原生 iOS / SwiftPM + XcodeGen，因此不生成 Tauri 多平台打包、Release 或自动发布 workflow。
+
+触发条件、权限、Action SHA、门禁含义与修复指引见 [`quality-gates.md`](quality-gates.md)。仓库尚无 Git remote，当前只能在本地验证 workflow 文件与复用脚本；实际托管执行要等分支推送后确认。
