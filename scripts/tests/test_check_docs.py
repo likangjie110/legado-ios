@@ -103,6 +103,36 @@ class CheckDocsTests(unittest.TestCase):
             self.assertTrue(any("broken Markdown link" in issue for issue in issues))
             self.assertTrue(any("outside 1-1" in issue for issue in issues))
 
+    def test_link_text_in_inline_code_is_still_checked(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_repo(root)
+            (root / "ARCHITECTURE.md").write_text(
+                "# Architecture\n## Product and build shape\n## Dependency direction\n"
+                "## Core domains\n## Reader pagination seam\n## Verification map\n"
+                "[`missing.md`](missing.md)\n",
+                encoding="utf-8",
+            )
+
+            issues = lint(root, today=date(2026, 10, 31))
+
+            self.assertTrue(any("broken Markdown link 'missing.md'" in issue for issue in issues))
+
+    def test_example_links_inside_inline_code_are_ignored(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_repo(root)
+            (root / "ARCHITECTURE.md").write_text(
+                "# Architecture\n## Product and build shape\n## Dependency direction\n"
+                "## Core domains\n## Reader pagination seam\n## Verification map\n"
+                "示例写法：`[x](missing.md)`\n",
+                encoding="utf-8",
+            )
+
+            issues = lint(root, today=date(2026, 10, 31))
+
+            self.assertFalse(any("broken Markdown link" in issue for issue in issues), issues)
+
     def test_reports_missing_source_anchor_target(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

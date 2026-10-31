@@ -104,7 +104,10 @@ def prose_text(content: str) -> str:
 
 
 def link_text(content: str) -> str:
-    return INLINE_CODE.sub("", prose_text(content))
+    # 行内代码替换为等长空格而不是删除：
+    # 1) 链接文字本身是行内代码（`[`a.md`](b.md)`）时仍能匹配到目标地址；
+    # 2) 行内代码里写的示例链接不会进入断链检查。
+    return INLINE_CODE.sub(lambda match: " " * len(match.group(0)), prose_text(content))
 
 
 def heading_names(content: str) -> set[str]:
