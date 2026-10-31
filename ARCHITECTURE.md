@@ -25,7 +25,7 @@ The Share target compiles `Sources/LegadoCore/Data/ShareImportInbox.swift` direc
 - Core feature domains depend on Core data, HTTP, parser, and rule abstractions. Feature code reads and writes persisted data through Repository types and the shared `AppDatabase` (`Sources/LegadoCore/Data/Database.swift:9-18`, `Sources/LegadoCore/Data/Repositories/BookRepository.swift:5`).
 - `App/DI/Container.swift` is the composition root: it creates repositories and connects them to App-facing services (`App/DI/Container.swift:7-18`). App views call these interfaces; domain behavior stays in Core.
 - Share accepts text or one URL and writes a task through the shared Foundation inbox implementation; the App consumes the task and owns database import (`Share/ShareViewController.swift:117`, `Sources/LegadoCore/Data/ShareImportInbox.swift:8`, `App/DI/Container.swift:236-240`).
-- No cyclic package dependency is declared. Phase 3 architecture checks must enforce the allowed imports rather than rely on this visual map.
+- No cyclic package dependency is declared. `scripts/check_architecture.py` enforces the allowed target and import edges; update its rules and tests with any approved boundary change.
 
 ## Core domains
 

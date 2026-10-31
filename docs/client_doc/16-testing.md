@@ -27,7 +27,7 @@ Core 是日常主要验证入口。UI / 快照用例需保留模拟器默认签�
 ## 3. 最近实测基线
 
 - 2026-10-31：`scripts/ci.sh` → **753 tests / 129 suites 全通过**。
-- 2026-10-31：SwiftPM Core 覆盖率 → **8,919 / 11,054 executable lines，80.69%**；`scripts/check_coverage.py` 执行 80.0% 总下限及 Data / Engine / Http / Parsers / Reader / WebBook / WebServer 域下限。
+- 2026-10-31：SwiftPM Core 覆盖率 → **8,917 / 11,054 executable lines，80.67%**；`scripts/check_coverage.py` 执行 80.0% 总下限及 Data / Engine / Http / Parsers / Reader / WebBook / WebServer 域下限。
 - 2026-10-31：`scripts/ci.sh` 中的 XcodeGen 与 `xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build` 在 Xcode 27.1 下通过，构建 App、Widget 与 Share。
 - 2026-10-31：T1 拆分后重新执行 `xcodebuild build-for-testing`，默认模拟器签名下 UI 与快照 target 构建成功。
 - 2026-10-31：iPhone 18 Pro（iOS 27.0）确定性 UI **70/70 通过**；随后数据库失败重试用例单独复跑 **1/1 通过**。运行排除六个依赖公共镜像或网络状态的书源用例。
@@ -62,7 +62,7 @@ Core 是日常主要验证入口。UI / 快照用例需保留模拟器默认签�
 - 六个书源外网 UI 场景依赖镜像和公共网络；`scripts/ci.sh` 排除这些用例并运行 70 个确定性 UI 测试及 6 个快照，在线样本单独报告。相关方法见 `Tests/LegadoUITests/LegadoUITestsSourceAndNetwork.swift:94-239` 与 `Tests/LegadoUITests/LegadoUITestsPhase1.swift:150-179`。
 - 真机 AVSpeech / AVFoundation、后台任务实际唤醒、系统 Share 面板与权限路径仍需设备 / 系统环境验证。
 - `WebDavAutoBackup` 完整执行器、`WebServerController` 映射、损坏 zip 和多版本 Android 备份仍缺直接端到端覆盖。
-- 2026-10-31 本地覆盖率报告显示 Core 源码行为行覆盖率为 80.69%（8,919 / 11,054）；当前门禁阈值为总计 80.0%，关键域下限见 `scripts/coverage-thresholds.json`。
+- 2026-10-31 本地覆盖率报告显示 Core 源码行为行覆盖率为 80.67%（8,917 / 11,054）；当前门禁阈值为总计 80.0%，关键域下限见 `scripts/coverage-thresholds.json`。
 - 阶段 5 mutation 审计通过：`scripts/mutation_smoke.sh` 在临时副本中故意破坏 RuleAnalyzer 诊断、WebServer 负数 `Content-Length` 校验和 Android 备份无效成员校验，三处均由 Core 测试检测到失败；日志目录由脚本输出。
 - 阶段 3 已加入 Xcode target / 产品导入结构检查、T1–T8 品味检查、Core UI 框架边界、覆盖率、文档检查、改动 Swift 格式、pre-commit / pre-push、OSV 与 GitHub Actions。门禁清单见 [`../quality-gates.md`](../quality-gates.md)。
 - GitHub Actions 文件已通过本地 YAML 解析，当前分支没有 remote，尚无 GitHub 托管运行结果。

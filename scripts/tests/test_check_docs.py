@@ -13,7 +13,7 @@ class CheckDocsTests(unittest.TestCase):
         (root / "docs/design-docs").mkdir(parents=True)
         (root / "docs/product-specs").mkdir(parents=True)
         (root / "docs/client_doc").mkdir(parents=True)
-        (root / "docs/exec-plans/active").mkdir(parents=True)
+        (root / "docs/exec-plans/completed").mkdir(parents=True)
 
         (root / "AGENTS.md").write_text(
             "# Agents\n## 从这里开始\n## 常用命令\n## 代码地图\n"
@@ -30,8 +30,9 @@ class CheckDocsTests(unittest.TestCase):
             "[Architecture](../ARCHITECTURE.md)\n[Design](design-docs/index.md)\n"
             "[Product](product-specs/index.md)\n[CI](CI.md)\n[Quality](QUALITY_SCORE.md)\n"
             "## Current execution and engineering references\n[Testing](testing.md)\n"
-            "[Modules](client_doc/INDEX.md)\n[Plan](exec-plans/active/harness-migration.md)\n"
-            "[Debt](exec-plans/tech-debt-tracker.md)\n## Current module documentation\n"
+            "[Modules](client_doc/INDEX.md)\n[Plan](exec-plans/completed/harness-migration-2026-10-31.md)\n"
+            "[Debt](exec-plans/tech-debt-tracker.md)\n"
+            "[Rules](exec-plans/completed/harness-2026-10-31.md)\n## Current module documentation\n"
             "## Planning and historical records\n",
             encoding="utf-8",
         )
@@ -55,9 +56,14 @@ class CheckDocsTests(unittest.TestCase):
         (root / "docs/client_doc/INDEX.md").write_text(
             "# Module index\n## 阅读顺序\n## 与 docs/ 其他文档的关系\n", encoding="utf-8"
         )
-        (root / "docs/exec-plans/active/harness-migration.md").write_text(
+        (root / "docs/exec-plans/completed/harness-migration-2026-10-31.md").write_text(
             "# Plan\n## 项目概况\n## 现状诊断\n## 改造批次划分\n"
             "## 五阶段任务拆解\n## 进度与决策日志\n",
+            encoding="utf-8",
+        )
+        (root / "docs/exec-plans/completed/harness-2026-10-31.md").write_text(
+            "# Harness rules archive\n"
+            "> 一次性施工图，已竣工归档。常驻规范见 AGENTS.md / core-beliefs.md / ARCHITECTURE.md。\n",
             encoding="utf-8",
         )
         (root / "docs/exec-plans/tech-debt-tracker.md").write_text(
@@ -160,6 +166,17 @@ class CheckDocsTests(unittest.TestCase):
             )
 
             self.assertTrue(any("exceeds 200 lines" in issue for issue in lint(root, today=date(2026, 10, 31))))
+
+    def test_requires_archive_notice(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_repo(root)
+            archive = root / "docs/exec-plans/completed/harness-2026-10-31.md"
+            archive.write_text("# Harness rules archive\n", encoding="utf-8")
+
+            issues = lint(root, today=date(2026, 10, 31))
+
+            self.assertTrue(any("missing the required archive notice" in issue for issue in issues))
 
 
 if __name__ == "__main__":

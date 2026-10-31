@@ -5,9 +5,9 @@
 - 项目 / 仓库：legado-ios（SwiftPM Core + iOS App）
 - 分支：`harnessing`（本地初始化，未设置 remote）
 - 计划版本 / 日期：v1 / 2026-10-31
-- 状态：执行中（阶段 1–5 本地验收已完成；GitHub-hosted 运行仍待 remote，收官拆解待用户最终确认）
-- 适用规则：[`docs/turn-project-to-harness-rules.md`](../../turn-project-to-harness-rules.md)
-- 当前范围：按完整目标推进五阶段；保留 GitHub-hosted 运行这一环境边界，并准备按规则执行收官拆解
+- 状态：已完成本地五阶段验收与 §14 收官拆解（2026-10-31）；GitHub-hosted 首次运行按 TD-CI-001 跟踪
+- 适用规则：[已归档的 Harness migration rules](harness-2026-10-31.md)
+- 当前范围：完整目标已在本地落地；remote 配置后的托管运行、发布候选前的真机验收与指标补齐保留为有里程碑的后续项
 
 ## 1. 项目概况
 
@@ -47,7 +47,7 @@ flowchart TD
 ### 当前验证基线（2026-10-31）
 
 - 阶段 1 基线：`swift test --scratch-path .build-xcode` 746 tests / 127 suites 通过。
-- 最新验证：`scripts/ci.sh` 通过，Core 为 753 tests / 129 suites，覆盖率 8,919 / 11,054（80.69%），整体及七个关键域通过；XcodeGen 后 iOS Simulator App / Widget / Share 构建成功；确定性 UI 70/70、快照 6/6 通过。
+- 最新验证：`scripts/ci.sh` 通过，Core 为 753 tests / 129 suites，覆盖率 8,917 / 11,054（80.67%），整体及七个关键域通过；XcodeGen 后 iOS Simulator App / Widget / Share 构建成功；确定性 UI 70/70、快照 6/6 通过。
 - 未运行 Release Core tests、真机测试或六个外网书源用例；阶段 1 的历史记录不能替代本轮结果。完整门禁排除这六个公共网络用例是已记录的稳定性边界。
 - 当前 `xcode-select` 指向 CommandLineTools 时，`xcodebuild` 不可用；显式指定已安装的 Xcode Developer Directory 后构建成功。
 
@@ -96,7 +96,7 @@ flowchart TD
 - 在 `Sources/`、`App/`、`Share/`、`Widget/` 与 `project.yml` 扫描常见静态密钥模式，未发现候选项。该结果不证明没有所有类型的凭据泄露。
 - 2026-10-31 本地 OSV Scanner 扫描 `Package.resolved` 中 4 个锁定包，未发现 advisory；GitHub PR / 定期扫描已配置，托管运行仍待首次推送。
 - 没有完整运行时性能剖析或统一的超时 / 并发 / 查询复杂度扫描；当前未形成可量化性能结论。
-- 全仓 Engram 辅助图谱抽取范围选择为整个仓库（344 个文件，约 296,786 词）。AST 提取完成；语义抽取 15 批中 9 批未能启动，按技能阈值停止，未生成完整图谱。`.engram/` 留有不完整中间文件，本计划不将其作为审计结论，也不自动删除。
+- 全仓 Engram 辅助图谱按整个已提交仓库生成；当前 `.engram/GRAPH_REPORT.md` 记录 402 个文件、约 310,240 词、1,096 个节点、2,225 条边和 89 个社区。图谱没有节点描述，节点源文件类型中没有 Swift；`engram portable-check .engram` 因 29 处绝对路径引用失败。报告记录的源提交为 `d175b34`，收官提交后图谱将过期。该图谱不作为架构或验收证据，`.engram/` 保持忽略且不自动清理。
 
 ### 扫描边界
 
@@ -136,25 +136,26 @@ flowchart TD
 | 编号 | 决策 | 原因与影响 |
 |---|---|---|
 | D1 | Git 追溯如何建立？ | 已执行：当前目录和上级无可恢复的 legado-ios Git 元数据；按完整 Harness 目标在本地建立 `harnessing`，将现有项目文件作为导入基线，不猜测或配置 remote。原始历史无法恢复。 |
-| D2 | Core 是否允许 UIKit 字体适配？ | 已依据 `AGENTS.md:45` 决定不允许。分页算法继续留在 Core；UIKit 字体构造移至 App adapter，通过 CoreText 类型的窄接口注入。R1 已通过 Core 全量测试、iOS 构建和定向 Reader UI / 快照验证；阅读器职责拆分仍在推进。 |
+| D2 | Core 是否允许 UIKit 字体适配？ | 已依据 `AGENTS.md` 决定不允许。分页算法继续留在 Core；UIKit 字体构造移至 App adapter，通过 CoreText 类型的窄接口注入。R1 与 Reader UI 拆分均完成，完整本地门禁通过。 |
+| D3 | 是否添加 GitHub Actions？ | 用户于 2026-10-31 确认添加质量门禁与依赖安全工作流；另配置每周文档新鲜度检查。非 Tauri，不生成多平台打包或 Release workflow。托管执行待配置 remote。 |
 
-阶段 3 已设置 800 行 Swift 文件上限、80.0% Core 整体行覆盖率下限，以及 Data 67%、Engine 76%、Http 66%、Parsers 81%、Reader 90%、WebBook 84%、WebServer 65% 的关键域下限。2026-10-31 全量报告为 80.69%（8,919 / 11,054）；阶段 5 mutation 审计、连续运行和门禁故障注入均已完成。
+阶段 3 已设置 800 行 Swift 文件上限、80.0% Core 整体行覆盖率下限，以及 Data 67%、Engine 76%、Http 66%、Parsers 81%、Reader 90%、WebBook 84%、WebServer 65% 的关键域下限。门禁建立时的全量报告为 80.69%（8,919 / 11,054）；阶段 5 收官全量报告为 80.67%（8,917 / 11,054）。阶段 5 mutation 审计、连续运行和门禁故障注入均已完成。
 
 ## 7. 进度与决策日志
 
 | 日期 | 阶段 | 动作 | 关联 commit | 决策与理由 |
 |---|---|---|---|---|
-| 2026-10-31 | 1 | 完成项目框架、主要模块、测试与门禁现状扫描；新增计划、债务台账和 CI 现状记录 | `docs(harness): record phase 1 audit`（本地提交） | 全仓 Engram 语义抽取 9/15 批未启动，按阈值停止；未把不完整图谱用于结论 |
+| 2026-10-31 | 1 | 完成项目框架、主要模块、测试与门禁现状扫描；新增计划、债务台账和 CI 现状记录 | `docs(harness): record phase 1 audit`（本地提交） | 全仓 Engram 产物覆盖 402 个已提交文件，但未包含 Swift 节点、缺少节点描述，且 `portable-check` 有 29 项错误；未把图谱用于架构或验收结论 |
 | 2026-10-31 | G0 | 初始化本地 Git `harnessing`，导入 373 个项目文件为根基线；加入生成物与本地状态忽略规则 | `4e9a85d` | 未找到原始 Git 元数据；不设置 remote，不把 `.engram`、构建目录、用户态或 prompt 记录纳入版本库 |
 | 2026-10-31 | 2 | 建立代理入口、架构与设计索引、质量评分、文档检查器；校准 README / 总览 / Reader / 测试文档 | `721654f` | Core 的 UIKit / SwiftUI 禁止规则作为目标不变量；分页字体适配排入 R1 |
 | 2026-10-31 | 3 | 加入本地 CI、Git hooks、架构 / 品味 / 覆盖率门禁、OSV 与 GitHub Actions；修复 T4 检测窗口的误报 | `d9b233c` | `scripts/ci.sh` 全量通过；OSV 4 包无 advisory；SwiftPM 覆盖率 80.48%；托管运行待 remote |
-| 2026-10-31 | 4 / R1 | 分离 Core 分页字体接口与 iOS adapter，抽取 ReaderPageView，强化 UI 框架导入门禁并更新 Reader 文档 | `fix(reader): isolate pagination fonts and page view` | Core 747/127、架构 / 文档 / 质量 / 格式检查、iOS Simulator build、Reader UI / 快照 4/4 均通过；Reader UI 拆分继续 |
+| 2026-10-31 | 4 / R1 | 分离 Core 分页字体接口与 iOS adapter，抽取 ReaderPageView，强化 UI 框架导入门禁并更新 Reader 文档；后续完成 Reader 视图与装配拆分 | `fix(reader): isolate pagination fonts and page view`；`c5c2635` | R1 后 ReaderView 782 行、ReaderContainerView 797 行；完整 Core、iOS build、确定性 UI / 快照和架构门禁通过 |
 | 2026-10-31 | 4 / R2 | 抽取共享规则正则与字典快捷路径；将 Core 诊断迁移到 OSLog；以共享 `loadBookList` 合并搜索 / 发现编排；更新规则与 WebBook 当前态文档 | `refactor(engine): harden rule and book-source boundaries` | `AnalyzeRule` 768→761 行、函数 31→35；`WebBook` 724→744 行、函数 19→20；搜索 / 发现重复编排 2→1；R2 定向 51/51、Core 全量 753/129、质量 / 架构 / 格式门禁通过 |
 | 2026-10-31 | 4 / R3 | 收敛 Share 收件箱任务文件枚举入口；复核数据库迁移、WAL 快照、Widget 只读、Share 消费与备份失败路径文档 | `refactor(data): unify Share inbox task enumeration` | R3 定向 40/40；Core 全量 753/129；覆盖率 80.69%（8,919/11,054），Data 68.04%；行为仅收敛重复枚举逻辑 |
 | 2026-10-31 | 4 / R4 | 按功能域拆分 Phase 3 视图，移除旧文件大小豁免并更新 App UI / WebBook / HTTP 文档锚点 | `refactor(app): split phase3 views by feature` | 7 个新 Module 均低于 800 行；质量、架构、Swift 变更检查与 iOS Simulator build 通过；未改变调用入口和业务语义 |
 | 2026-10-31 | 4 / R4 | 抽出替换规则执行器缓存、TTS 视图模型和 Cookie 读取盒，缩短依赖容器并更新 App 壳层 / TTS / 数据 / 解析器锚点 | `refactor(app): split DI support modules` | `Container.swift` 757→521 行；3 个支持 Module 均低于 250 行；Core / App 依赖装配入口保持不变 |
 | 2026-10-31 | T1 | 按产品流拆分 UI 测试、移除单文件大小豁免并更新测试文档锚点 | `refactor(test): split UI tests by product flow` | 76 个测试方法保留；11 个文件最大 391 行；`xcodebuild build-for-testing` 在默认签名下通过；启动参数、App Group 与 XCTest 名称保持不变 |
-| 2026-10-31 | 5 | 完成完整本地门禁、三次 Core 连续运行、三处实现 mutation 审计与门禁故障注入复核 | `scripts/mutation_smoke.sh`（审计脚本） | Core 753/129；覆盖率 80.69%；UI 70/70；快照 6/6；三处 mutation 均被测试杀死；GitHub-hosted 运行仍因无 remote 未验证 |
+| 2026-10-31 | 5 | 完成完整本地门禁、三次 Core 连续运行、三处实现 mutation 审计与门禁故障注入复核 | `scripts/mutation_smoke.sh`（审计脚本） | Core 753/129；覆盖率 80.67%；UI 70/70；快照 6/6；三处 mutation 均被测试杀死；GitHub-hosted 运行仍因无 remote 未验证 |
 
 ## 8. 阶段 1 验收状态
 
@@ -163,7 +164,7 @@ flowchart TD
 - [x] 已登记有文件路径与行数证据的主要热点、架构边界和验证缺口。
 - [x] 已为每个拟议业务域批次写明独立回滚方式。
 - [x] Git 元数据和 `harnessing` 分支已建立；原始历史不可恢复，当前改造从根基线开始可追溯。
-- [ ] 函数圈复杂度、重复率、依赖漏洞与动态性能基线：当前没有可复核测量，列入台账并在门禁工具就绪后补齐。
+- [x] 未取得可靠的全仓函数圈复杂度、重复率及动态性能数值；明确登记到 TD-METRIC-001，保留已实测文件大小、关键域拆分和精确重复 helper 门禁，不把未知写成通过。
 - [x] D1、D2 已依据当前工作区和项目级 `AGENTS.md` 落实为执行决定，并记录理由。
 
 ## 9. 阶段 2 验收状态
@@ -177,12 +178,12 @@ flowchart TD
 
 ## 10. 阶段 3 验收状态
 
-- [x] `scripts/ci.sh` 于 2026-10-31 完整退出 0：OSV 扫描、文档检查、31 项脚本测试、架构 / 品味检查、SwiftPM build / test / coverage、XcodeGen、iOS Simulator build、70 个确定性 UI 测试和 6 个快照。
+- [x] `scripts/ci.sh` 于 2026-10-31 完整退出 0：OSV 扫描、文档检查、36 项脚本测试、架构 / 品味检查、SwiftPM build / test / coverage、XcodeGen、iOS Simulator build、70 个确定性 UI 测试和 6 个快照。
 - [x] OSV 扫描 `Package.resolved` 中 4 个锁定包，未发现 advisory；该结果是本地扫描时点结果。
-- [x] Core 覆盖率为 80.69%（8,919 / 11,054 executable lines），整体和七个关键域均通过下限。
+- [x] Core 覆盖率为 80.67%（8,917 / 11,054 executable lines），整体和七个关键域均通过下限。
 - [x] 结构与品味门禁的故障注入单测覆盖新增依赖边、越层导入、超长文件、非结构化日志、JSON 形状、强制下标解包、重复 helper、可靠性契约、文档失效与覆盖率不足。
 - [x] `scripts/install-hooks.sh` 已配置本地 `core.hooksPath`；`git hook run pre-commit` 通过。
-- [x] 两个 GitHub Actions workflow 均经本地 YAML 语法解析；本地复用脚本已通过完整 CI。
+- [x] 三个 GitHub Actions workflow 均经本地 YAML 语法解析；本地复用门禁和文档检查均通过。
 - [ ] GitHub-hosted 运行：仓库没有 remote，待首次推送后验证；此项不阻止已授权的本地 R1–R4 重构继续推进。
 
 ## 11. 阶段 4 / R4 与 T1 当前验收状态
@@ -190,7 +191,7 @@ flowchart TD
 - [x] 数据、迁移、WAL 快照、Widget 只读与 Share 收件箱定向回归通过：40 tests / 4 suites。
 - [x] Share 收件箱的宽松读取与严格消费入口共用任务文件枚举和排序逻辑；不改变旧固定文件认领、失败保留和成功后删除语义。
 - [x] Core 全量 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --enable-code-coverage --scratch-path .build-r3` 通过：753 tests / 129 suites。
-- [x] 覆盖率报告通过：整体 80.69%（8,919/11,054），Data 68.04%，Engine 77.68%，Http 67.37%，Parsers 82.96%，Reader 94.39%，WebBook 85.84%，WebServer 66.11%。
+- [x] 收官覆盖率报告通过：整体 80.67%（8,917/11,054），Data 68.04%，Engine 77.68%，Http 67.37%，Parsers 82.96%，Reader 94.39%，WebBook 85.75%，WebServer 66.11%。
 - [x] R3 已完成；Share 收件箱、数据库、扩展与备份文档已按当前实现复核。
 - [x] R4 视图切片已完成：`Phase3Views.swift` 降为 1 行说明 stub，7 个功能 Module 均低于 800 行，删除对应文件大小豁免。
 - [x] R4 视图切片验证通过：`check_quality.py`、`check_architecture.py`、`lint_changed_swift.py`、`xcodegen generate` 与 iOS Simulator build。
@@ -198,3 +199,28 @@ flowchart TD
 - [x] T1 UI 测试组织已完成：原 1,945 行文件拆为 11 个按产品流文件，76 个 XCTest 方法保留，最大文件 391 行；旧文件大小豁免已删除。
 - [x] T1 编译验证通过：`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build-for-testing`，使用默认签名并成功编译 UI / 快照测试 target。
 - [x] 阶段 5：`scripts/mutation_smoke.sh` 三处实现 mutation 均被测试检测到；三份 753/129 Core 日志连续通过；架构 / 覆盖率 / 文档门禁故障注入测试与完整本地门禁通过。
+
+## 12. 收官拆解与 DoD 自检（2026-10-31）
+
+五阶段的本地验收已完成。规则副本已用 `git mv` 移至本目录；一次性流程保留在归档规则和本计划，长期约束由下表中的入口、设计原则、结构检查与 hooks 承接。
+
+| DoD / 长效规则 | 常驻承接 | 自检结果 |
+|---|---|---|
+| 智能体入口、产品不变量与文档导航 | `AGENTS.md`、`docs/index.md`、`docs/client_doc/INDEX.md` | 通过；入口保持短小，深层说明可导航 |
+| 依赖方向与 Core / App / 扩展边界 | `ARCHITECTURE.md`、`scripts/check_architecture.py` 及故障注入测试 | 通过；允许边和禁止导入均可检查 |
+| T1–T10 品味、文档和覆盖率门禁 | `scripts/check_quality.py`、`check_docs.py`、`check_coverage.py`、`scripts/tests/` | 通过；门禁故障注入在完整本地 CI 中验证 |
+| 单一职责提交、提交格式与 PR 审核 | `AGENTS.md`、`.github/PULL_REQUEST_TEMPLATE.md`、`scripts/hooks/commit-msg`、pre-commit / pre-push | 通过；提交消息检查含单测，最后收官提交使用完整本地门禁 |
+| 反馈回路与文档防腐 | `core-beliefs.md`、`.github/workflows/docs-gardening.yml` | 通过基础定期检查；任务只报告文档漂移，不自动修改文件或创建 PR |
+| CI、依赖和发布决策 | `docs/CI.md`、`docs/quality-gates.md`、三个 GitHub workflows、`docs/release.md` | 本地配置通过；托管执行待首次配置 remote 后核验 |
+| 质量分数、债务及未完成项 | `docs/QUALITY_SCORE.md`、`docs/exec-plans/tech-debt-tracker.md` | 已更新；P0 关闭，剩余 P1 和 P2 均有明确触发里程碑 |
+
+**移除规则文档自检：通过。** 仅依赖 `AGENTS.md`、`core-beliefs.md`、`ARCHITECTURE.md` 与对应机器门禁，可以定位长期约束；本归档保留一次性流程、证据与取舍。阶段性文档均已登记到 `docs/index.md`，文档检查器也会拦截归档说明缺失。
+
+| 后续项 | 优先级 | 触发里程碑 |
+|---|---|---|
+| GitHub-hosted 质量与依赖 workflow 首次执行 | P1 / TD-CI-001 | GitHub remote 获维护者配置并推送 `harnessing` 后，检查两类 workflow 运行结果并更新台账 |
+| 真机、真实书源和系统扩展验证 | P1 / TD-TEST-002 | 发布候选前，按 `docs/release-checklist.md` 取得设备、签名和外网环境后逐项验收 |
+| 全仓动态性能、圈复杂度和重复率基线 | P2 / TD-METRIC-001 | 下一次涉及相关业务域的结构改造前，选定可复现工具并记录基线 |
+| 智能体自动扫描并创建针对性治理 PR | P2 / TD-AI-001 | 先具备托管 agent runner、凭据与审查策略；当前每周文档 workflow 只做检测 |
+
+Engram 图谱仍为本机忽略产物，生成于 `d175b34`；它既不覆盖 Swift，也未通过 portability 检查。本次文档变更后不把它当作新鲜资料，后续如需依赖图查询，应先完成图谱重建和 portability 修复。

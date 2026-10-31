@@ -13,13 +13,11 @@
 
 ## Current execution and engineering references
 
-- [Active Harness migration](exec-plans/active/harness-migration.md)
 - [Technical debt tracker](exec-plans/tech-debt-tracker.md)
 - [Module document index](client_doc/INDEX.md)
 - [Development and test setup](testing.md)
 - [Release preparation](release.md)
 - [Release checklist](release-checklist.md)
-- [Stored project Harness rules](turn-project-to-harness-rules.md)
 - [New-project Harness rules](new-project-harness-rules.md)
 
 ## Current module documentation
@@ -28,6 +26,8 @@ The numbered modules are indexed at [client_doc/INDEX.md](client_doc/INDEX.md). 
 
 ## Planning and historical records
 
+- [Completed Harness migration plan](exec-plans/completed/harness-migration-2026-10-31.md)
+- [Archived Harness migration rules](exec-plans/completed/harness-2026-10-31.md)
 - [Roadmap](roadmap.md)
 - [Gap analysis](gap-analysis.md)
 - [Migration map](migration-map.md)

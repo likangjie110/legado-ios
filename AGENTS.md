@@ -7,7 +7,7 @@ legado-ios 是 legado Android 阅读 App 的 iOS 原生实现，使用 SwiftUI�
 - 分层、模块关系与允许的依赖方向：[`ARCHITECTURE.md`](ARCHITECTURE.md)
 - 长期架构原则：[`docs/design-docs/core-beliefs.md`](docs/design-docs/core-beliefs.md)
 - 文档入口：[`docs/index.md`](docs/index.md)
-- 当前改造计划与债务：[`docs/exec-plans/active/harness-migration.md`](docs/exec-plans/active/harness-migration.md)、[`docs/exec-plans/tech-debt-tracker.md`](docs/exec-plans/tech-debt-tracker.md)
+- 技术债与待办：[`docs/exec-plans/tech-debt-tracker.md`](docs/exec-plans/tech-debt-tracker.md)
 - 构建与 CI 决定：[`docs/CI.md`](docs/CI.md)
 - 按业务域查模块文档：[`docs/client_doc/INDEX.md`](docs/client_doc/INDEX.md)
 
@@ -53,6 +53,8 @@ Core 日常测试走 SwiftPM。App、Widget、Share 改动需运行 Xcode build�
 - 书源类型读取映射为 3→0、4→3；导出保留源值。重构保持这些既有业务行为。
 - 生成的 `Legado.xcodeproj`、构建缓存、`.engram/` 和用户态文件不入版本库；忽略规则见 `.gitignore`。
 - 修 bug、变更产品行为与纯重构分别登记、分别提交；完成的检查必须来自本轮命令输出。
+- 每个提交使用 Conventional Commits 标题，正文说明动机、影响和验证命令；按单一职责拆分。提交信息由 `scripts/hooks/commit-msg` 检查，完整规则见 [PR 模板](.github/PULL_REQUEST_TEMPLATE.md)。
+- 无法从代码、文档和测试证据确定的产品语义，先记录并向用户确认；重构先建立回归护栏并保持行为不变。
 
 ## 文档和计划
 

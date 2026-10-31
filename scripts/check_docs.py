@@ -18,6 +18,9 @@ SOURCE_ANCHOR = re.compile(
     r"(?P<path>(?:[\w.+-]+/)*[\w.+-]+\.(?:swift|md|sql|yml|yaml|plist|json|strings|sh|py|entitlements)):(?P<start>\d+)(?:-(?P<end>\d+))?"
 )
 MAX_MODULE_DOC_AGE_DAYS = 45
+ARCHIVE_NOTICE = (
+    "> 一次性施工图，已竣工归档。常驻规范见 AGENTS.md / core-beliefs.md / ARCHITECTURE.md。"
+)
 
 REQUIRED_HEADINGS = {
     "AGENTS.md": ("从这里开始", "常用命令", "代码地图", "必须保持的不变量", "文档和计划"),
@@ -47,7 +50,7 @@ REQUIRED_HEADINGS = {
     "docs/QUALITY_SCORE.md": ("Rubric", "Current baseline", "Recalculation"),
     "docs/testing.md": ("Core", "App、Widget、Share 与 UI", "文档检查"),
     "docs/client_doc/INDEX.md": ("阅读顺序", "与 docs/ 其他文档的关系"),
-    "docs/exec-plans/active/harness-migration.md": (
+    "docs/exec-plans/completed/harness-migration-2026-10-31.md": (
         "项目概况",
         "现状诊断",
         "改造批次划分",
@@ -153,6 +156,12 @@ def lint(root: Path, today: date | None = None) -> list[str]:
         for heading in required:
             if heading not in present:
                 issues.append(f"{relative}: missing required section '{heading}'; restore the section and its current guidance.")
+
+    archive = root / "docs/exec-plans/completed/harness-2026-10-31.md"
+    if archive.is_file() and ARCHIVE_NOTICE not in archive.read_text(encoding="utf-8").splitlines()[:3]:
+        issues.append(
+            "docs/exec-plans/completed/harness-2026-10-31.md: missing the required archive notice near the title; add the notice required by the Harness closeout rule."
+        )
 
     graph: dict[Path, set[Path]] = {}
     for path in files:

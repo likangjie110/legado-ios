@@ -1,0 +1,29 @@
+name: Documentation gardening
+
+on:
+  schedule:
+    - cron: '29 8 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  document-health:
+    name: Document freshness and links
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - name: Record Python version
+        run: python3 --version
+
+      - name: Check documentation
+        run: python3 -B scripts/check_docs.py
+
+      - name: Test documentation checker
+        run: python3 -B -m unittest scripts.tests.test_check_docs -v
