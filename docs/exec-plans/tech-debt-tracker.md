@@ -106,7 +106,7 @@
 
 ### TD-CI-001 — GitHub-hosted 工作流待验证
 
-- **证据：** `.github/workflows/ci.yml` 与 `dependency-security.yml`、本地脚本及 hooks 已建立；2026-11-01 将分支推送到私有仓库 `likangjie110/legado-ios` 后，托管 CI 与 Dependency security 均实际运行。托管 CI 暴露并修复了五类仅在托管环境出现的问题：locale 相关排序断言、SwiftPM 覆盖率报告路径差异、en_US runner 下 UI 测试语言回退、元素树遍历竞态、滚动模式阅读器识别；Dependency security 连续成功，CI 最终运行 run 41280797250 通过（37m1s）。
+- **证据：** `.github/workflows/ci.yml` 与 `dependency-security.yml`、本地脚本及 hooks 已建立；2026-11-01 将分支推送到私有仓库 `likangjie110/legado-ios` 后，托管 CI 与 Dependency security 均实际运行。托管 CI 暴露并修复了五类仅在托管环境出现的问题：locale 相关排序断言、SwiftPM 覆盖率报告路径差异、en_US runner 下 UI 测试语言回退、元素树遍历竞态、滚动模式阅读器识别；代码版本 `3321335` 的 CI run 41280797250 通过（37m1s），Dependency security 连续成功。随后仅文档变更的提交 `b81bac3` 触发的 CI 与 Dependency security 在 1–4 秒内失败且 job 0 steps、无日志，判断为 GitHub 账户 Actions 配额/计费限制而非代码问题；待配额恢复后重跑该提交。
 - **修复建议：** 后续推送继续观察托管运行；新增工作流或平台行为变化时按 run 结果修正。
 - **里程碑：** 已记录质量与依赖安全 workflow 的运行结果，并同步 `docs/QUALITY_SCORE.md`。
 - **业务行为影响：** 无；修复集中在校验脚本、测试基线与 CI 配置。
