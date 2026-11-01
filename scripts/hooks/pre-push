@@ -5,9 +5,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 while read -r local_ref local_sha remote_ref remote_sha; do
     if [[ -z "${CI_DIFF_BASE:-}" ]]; then
-        if [[ -n "$remote_sha" && "$remote_sha" != "0000000000000000000000000000000000000000" ]]; then
+        # 只有远端提交是本分支祖先时，才能把远端 SHA 当作 diff 基线；
+        # 无共同祖先（如从工作区导入的新基线）时只检查工作区改动，避免把历史文件误判为本次改动。
+        if [[ -n "$remote_sha" && "$remote_sha" != "0000000000000000000000000000000000000000" ]] \
+            && git merge-base --is-ancestor "$remote_sha" HEAD 2>/dev/null; then
             export CI_DIFF_BASE="$remote_sha"
-        elif [[ -n "$local_sha" ]] && parent="$(git rev-parse "$local_sha^" 2>/dev/null)"; then
+        elif [[ -n "$local_sha" ]] && parent="$(git rev-parse "$local_sha^" 2>/dev/null)" \
+            && git merge-base --is-ancestor "$parent" HEAD 2>/dev/null; then
             export CI_DIFF_BASE="$parent"
         fi
     fi
