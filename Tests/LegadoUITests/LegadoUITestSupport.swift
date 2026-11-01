@@ -29,6 +29,11 @@ final class LegadoUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-uitest-reset", "-uitest-no-welcome"]
         app.launch()
+        // 托管 runner 冷启动明显慢于本地；Tab 栏是所有用例的公共入口。
+        // 失败时输出元素树，便于区分「启动慢」与「停在欢迎/错误页」。
+        XCTAssertTrue(
+            app.tabBars.firstMatch.waitForExistence(timeout: 30),
+            "Tab 栏未出现；app=\(app.debugDescription)")
     }
 
     // MARK: - 导航辅助
@@ -36,7 +41,7 @@ final class LegadoUITests: XCTestCase {
     /// 我的 Tab → 书源管理（滚动查找）
     func openSourceManagement() {
         let myTab = app.tabBars.buttons["我的"]
-        XCTAssertTrue(myTab.waitForExistence(timeout: 10), "我的 Tab 未出现")
+        XCTAssertTrue(myTab.waitForExistence(timeout: 30), "我的 Tab 未出现")
         myTab.tap()
         let text = app.staticTexts["书源管理"].firstMatch
         XCTAssertTrue(scrollUntilFound(text), "书源管理入口未出现")
@@ -47,7 +52,7 @@ final class LegadoUITests: XCTestCase {
     /// 我的 Tab → 指定设置入口（支持滚动查找）
     func openSettingsEntry(_ name: String) {
         let myTab = app.tabBars.buttons["我的"]
-        XCTAssertTrue(myTab.waitForExistence(timeout: 10), "我的 Tab 未出现")
+        XCTAssertTrue(myTab.waitForExistence(timeout: 30), "我的 Tab 未出现")
         myTab.tap()
         let text = app.staticTexts[name].firstMatch
         XCTAssertTrue(scrollUntilFound(text), "设置入口「\(name)」未出现")
