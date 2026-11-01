@@ -48,7 +48,7 @@ extension LegadoUITests {
     func testDeepLinkConfirmDialog() throws {
         app.terminate()
         app.launchArguments = [
-            "-uitest-reset", "-uitest-no-welcome",
+            "-uitest-reset", "-uitest-no-welcome", "-AppleLanguages", "(zh-Hans)",
             "-uitest-deeplink", "legado://open?url=https://example.com",
         ]
         app.launch()

@@ -4,11 +4,11 @@ extension LegadoUITests {
     /// S4 语言切换：`-app_language en` 首启写持久域 AppleLanguages，二次启动读英文 → 断言英文 Tab 与入口文案
     func testEnglishLanguageSwitch() throws {
         // 首次启动：写入 app_language/AppleLanguages（en）
-        app.launchArguments = ["-uitest-no-welcome", "-app_language", "en"]
+        app.launchArguments = ["-uitest-no-welcome", "-app_language", "en", "-AppleLanguages", "(en)"]
         app.launch()
         app.terminate()
         // 二次启动：按持久域 AppleLanguages=en 解析
-        app.launchArguments = ["-uitest-no-welcome"]
+        app.launchArguments = ["-uitest-no-welcome", "-AppleLanguages", "(en)"]
         app.launch()
 
         // 英文 Tab 标签（"我的" → "Me"）
@@ -27,10 +27,13 @@ extension LegadoUITests {
     /// 数据库清空由 setUp 的 `-uitest-reset` 启动完成，此处首启只播种 + 写 en。
     func relaunchEnglish(_ seeds: [String]) {
         app.terminate()
-        app.launchArguments = ["-uitest-no-welcome", "-app_language", "en"] + seeds
+        app.launchArguments =
+            [
+                "-uitest-no-welcome", "-app_language", "en", "-AppleLanguages", "(en)",
+            ] + seeds
         app.launch()
         app.terminate()
-        app.launchArguments = ["-uitest-no-welcome"]
+        app.launchArguments = ["-uitest-no-welcome", "-AppleLanguages", "(en)"]
         app.launch()
     }
 
@@ -325,7 +328,7 @@ extension LegadoUITests {
     /// 首启流程：隐私协议 → 同意 → 欢迎页 → 开始使用（确定性）
     func testWelcomePage() throws {
         app.terminate()
-        app.launchArguments = ["-uitest-reset"]  // 无 -uitest-no-welcome：隐私协议 → 欢迎页
+        app.launchArguments = ["-uitest-reset", "-AppleLanguages", "(zh-Hans)"]  // 无 -uitest-no-welcome：隐私协议 → 欢迎页
         app.launch()
         XCTAssertTrue(app.navigationBars["隐私与免责声明"].waitForExistence(timeout: 10), "隐私协议未显示")
         app.buttons["同意并继续"].tap()

@@ -27,7 +27,7 @@ final class LegadoUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-uitest-reset", "-uitest-no-welcome"]
+        app.launchArguments = ["-uitest-reset", "-uitest-no-welcome", "-AppleLanguages", "(zh-Hans)"]
         app.launch()
         // 托管 runner 冷启动明显慢于本地；Tab 栏是所有用例的公共入口。
         // 失败时输出元素树，便于区分「启动慢」与「停在欢迎/错误页」。
@@ -62,7 +62,7 @@ final class LegadoUITests: XCTestCase {
     /// 以额外启动参数重新启动 App（种子数据）
     func relaunch(with extraArguments: [String]) {
         app.terminate()
-        app.launchArguments = ["-uitest-reset", "-uitest-no-welcome"] + extraArguments
+        app.launchArguments = ["-uitest-reset", "-uitest-no-welcome", "-AppleLanguages", "(zh-Hans)"] + extraArguments
         app.launch()
     }
 

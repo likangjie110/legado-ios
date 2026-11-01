@@ -13,7 +13,7 @@ extension LegadoUITests {
         XCTAssertTrue(failure.waitForExistence(timeout: 5))
         XCTAssertFalse(app.tabBars.buttons["书架"].exists)
         app.terminate()
-        app.launchArguments = ["-uitest-no-welcome"]
+        app.launchArguments = ["-uitest-no-welcome", "-AppleLanguages", "(zh-Hans)"]
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["书架"].waitForExistence(timeout: 10))
     }
