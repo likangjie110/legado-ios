@@ -106,7 +106,7 @@
 
 ### TD-CI-001 — GitHub-hosted 工作流待验证
 
-- **证据：** `.github/workflows/ci.yml` 与 `dependency-security.yml`、本地脚本及 hooks 已建立；2026-10-31 `scripts/ci.sh` 全量通过，OSV 扫描 4 个锁定包无 advisory。当前无 Git remote，无法观察托管运行。
+- **证据：** `.github/workflows/ci.yml` 与 `dependency-security.yml`、本地脚本及 hooks 已建立；2026-11-01 将分支推送到私有仓库 `likangjie110/legado-ios` 后，托管 CI 与 Dependency security 均开始实际运行。托管 CI 暴露并修复了三类本地未触发的问题：locale 相关排序断言、SwiftPM 覆盖率报告路径差异、以及 en_US runner 下 UI 测试语言回退。Dependency security 已连续成功；CI 最终运行状态见本条更新。
 - **修复建议：** 首次推送到 GitHub 后核验质量与依赖扫描 workflow；之后按 workflow 结果修复配置或环境差异。
 - **里程碑：** GitHub remote 配置并首次推送 `harnessing` 后，记录质量与依赖安全 workflow 的运行结果，并据此更新本台账和 `docs/QUALITY_SCORE.md`。
 - **业务行为影响：** 无。
@@ -116,12 +116,12 @@
 
 ### TD-SEC-001 — 依赖扫描托管结果待观察
 
-- **证据：** 本地 OSV Scanner 扫描 `Package.resolved` 中的 4 个锁定包，未发现 advisory；PR 差异扫描、push、每周排程和手动 workflow 已配置，托管执行尚未发生。
-- **修复建议：** 首次 GitHub 托管运行后检查 PR / 全量扫描结果；发现 advisory 时再立项评估升级与兼容性。
+- **证据：** 本地 OSV Scanner 扫描 `Package.resolved` 中的 4 个锁定包，未发现 advisory；托管 PR 差异扫描、push、每周排程和手动 workflow 已配置。2026-11-01 首次推送 `harnessing` 后，Dependency security 工作流在 GitHub 托管 runner 上两次执行成功（run 41269697385、41269934569），全量扫描未发现 advisory。
+- **修复建议：** 托管扫描已建立基线；新依赖或 advisory 出现时按 PR/排程结果评估升级与兼容性。
 - **业务行为影响：** 仅审计无行为影响；依赖升级须单独验证解析、备份和数据库行为。
 - **关联批次：** Q1；如发现漏洞，按实际风险另立修复项。
 - **验收方式：** 依赖清单与漏洞报告可复现；未处理项含严重度、影响版本与处置理由。
-- **状态：** 本地扫描通过；托管验证待首次推送。
+- **状态：** 已完成（2026-11-01）；本地与托管扫描均无 advisory。
 
 ### TD-DOC-001 — 架构与测试文档口径漂移
 

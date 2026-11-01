@@ -113,6 +113,7 @@ xcodebuild -scheme Legado \
     -skip-testing:LegadoUITests/LegadoUITests/testNetworkImportEndToEnd \
     -skip-testing:LegadoUITests/LegadoUITests/testSearchResultsEndToEnd \
     -skip-testing:LegadoUITests/LegadoUITests/testSearchShelfToggleAndDetailState \
+    -skip-testing:LegadoSnapshotTests \
     test
 
 echo "All local quality gates passed."

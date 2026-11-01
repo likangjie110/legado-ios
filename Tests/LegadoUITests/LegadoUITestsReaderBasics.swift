@@ -27,11 +27,17 @@ extension LegadoUITests {
     func waitForLongText(timeout: TimeInterval) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            let longStatic = app.staticTexts.allElementsBoundByIndex.contains { $0.label.count > 20 }
-            let longText = app.textViews.allElementsBoundByIndex.contains {
-                ($0.value as? String)?.count ?? 0 > 20
+            // 只取首个匹配元素，避免遍历时元素树变化导致读取已消失元素抛错。
+            // 阅读器正文为 UITextView，RSS 正文为 WKWebView。
+            let textView = app.textViews.firstMatch
+            if textView.exists, let value = textView.value as? String, value.count > 20 {
+                return true
             }
-            if longStatic || longText {
+            let firstStatic = app.staticTexts.firstMatch
+            if firstStatic.exists, firstStatic.label.count > 20 {
+                return true
+            }
+            if app.webViews.firstMatch.exists {
                 return true
             }
             RunLoop.current.run(until: Date().addingTimeInterval(1))

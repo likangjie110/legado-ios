@@ -23,13 +23,15 @@ extension LegadoUITests {
 
     /// 取最长正文 staticText 的 label（正文变化检测）
     private func longestTextLabel() -> String {
+        // 只读首个元素，避免慢 runner 上遍历元素树时读取已消失元素抛错。
         var best = ""
-        for el in app.staticTexts.allElementsBoundByIndex {
-            if el.label.count > best.count { best = el.label }
+        let firstStatic = app.staticTexts.firstMatch
+        if firstStatic.exists {
+            best = firstStatic.label
         }
-        // 正文为 UITextView（SelectablePageView）：XCUITest 中 value 即文本，需一并参与比较
-        for el in app.textViews.allElementsBoundByIndex {
-            if let v = el.value as? String, v.count > best.count { best = v }
+        let textView = app.textViews.firstMatch
+        if textView.exists, let v = textView.value as? String, v.count > best.count {
+            best = v
         }
         return best
     }
