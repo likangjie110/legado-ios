@@ -11,7 +11,10 @@ public enum BookSourceSort: Int64, CaseIterable {
     case respond = 6
 
     /// 排序书源列表；`ascending=false` 时整体反转（默认权重/时间类为降序在前）。
-    public func apply(_ sources: [BookSource], ascending: Bool = true) -> [BookSource] {
+    /// locale 默认系统，测试可传固定 locale 消除宿主语言依赖。
+    public func apply(
+        _ sources: [BookSource], ascending: Bool = true, locale: Locale = .current
+    ) -> [BookSource] {
         let sorted: [BookSource]
         switch self {
         case .customOrder:
@@ -20,7 +23,7 @@ public enum BookSourceSort: Int64, CaseIterable {
             }
         case .name:
             sorted = sources.sorted {
-                $0.bookSourceName.localizedStandardCompare($1.bookSourceName) == .orderedAscending
+                LocalizedSort.compare($0.bookSourceName, $1.bookSourceName, locale: locale) == .orderedAscending
             }
         case .url:
             sorted = sources.sorted { $0.bookSourceUrl < $1.bookSourceUrl }
@@ -33,14 +36,15 @@ public enum BookSourceSort: Int64, CaseIterable {
                 let l = $0.enabled ? 0 : 1
                 let r = $1.enabled ? 0 : 1
                 return l == r
-                    ? $0.bookSourceName.localizedStandardCompare($1.bookSourceName) == .orderedAscending
+                    ? LocalizedSort.compare($0.bookSourceName, $1.bookSourceName, locale: locale) == .orderedAscending
                     : l < r
             }
         case .respond:
             // 响应时间：快者在前；未检测（0）垫底
             sorted = sources.sorted { lhs, rhs in
                 if lhs.respondTime == 0 && rhs.respondTime == 0 {
-                    return lhs.bookSourceName.localizedStandardCompare(rhs.bookSourceName) == .orderedAscending
+                    return LocalizedSort.compare(
+                        lhs.bookSourceName, rhs.bookSourceName, locale: locale) == .orderedAscending
                 }
                 if lhs.respondTime == 0 { return false }
                 if rhs.respondTime == 0 { return true }

@@ -51,15 +51,18 @@ public enum BookshelfSort: Int64, CaseIterable {
     case combined = 4
     case author = 5
 
-    /// 对书架排序。name/author 用 localizedStandardCompare（中文按拼音，等价 Android cnCompare）。
-    public func apply(_ books: [Book]) -> [Book] {
+    /// 对书架排序。name/author 用本地化比较（中文按拼音，等价 Android cnCompare）；
+    /// locale 默认系统，测试可传固定 locale 消除宿主语言依赖。
+    public func apply(_ books: [Book], locale: Locale = .current) -> [Book] {
         switch self {
         case .recentRead:
             return books.sorted { $0.durChapterTime > $1.durChapterTime }
         case .recentUpdate:
             return books.sorted { $0.latestChapterTime > $1.latestChapterTime }
         case .name:
-            return books.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            return books.sorted {
+                LocalizedSort.compare($0.name, $1.name, locale: locale) == .orderedAscending
+            }
         case .custom:
             return books.sorted { ($0.order, $0.name) < ($1.order, $1.name) }
         case .combined:
@@ -67,13 +70,13 @@ public enum BookshelfSort: Int64, CaseIterable {
         case .author:
             return books.sorted { lhs, rhs in
                 if lhs.author.isEmpty && rhs.author.isEmpty {
-                    return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+                    return LocalizedSort.compare(lhs.name, rhs.name, locale: locale) == .orderedAscending
                 }
-                if lhs.author.isEmpty { return false } // 空作者垫底
+                if lhs.author.isEmpty { return false }  // 空作者垫底
                 if rhs.author.isEmpty { return true }
-                let c = lhs.author.localizedStandardCompare(rhs.author)
+                let c = LocalizedSort.compare(lhs.author, rhs.author, locale: locale)
                 if c == .orderedSame {
-                    return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+                    return LocalizedSort.compare(lhs.name, rhs.name, locale: locale) == .orderedAscending
                 }
                 return c == .orderedAscending
             }
