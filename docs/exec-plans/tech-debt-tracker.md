@@ -106,7 +106,13 @@
 
 ### TD-CI-001 — GitHub-hosted 工作流待验证
 
-- **证据：** `.github/workflows/ci.yml` 与 `dependency-security.yml`、本地脚本及 hooks 已建立；2026-11-01 将分支推送到私有仓库 `likangjie110/legado-ios` 后，托管 CI 与 Dependency security 均开始实际运行。托管 CI 暴露并修复了三类本地未触发的问题：locale 相关排序断言、SwiftPM 覆盖率报告路径差异、以及 en_US runner 下 UI 测试语言回退。Dependency security 已连续成功；CI 最终运行状态见本条更新。
+- **证据：** `.github/workflows/ci.yml` 与 `dependency-security.yml`、本地脚本及 hooks 已建立；2026-11-01 将分支推送到私有仓库 `likangjie110/legado-ios` 后，托管 CI 与 Dependency security 均实际运行。托管 CI 暴露并修复了五类仅在托管环境出现的问题：locale 相关排序断言、SwiftPM 覆盖率报告路径差异、en_US runner 下 UI 测试语言回退、元素树遍历竞态、滚动模式阅读器识别；Dependency security 连续成功，CI 最终运行 run 41280797250 通过（37m1s）。
+- **修复建议：** 后续推送继续观察托管运行；新增工作流或平台行为变化时按 run 结果修正。
+- **里程碑：** 已记录质量与依赖安全 workflow 的运行结果，并同步 `docs/QUALITY_SCORE.md`。
+- **业务行为影响：** 无；修复集中在校验脚本、测试基线与 CI 配置。
+- **关联批次：** Q1。
+- **验收方式：** 本地 `scripts/ci.sh` 全量成功；托管 CI 与 Dependency security 均成功；故障注入单测拦截越层依赖、死链、超限文件并输出修复提示。
+- **状态：** 已完成（2026-11-01）；托管 CI 与依赖扫描均有成功运行证据。
 - **修复建议：** 首次推送到 GitHub 后核验质量与依赖扫描 workflow；之后按 workflow 结果修复配置或环境差异。
 - **里程碑：** GitHub remote 配置并首次推送 `harnessing` 后，记录质量与依赖安全 workflow 的运行结果，并据此更新本台账和 `docs/QUALITY_SCORE.md`。
 - **业务行为影响：** 无。
