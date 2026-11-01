@@ -11,8 +11,9 @@ extension LegadoUITests {
         bookshelf.tap()
         let row = app.cells.containing(.staticText, identifier: "UI测试书").firstMatch
         guard tapWhenHittable(row) else { return false }
-        // 顶部工具栏默认隐藏，改用正文出现确认已进入阅读器
-        return waitForLongText(timeout: 10)
+        // 分页模式正文是 UITextView；滚动模式正文是 ScrollView 内的 SwiftUI Text
+        if waitForLongText(timeout: 10) { return true }
+        return app.scrollViews.firstMatch.waitForExistence(timeout: 5)
     }
 
     /// 点中区唤出顶部/底部菜单（顶部工具栏默认隐藏）

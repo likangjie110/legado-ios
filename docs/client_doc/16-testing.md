@@ -30,7 +30,7 @@ Core 是日常主要验证入口。UI / 快照用例需保留模拟器默认签�
 - 2026-11-01：SwiftPM Core 覆盖率 → **9,393 / 11,536 executable lines，81.42%**；`scripts/check_coverage.py` 执行 80.0% 总下限及 Data / Engine / Http / Media / Parsers / Reader / Tts / WebBook / WebServer 域下限。
 - 2026-11-01：Xcode 27.1 下 `xcodegen generate` 与 `xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build` 通过，构建 App、Widget 与 Share。
 - 2026-10-31：T1 拆分后重新执行 `xcodebuild build-for-testing`，默认模拟器签名下 UI 与快照 target 构建成功。
-- 2026-11-01：iPhone 18 Pro（iOS 27.0）确定性 UI **76/76 通过**；运行排除六个依赖公共镜像或网络状态的书源用例。
+- 2026-11-01：iPhone 18 Pro（iOS 27.0）确定性 UI **76/76 通过**、快照 **6/6 通过**；托管 macOS runner 运行同一批 76 个 UI 用例并跳过 `LegadoSnapshotTests`（runner 的 Xcode/iOS 字体渲染与本地基线不一致，快照只在本地固定渲染环境执行）。运行排除六个依赖公共镜像或网络状态的书源用例。
 - 2026-10-31：iPhone 18 Pro（iOS 27.0）全部 **6 个快照通过**；其中配置中心 4 种语言 / 外观组合，Reader 页面 2 个基线。
 - 本轮未运行 Release Core tests、六个外网书源用例或真机测试；不能将其他日期的结果当成本轮结果。
 

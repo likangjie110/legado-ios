@@ -49,7 +49,7 @@ Tauri 项目专属的“是否生成 GitHub CI / 目标平台 / Release 直接�
 - 本地钩子：`scripts/install-hooks.sh`。
 - UI / 快照测试使用 Xcode 与 iOS Simulator，并保留默认签名和 App Group entitlement；不要设置 `CODE_SIGNING_ALLOWED=NO`。
 - 若 `xcode-select` 指向 CommandLineTools，完整门禁会优先选用 `/Applications/Xcode.app`，或提示设置 `DEVELOPER_DIR`。
-- 阶段 3–5 最新完整本地门禁（2026-11-01）为 **818 tests / 141 suites**、9,393 / 11,536 行（81.42%）；整体及 Data / Engine / Http / Media / Parsers / Reader / Tts / WebBook / WebServer 域下限通过。OSV 扫描 4 个锁定包、未发现 advisory；iOS Simulator 通用 build 成功；确定性 UI 76/76、快照 6/6 通过。另有 6 个外网书源用例按门禁约定跳过，真机测试未运行。
+- 阶段 3–5 最新完整本地门禁（2026-11-01）为 **818 tests / 141 suites**、9,393 / 11,536 行（81.42%）；整体及 Data / Engine / Http / Media / Parsers / Reader / Tts / WebBook / WebServer 域下限通过。OSV 扫描 4 个锁定包、未发现 advisory；iOS Simulator 通用 build 成功；本地确定性 UI 76/76、快照 6/6 通过。托管 CI 运行 76 个确定性 UI 用例并跳过 `LegadoSnapshotTests`（runner 字体渲染与本地基线不一致），另有 6 个外网书源用例按门禁约定跳过，真机测试未运行。
 
 ## 6. 当前 CI 决策
 
@@ -65,4 +65,4 @@ Tauri 项目专属的“是否生成 GitHub CI / 目标平台 / Release 直接�
 - 幂等：分支上的报告与本轮输出逐字节相同时跳过提交、推送与 PR 更新，只写 step summary；同一漂移复用同一个 draft PR（按 `docs/drift-report` 查已有 PR，命中则更新正文，否则新建 draft），不会重复开 PR；无漂移时不生成报告文件、不改动分支与 PR，任务以退出码 0 结束。
 - 边界：本任务只报告、不自动改文档。提交前用 `git diff --cached --name-only` 校验暂存区只含报告文件，出现其他路径立即失败；draft 状态与正文复核要求把修正留给维护者，修复提交走正常分支。
 - 本地 dry-run：`python3 -B scripts/docs_drift_report.py --dry-run` 只把报告写到 stdout、不落盘，`--output <path>` 落盘；退出码 0 表示无漂移、1 表示有漂移、2 表示参数或采集错误。注入漂移的验证方式是从 `git archive HEAD` 解出临时副本、改坏其中一个链接后运行，真实仓库不受影响。
-- 托管验证缺口：仓库尚无 remote，`git push` 到 `docs/drift-report`、`gh pr create --draft`、`GITHUB_TOKEN` 的写权限、分支保护是否允许 Actions 推送该分支，以及 draft PR 的实际渲染都未在托管 runner 上执行过；这些要等推送仓库后用 `workflow_dispatch` 手动触发一次才能确认。文档检查器的行内代码盲区已于 2026-11-01 修复：行内代码替换为等长空白，链接文字为行内代码时仍参与断链检查，行内代码里的示例链接不误报（`scripts/tests/test_check_docs.py`）。
+- 托管验证现状（2026-11-01）：仓库已配置私有 remote `likangjie110/legado-ios` 并推送 `harnessing`；CI 与 Dependency security 已在 GitHub runner 实际运行，托管暴露并修复了排序 locale、覆盖率报告路径、UI 测试语言与元素树竞态等仅托管环境出现的问题。`docs-gardening` 的 `workflow_dispatch` 仍要求 workflow 位于默认分支（`main` 目前是旧发布历史，尚未合并 `harnessing`），因此 draft PR 路径尚未托管触发；分支保护是否允许 Actions 推送 `docs/drift-report` 也待该 workflow 进入默认分支后确认。文档检查器的行内代码盲区已于 2026-11-01 修复：行内代码替换为等长空白，链接文字为行内代码时仍参与断链检查，行内代码里的示例链接不误报（`scripts/tests/test_check_docs.py`）。
