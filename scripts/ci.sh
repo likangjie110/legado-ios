@@ -61,7 +61,15 @@ python3 -B scripts/lint_changed_swift.py
 echo "==> SwiftPM build and tests"
 swift build --scratch-path .build-harness
 swift test --enable-code-coverage --scratch-path .build-harness
-python3 -B scripts/check_coverage.py --report .build-harness/out/Products/Debug/codecov/LegadoCore.json
+coverage_report="$(find .build-harness -type f -path '*/codecov/*.json' -name 'LegadoCore.json' -print -quit 2>/dev/null || true)"
+if [[ -z "$coverage_report" ]]; then
+    coverage_report="$(find .build-harness -type f -path '*/codecov/*.json' -print -quit 2>/dev/null || true)"
+fi
+if [[ -z "$coverage_report" ]]; then
+    echo "SwiftPM coverage report not found under .build-harness; expected a */codecov/*.json file. Run swift test --enable-code-coverage and inspect the scratch path layout." >&2
+    exit 1
+fi
+python3 -B scripts/check_coverage.py --report "$coverage_report"
 
 echo "==> XcodeGen and iOS Simulator build"
 xcodegen generate
