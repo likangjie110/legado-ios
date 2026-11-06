@@ -1,6 +1,6 @@
 # 16 测试体系
 
-> 状态：测试入口、门禁与 Core / App / 确定性 UI / 快照结果于 2026-10-31 核验；Release、外网与真机结果分别标注边界。
+> 状态：测试入口、门禁与 Core / App / 确定性 UI / 快照结果于 2026-11-06 复核；Release、外网与真机结果分别标注边界。
 > 来源：`Tests/`、`Package.swift`、`project.yml`、`scripts/`、`docs/testing.md` 与当前命令输出。
 > 维护：改测试结构、计数、门禁或失败状态后同批更新；文档入口见 `INDEX.md`。
 
@@ -30,7 +30,8 @@ Core 是日常主要验证入口。UI / 快照用例需保留模拟器默认签�
 - 2026-11-01：SwiftPM Core 覆盖率 → **9,393 / 11,536 executable lines，81.42%**；`scripts/check_coverage.py` 执行 80.0% 总下限及 Data / Engine / Http / Media / Parsers / Reader / Tts / WebBook / WebServer 域下限。
 - 2026-11-01：Xcode 27.1 下 `xcodegen generate` 与 `xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build` 通过，构建 App、Widget 与 Share。
 - 2026-10-31：T1 拆分后重新执行 `xcodebuild build-for-testing`，默认模拟器签名下 UI 与快照 target 构建成功。
-- 2026-11-01：iPhone 18 Pro（iOS 27.0）确定性 UI **76/76 通过**、快照 **6/6 通过**；托管 macOS runner 运行同一批 76 个 UI 用例并跳过 `LegadoSnapshotTests`（runner 的 Xcode/iOS 字体渲染与本地基线不一致，快照只在本地固定渲染环境执行）。运行排除六个依赖公共镜像或网络状态的书源用例。
+- 2026-11-01：iPhone 18 Pro（iOS 27.0）确定性 UI **76/76 通过**；快照 **6/6 在固定渲染环境单独执行**通过（`scripts/ci.sh` 跳过 `LegadoSnapshotTests`，托管 runner 的 Xcode/iOS 字体渲染与本地基线不一致）。运行排除六个依赖公共镜像或网络状态的书源用例。
+- 2026-11-06：固定渲染环境（Xcode 27.1 / iPhone 18 Pro iOS 27.0）按同一命令复验 `LegadoSnapshotTests`，**Executed 6 tests, with 0 failures**；本次未重跑 76 个确定性 UI 用例。
 - 2026-10-31：iPhone 18 Pro（iOS 27.0）全部 **6 个快照通过**；其中配置中心 4 种语言 / 外观组合，Reader 页面 2 个基线。
 - 本轮未运行 Release Core tests、六个外网书源用例或真机测试；不能将其他日期的结果当成本轮结果。
 
@@ -65,7 +66,7 @@ Core 是日常主要验证入口。UI / 快照用例需保留模拟器默认签�
 - 2026-11-01 本地覆盖率报告显示 Core 源码行为行覆盖率为 81.42%（9,393 / 11,536）；当前门禁阈值为总计 80.0%，关键域下限见 `scripts/coverage-thresholds.json`。
 - 阶段 5 mutation 审计通过：`scripts/mutation_smoke.sh` 在临时副本中故意破坏 RuleAnalyzer 诊断、WebServer 负数 `Content-Length` 校验和 Android 备份无效成员校验，三处均由 Core 测试检测到失败；日志目录由脚本输出。
 - 阶段 3 已加入 Xcode target / 产品导入结构检查、T1–T8 品味检查、Core UI 框架边界、覆盖率、文档检查、改动 Swift 格式、pre-commit / pre-push、OSV 与 GitHub Actions。门禁清单见 [`../quality-gates.md`](../quality-gates.md)。
-- GitHub Actions 文件已通过本地 YAML 解析，当前分支没有 remote，尚无 GitHub 托管运行结果。
+- 2026-11-01 托管 CI run 41280797250 通过，Dependency security 托管扫描成功；后续仅文档提交的托管运行因账户计费限制未启动（2026-11-06 复核）。`docs-gardening` 的托管路径仍待其 workflow 进入默认分支。
 - Core pagination 已移除 UIKit / AppKit 字体构造；本轮重新运行 `PageLayoutEngineUnifiedTests`、Core 全量测试及 Reader UI / snapshots，分别通过。后续 Reader 重构仍需按改动范围补定向回归。
 
 ## 7. 常用命令

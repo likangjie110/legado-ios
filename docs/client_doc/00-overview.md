@@ -1,6 +1,6 @@
 # 00 项目总览
 
-> 状态：结构与入口于 2026-10-31 复核；各模块细节以 `docs/client_doc/INDEX.md` 中对应文档的核验状态为准。
+> 状态：结构与入口、质量门禁口径于 2026-11-06 复核；各模块细节以 `docs/client_doc/INDEX.md` 中对应文档的核验状态为准。
 > 来源：`Package.swift`、`project.yml`、源码入口、模块文档与 2026-10-31 构建 / 测试输出。
 > 维护：修改项目结构、构建方式或模块依赖后同批更新；维护规则见根目录 `AGENTS.md`。
 
@@ -114,7 +114,7 @@ xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build
 
 - Core 层：2026-11-01 实测 SwiftPM 全量测试为 **818 tests / 141 suites 全通过**；覆盖率为 **81.42%**（9,393 / 11,536 executable lines），本轮未重跑 Release 配置。命令和验证边界统一见 `16-testing.md` §3。
 - App 层有 82 个 XCUITest 和 6 个快照；UI 测试按产品流拆为 13 个文件，包含数据库失败重试、滚动 A→B→A、Share、深链、阅读器 v2 设置与中英文覆盖（`Tests/LegadoUITests/LegadoUITestSupport.swift:34`、`Tests/LegadoUITests/LegadoUITestsReaderRegression.swift:197`；`Tests/LegadoSnapshotTests/LegadoSnapshotTests.swift:66`），实测结果见 `16-testing.md`。
-- 本地门禁运行 76 个确定性 XCUITest 和全部 6 个快照，2026-11-01 实测 76/76 与 6/6 通过；托管 CI 运行同一批 UI 用例并跳过 `LegadoSnapshotTests`（runner 字体渲染与本地基线不一致）。另 6 个依赖公共网络的书源用例单独报告，签名与 App Group entitlement 保持启用（`scripts/ci.sh:73`、`docs/quality-gates.md:15`）。
+- `scripts/ci.sh` 运行 76 个确定性 XCUITest 并跳过 6 个快照；快照在固定渲染 Xcode/iOS 环境用 `-only-testing:LegadoSnapshotTests` 单独执行，2026-11-01 实测 76/76，快照 2026-11-06 复验 6/6 通过。托管 CI 运行同一批 UI 用例并跳过 `LegadoSnapshotTests`（runner 字体渲染与本地基线不一致）。另 6 个依赖公共网络的书源用例单独报告，签名与 App Group entitlement 保持启用（`scripts/ci.sh:73`、`docs/quality-gates.md:15`）。
 - iOS `LegadoCoreTests` bundle 目前存在 GRDB/ZIPFoundation 链接问题、未进 scheme（`project.yml:193`）。
 - Core 网络以 URLProtocol mock 注入；UI 有 6 个调用书源镜像/搜索的外网用例，不能把只排除两个 EndToEnd 的运行称为无网络（`Tests/LegadoUITests/LegadoUITestSupport.swift:103`、`Tests/LegadoUITests/LegadoUITestsSourceAndNetwork.swift:94-239`、`Tests/LegadoUITests/LegadoUITestsPhase1.swift:150-179`）。
 

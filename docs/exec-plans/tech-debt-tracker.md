@@ -1,6 +1,6 @@
 # Harness 技术债台账
 
-> 状态：Harness 收官更新（2026-10-31）。只登记有当前仓库证据的问题；未测量项明确标作未知，不推断为通过或失败。
+> 状态：Harness 收官更新（2026-10-31）；2026-11-06 复核托管边界与剩余缺口。只登记有当前仓库证据的问题；未测量项明确标作未知，不推断为通过或失败。
 > 维护：每项修复后更新状态、验收证据；行为修复与行为变更必须分开提交。
 
 | ID | 标题 | 位置 | 类别 | 严重度 |
@@ -14,8 +14,8 @@
 | TD-SIZE-004 | 规则解析与 WebBook 编排是高行为风险的大型模块 | `Sources/LegadoCore/Engine/AnalyzeRule.swift:1`（761 行）；`Sources/LegadoCore/WebBook/WebBook.swift:1`（744 行） | 复杂度 | P1 |
 | TD-TEST-001 | iOS Core 测试 bundle 未纳入 Xcode scheme；SwiftPM 已指定为唯一 Core 测试入口 | `project.yml:193`、`scripts/ci.sh` | 测试 | P2 |
 | TD-TEST-002 | 外网书源与真机 / 系统集成场景无法作为稳定本地门禁 | `docs/client_doc/16-testing.md:6`（测试边界说明）；`docs/release-checklist.md` | 测试 | P1 |
-| TD-CI-001 | GitHub-hosted 工作流尚无运行证据 | `.github/workflows/` 已配置；本地 `scripts/ci.sh` 通过；仓库无 remote | 流程 | P1 |
-| TD-SEC-001 | OSV 本地扫描通过，托管 PR / 定期扫描待首次推送验证 | `scripts/security_scan.sh`、`.github/workflows/dependency-security.yml` | 安全 / 依赖 | P2 |
+| TD-CI-001 | GitHub-hosted 工作流验证与账户配额边界 | `.github/workflows/`；托管 CI run 41280797250 通过；失败 run 41283233494 为账户计费限制 | 流程 | P1 |
+| TD-SEC-001 | 依赖扫描托管验证 | `scripts/security_scan.sh`、`.github/workflows/dependency-security.yml`；托管扫描 run 41269697385 / 41269934569 通过 | 安全 / 依赖 | P2 |
 | TD-DOC-001 | Core 边界与测试现状文档需要统一并更新日期 | README、架构地图、Reader / 测试模块文档与检查器 | 文档 | P1 |
 | TD-METRIC-001 | 函数复杂度、重复率、深嵌套和动态性能没有统一基线 | 全仓；当前仅完成 Swift 文件行数盘点 | 复杂度 / 性能 | P2 |
 | TD-AI-001 | 每周文档任务只检查漂移，尚未自动生成治理 PR | `.github/workflows/docs-gardening.yml` | 流程 / 自动化 | P2 |
@@ -112,13 +112,7 @@
 - **业务行为影响：** 无；修复集中在校验脚本、测试基线与 CI 配置。
 - **关联批次：** Q1。
 - **验收方式：** 本地 `scripts/ci.sh` 全量成功；托管 CI 与 Dependency security 均成功；故障注入单测拦截越层依赖、死链、超限文件并输出修复提示。
-- **状态：** 已完成（2026-11-01）；托管 CI 与依赖扫描均有成功运行证据。
-- **修复建议：** 首次推送到 GitHub 后核验质量与依赖扫描 workflow；之后按 workflow 结果修复配置或环境差异。
-- **里程碑：** GitHub remote 配置并首次推送 `harnessing` 后，记录质量与依赖安全 workflow 的运行结果，并据此更新本台账和 `docs/QUALITY_SCORE.md`。
-- **业务行为影响：** 无。
-- **关联批次：** Q1。
-- **验收方式：** 本地 `scripts/ci.sh` 全量成功；故障注入单测拦截越层依赖、死链、超限文件并输出修复提示；GitHub 托管运行待 remote。
-- **状态：** 本地完成；托管执行待验证。
+- **状态：** 已完成（2026-11-01）；托管 CI 与依赖扫描均有成功运行证据。2026-11-06 复核：`b81bac3` 与 `96e605f` 的失败 run（如 41283233494、41283348837）均在 job 启动前终止，GitHub 注解为账户支付失败或 spending limit，确认属计费限制而非代码问题；账单恢复后重跑这两个提交。
 
 ### TD-SEC-001 — 依赖扫描托管结果待观察
 
@@ -149,10 +143,10 @@
 
 ### TD-AI-001 — 定期文档维护未自动生成治理 PR
 
-- **证据：** `.github/workflows/docs-gardening.yml` 每周与手动运行文档检查；漂移时由 `scripts/docs_drift_report.py` 生成报告，推送到固定 `docs/drift-report` 分支并创建/更新 **draft** PR（`contents: write`、`pull-requests: write`）。工作流只新增报告文件，不改源码或文档内容；同内容重复运行不产生新提交/PR。
-- **修复建议：** 首次推送后在 GitHub 手动触发 `docs-gardening`，确认 bot 能推送分支、`gh pr create --draft`/`gh pr edit` 权限足够，以及浅克隆下更新既有远端分支的行为；随后评估是否引入托管 agent 做范围受限的自动修复。
-- **里程碑：** 仓库配置 remote 后验证托管运行；自动修改文档仍需单独的审查与凭据策略。
+- **证据：** `.github/workflows/docs-gardening.yml` 每周与手动运行文档检查；漂移时由 `scripts/docs_drift_report.py` 生成报告，推送到固定 `docs/drift-report` 分支并创建/更新 **draft** PR（`contents: write`、`pull-requests: write`）。工作流只新增报告文件，不改源码或文档内容；同内容重复运行不产生新提交/PR。2026-11-06 复核：远端 `origin` 已配置，但 `gh workflow list` 只列出默认分支上的 CI 与 Dependency security；`gh workflow run docs-gardening.yml --ref harnessing` 返回 HTTP 404「workflow not found on the default branch」，且 `schedule` 只在默认分支运行，因此托管验证仍不可达。`origin/main` 是旧发布历史，与 `harnessing` 无共同祖先（31 个提交不在 main），合并或切换默认分支属于维护者决策。
+- **修复建议：** 默认分支纳入 `docs-gardening.yml` 后，在 GitHub 手动触发一次，确认 bot 能推送分支、`gh pr create --draft`/`gh pr edit` 权限足够，以及浅克隆下更新既有远端分支的行为；随后评估是否引入托管 agent 做范围受限的自动修复。
+- **里程碑：** 默认分支策略决定并让 workflow 进入默认分支后验证托管运行；自动修改文档仍需单独的审查与凭据策略。
 - **业务行为影响：** 无；报告分支不含文档修正。
 - **关联批次：** Harness 后续治理。
-- **验收方式：** 本地注入漂移后 `python3 -B scripts/docs_drift_report.py --dry-run` 产出报告且退出码为 1；单测覆盖报告渲染、转义、无漂移不产出与 workflow 契约；托管运行待首次推送。
-- **状态：** 本地实现完成（2026-11-01）；托管执行待 remote 首次推送验证。
+- **验收方式：** 本地注入漂移后 `python3 -B scripts/docs_drift_report.py --dry-run` 产出报告且退出码为 1；单测覆盖报告渲染、转义、无漂移不产出与 workflow 契约；托管运行待 workflow 进入默认分支后触发。
+- **状态：** 本地实现完成（2026-11-01）；托管验证受阻（2026-11-06，workflow 不在默认分支），等待默认分支决策。

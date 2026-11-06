@@ -16,27 +16,29 @@ Scores above 3 require a report or command output that can be independently repr
 
 ## Current baseline
 
+> Gap review (2026-11-06): hosted CI run 41280797250 executes the full `scripts/ci.sh` gate on code `3321335` (Core tests and coverage, iOS build, deterministic UI and snapshot suite), so the hosted-execution gaps listed below are closed; remaining gaps are the evidence still missing. The later documentation-only commits could not start hosted jobs because of the GitHub account billing limit (run 41283233494 annotation).
+
 | Area | Score | Evidence | Gap to next score |
 |---|---:|---|---|
-| Data and migrations | 4 | `01-data-layer.md`; migration, WAL snapshot, Widget read-only and backup-failure tests; Core 818/141; Data 68.04% line coverage; backup mutation killed | Validate remaining migration edge cases and hosted evidence |
-| Rule engine | 4 | `02-rule-engine.md`; dictionary characterization, rule safety, parser, script-budget tests; Engine line floor and Core boundary gate; Core 818/141 passes; RuleAnalyzer mutation killed | Add mutation evidence for script-budget paths and hosted evidence |
+| Data and migrations | 4 | `01-data-layer.md`; migration, WAL snapshot, Widget read-only and backup-failure tests; Core 818/141; Data 68.04% line coverage; backup mutation killed | Validate remaining migration edge cases and add migration failure-path mutation evidence |
+| Rule engine | 4 | `02-rule-engine.md`; dictionary characterization, rule safety, parser, script-budget tests; Engine line floor and Core boundary gate; Core 818/141 passes; RuleAnalyzer mutation killed | Add mutation evidence for script-budget paths |
 | WebBook and source compatibility | 4 | `03-webbook.md`, `17-book-source-compatibility.md`; real-rule fixtures, mock HTTP, shared search / explore orchestration, WebBook line floor; Core 818/141 passes | Add controlled online compatibility samples and mutation evidence |
-| HTTP foundation | 4 | `04-http-foundation.md`; URLProtocol / TLS-policy tests, OSV scan, Http line floor, timeout contract gate | Verify hosted advisory scans and expand transport failure tests |
+| HTTP foundation | 4 | `04-http-foundation.md`; URLProtocol / TLS-policy tests, OSV scan, Http line floor, timeout contract gate | Expand transport failure tests and add mutation evidence for timeout / TLS-policy paths |
 | Parsers | 4 | `05-parsers.md`; TXT / EPUB / encoding suites and Parsers line floor | Add malformed / large input mutation evidence |
-| Reader engine | 4 | `06-reader-engine.md`; pagination, UTF-16, state, policy tests, Reader line floor, Core import boundary gate | Verify the first hosted workflow run and extend page-layout edge-case evidence |
-| TTS and media Core | 4 | `07-tts-media-core.md`; state-machine, danmaku parser, lane-allocation, interruption-policy and audio-command-ownership tests; Media 95.79% and Tts 92.75% line coverage with enforced domain floors; Core 818/141 passes | Device-level audio validation and hosted evidence |
+| Reader engine | 4 | `06-reader-engine.md`; pagination, UTF-16, state, policy tests, Reader line floor, Core import boundary gate | Extend page-layout edge-case and mutation evidence |
+| TTS and media Core | 4 | `07-tts-media-core.md`; state-machine, danmaku parser, lane-allocation, interruption-policy and audio-command-ownership tests; Media 95.79% and Tts 92.75% line coverage with enforced domain floors; Core 818/141 passes | Device-level audio validation and mutation evidence for interruption paths |
 | RSS | 4 | `08-rss.md`; fetch, pagination, import, replacement tests and coverage gate | Add failure-injection and mutation evidence |
 | Backup and sync | 4 | `09-backup-sync.md`; atomic restore, WebDAV security, Share / migration failure-path tests; Core 818/141; CI and coverage gate | Exercise real-server and signing/device paths before release |
-| Local WebServer | 4 | `10-webserver.md`; request parser, router, security tests, CI and WebServer line floor; negative Content-Length mutation killed | Add resource-limit mutation evidence and hosted evidence |
-| App shell | 4 | `11-app-shell.md`; App build, launch / integration tests, and three deterministic app-shell cases (deep-link tab selection, foreground state retention) pass in the local UI suite | Verify hosted execution and device lifecycle |
-| App UI | 4 | `12-app-ui-core.md`; deterministic UI suite and snapshots pass locally through `scripts/ci.sh`; network-dependent cases are excluded | Verify hosted execution and keep network failures separate from deterministic results |
-| Reader UI | 4 | `13-reader-ui.md`; reader tests and snapshots run in the locally passing deterministic UI suite; platform font adapter is in App | Verify hosted execution and check rendering on supported devices |
-| Media UI | 4 | `14-media-ui.md`; media UI cases run in the locally passing deterministic UI suite; Core media tests are present | Verify real audio/video behavior on supported devices and hosted execution |
+| Local WebServer | 4 | `10-webserver.md`; request parser, router, security tests, CI and WebServer line floor; negative Content-Length mutation killed | Add resource-limit mutation evidence |
+| App shell | 4 | `11-app-shell.md`; App build, launch / integration tests, and three deterministic app-shell cases (deep-link tab selection, foreground state retention) pass in the local UI suite | Verify device lifecycle on supported hardware |
+| App UI | 4 | `12-app-ui-core.md`; deterministic UI suite and snapshots pass locally through `scripts/ci.sh`; network-dependent cases are excluded | Keep network-dependent failures separate from deterministic results; verify on device |
+| Reader UI | 4 | `13-reader-ui.md`; reader tests and snapshots run in the locally passing deterministic UI suite; platform font adapter is in App | Check rendering on supported devices |
+| Media UI | 4 | `14-media-ui.md`; media UI cases run in the locally passing deterministic UI suite; Core media tests are present | Verify real audio/video behavior on supported devices |
 | Widget and Share | 4 | `15-widget-share.md`; 40-test inbox / App Group / migration regression, Core 818/141, App build, and Share UI coverage | Verify system extension lifecycle and App Group behavior on device |
 | Test infrastructure | 4 | `16-testing.md`; Core suite passes at 818 tests / 141 suites; 81.42% Core line coverage with overall and domain floors; metrics and performance-budget gates; hosted CI run 41280797250 passes; three Core runs and three mutation checks succeed locally | Keep the mutation audit repeatable and add mutation evidence for new domains |
-| Documentation | 4 | 18 numbered module documents; `check_docs.py` validates links, anchors, freshness, required sections, archive notice, and index reachability with injected-failure tests; weekly workflow is configured | Verify the first hosted scheduled or manual workflow run |
-| CI and governance | 4 | Local `scripts/ci.sh`, architecture / docs / quality / coverage / metrics checks, repository hooks, and GitHub workflows verified locally; GitHub-hosted CI run 41280797250 passed after fixing runner-specific locale, coverage-path, and UI-test language/stability issues | Keep hosted runs green and extend mutation coverage |
-| Dependency security | 4 | OSV Scanner v2.7.0 scanned four locked packages with no advisory; PR and scheduled workflows are configured | Verify hosted scans after adding a GitHub remote and preserve advisory triage records |
+| Documentation | 4 | 18 numbered module documents; `check_docs.py` validates links, anchors, freshness, required sections, archive notice, and index reachability with injected-failure tests; weekly workflow is configured | Verify the first hosted scheduled or manual workflow run (blocked: workflow not on the default branch) |
+| CI and governance | 4 | Local `scripts/ci.sh`, architecture / docs / quality / coverage / metrics checks, repository hooks, and GitHub workflows verified locally; GitHub-hosted CI run 41280797250 passed after fixing runner-specific locale, coverage-path, and UI-test language/stability issues | Restore GitHub Actions billing and keep hosted runs green; extend mutation coverage |
+| Dependency security | 4 | OSV Scanner v2.7.0 scanned four locked packages with no advisory; PR and scheduled workflows are configured | Preserve advisory triage records; verify the scheduled scan after the default-branch decision |
 
 ## Recalculation
 

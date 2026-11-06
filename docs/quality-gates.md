@@ -17,7 +17,7 @@ This page records the checks that run before changes enter the repository and in
 | SwiftPM build and Core tests | Pre-push; full local CI; GitHub CI | Core no longer builds or a regression test fails | Run `swift build --scratch-path .build-harness` and `swift test --scratch-path .build-harness`; fix the compiler or test failure |
 | Overall and critical-domain Core line coverage | Full local CI; GitHub CI | The current SwiftPM coverage report falls below a reviewed floor or omits a required domain | Run `swift test --enable-code-coverage --scratch-path .build-harness` and `python3 -B scripts/check_coverage.py`; add focused tests or review `scripts/coverage-thresholds.json` against a fresh report |
 | XcodeGen and generic iOS Simulator build | Pre-push; full local CI; GitHub CI | The Xcode project cannot be generated or App/Widget/Share do not build | Run `xcodegen generate` and the `xcodebuild` command in `scripts/ci.sh`; repair the source project or target configuration |
-| Deterministic iOS Simulator UI tests and snapshots | Full local CI; GitHub CI | An App flow or visual baseline regressed | Run `scripts/ci.sh`; it runs 76 offline UI tests with simulator signing enabled. The six public-network book-source cases are excluded, and the six snapshot tests run only on the local fixed-render Xcode/iOS pair because hosted runner font rendering does not match the committed baselines |
+| Deterministic iOS Simulator UI tests and snapshots | Full local CI; GitHub CI | An App flow or visual baseline regressed | Run `scripts/ci.sh`; it runs 76 offline UI tests with simulator signing enabled and excludes the six public-network book-source cases. `scripts/ci.sh` also skips the six snapshot tests, so run `-only-testing:LegadoSnapshotTests` on the fixed-render Xcode/iOS pair; hosted runner font rendering does not match the committed baselines |
 | Implementation mutation audit | Phase 5 audit | A focused regression test no longer detects a broken contract | Run `scripts/mutation_smoke.sh`; it mutates three Core contracts in temporary copies and requires all three test runs to fail |
 
 ## Run locally
@@ -40,11 +40,11 @@ The installer sets this repository's `core.hooksPath` to `scripts/hooks`. Commit
 
 ## GitHub Actions
 
-- `.github/workflows/ci.yml` runs on pushes, pull requests, and manual dispatch on `macos-26`. It invokes `scripts/ci.sh --skip-security-scan`, including the deterministic 70-test UI subset and 6 snapshots; the separate dependency workflow is required for the security result.
+- `.github/workflows/ci.yml` runs on pushes, pull requests, and manual dispatch on `macos-26`. It invokes `scripts/ci.sh --skip-security-scan`, including the deterministic 76-test UI subset; `scripts/ci.sh` skips the six snapshot tests (fixed-render only) and the six public-network cases. The separate dependency workflow is required for the security result.
 - `.github/workflows/dependency-security.yml` runs an OSV diff scan for pull requests and a full-tree scan on pushes, weekly, and manual dispatch. It uses the OSV Scanner v2.7.0 reusable workflows pinned to a full commit SHA.
 - `.github/workflows/docs-gardening.yml` runs the document freshness / link / anchor checks and their regression tests weekly and on manual dispatch. On drift it writes a report (`python3 -B scripts/docs_drift_report.py`) to the fixed branch `docs/drift-report`, opens or updates a draft pull request, and fails the run; it never edits documents or source. No drift means no report, no branch change, and no pull request.
 - The workflows run quality checks and builds only. They do not package or publish a Tauri or iOS release.
-- This local repository has no Git remote. GitHub-hosted execution cannot be observed until the branch is pushed to a GitHub repository.
+- The repository has a private remote (`likangjie110/legado-ios`). GitHub-hosted CI run 41280797250 and the dependency scans passed on 2026-11-01; later documentation-only pushes did not start because of an account billing limit (job annotation on run 41283233494). `docs-gardening` is not on the default branch yet, so its hosted path is unverified.
 
 ## Baselines and limits
 
