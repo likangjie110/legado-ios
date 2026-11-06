@@ -317,12 +317,13 @@ extension LegadoUITests {
         XCTAssertTrue(app.buttons["批量操作"].waitForExistence(timeout: 5), "批量操作缺失")
     }
 
-    /// 文件管理：种子文件显示（确定性）
+    /// 文件管理：种子文件显示（确定性）；Documents 会随测试轮次累积备份文件，列表懒加载时需滚动查找
     func testFileManage() throws {
         relaunch(with: ["-uitest-seed-misc"])
         openSettingsEntry("文件管理")
         XCTAssertTrue(app.navigationBars["文件管理"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["uitest.txt"].waitForExistence(timeout: 5), "种子文件未显示")
+        let seedFile = app.staticTexts["uitest.txt"].firstMatch
+        XCTAssertTrue(scrollUntilFound(seedFile), "种子文件未显示")
     }
 
     /// 首启流程：隐私协议 → 同意 → 欢迎页 → 开始使用（确定性）
