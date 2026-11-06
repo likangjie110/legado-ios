@@ -22,6 +22,16 @@ extension LegadoUITests {
         center.tap()
     }
 
+    /// 设置面板关闭后 chrome 的可见状态不稳定：仅在 chrome 显示时点中区收起，
+    /// 否则一次「右区点击」会先被 showChrome 分支吞掉，表现为翻页失败。
+    private func collapseReaderChromeIfNeeded() {
+        let chrome = app.buttons["Aa"]
+        for _ in 0..<3 where chrome.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)).tap()
+            _ = chrome.waitForNonExistence(timeout: 2)
+        }
+    }
+
     /// 取最长正文 staticText 的 label（正文变化检测）
     private func longestTextLabel() -> String {
         // 只读首个元素，避免慢 runner 上遍历元素树时读取已消失元素抛错。
@@ -173,8 +183,8 @@ extension LegadoUITests {
         app.buttons["完成"].tap()
         XCTAssertTrue(app.navigationBars["阅读设置"].waitForNonExistence(timeout: 5), "设置面板未关闭")
 
-        // 关闭设置后 chrome 仍展开，先点中区收起，避免右区点击被「收起 chrome」吃掉
-        revealReaderChrome()
+        // 关闭设置后 chrome 可能仍展开；仅在显示时收起，避免右区点击被「收起 chrome」吃掉
+        collapseReaderChromeIfNeeded()
         // 右区点击 → 覆盖翻页 → 正文变化
         let before = longestTextLabel()
         let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
@@ -197,7 +207,7 @@ extension LegadoUITests {
         app.buttons["完成"].tap()
         XCTAssertTrue(app.navigationBars["阅读设置"].waitForNonExistence(timeout: 5), "设置面板未关闭")
 
-        revealReaderChrome()  // 收起 chrome
+        collapseReaderChromeIfNeeded()
         let before = longestTextLabel()
         let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
         right.tap()

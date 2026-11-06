@@ -14,7 +14,8 @@
 | TD-SIZE-004 | 规则解析与 WebBook 编排是高行为风险的大型模块 | `Sources/LegadoCore/Engine/AnalyzeRule.swift:1`（761 行）；`Sources/LegadoCore/WebBook/WebBook.swift:1`（744 行） | 复杂度 | P1 |
 | TD-TEST-001 | iOS Core 测试 bundle 未纳入 Xcode scheme；SwiftPM 已指定为唯一 Core 测试入口 | `project.yml:193`、`scripts/ci.sh` | 测试 | P2 |
 | TD-TEST-002 | 外网书源与真机 / 系统集成场景无法作为稳定本地门禁 | `docs/client_doc/16-testing.md:6`（测试边界说明）；`docs/release-checklist.md` | 测试 | P1 |
-| TD-TEST-003 | 文件管理 UI 用例依赖 Documents 累积状态，列表懒加载时找不到种子文件 | `Tests/LegadoUITests/LegadoUITestsEnglishAndOnboarding.swift:320` | 测试 | P2 |
+| TD-TEST-003 | 文件管理 UI 用例依赖 Documents 累积状态，列表懒加载时找不到种子文件 | `Tests/LegadoUITests/LegadoUITestsEnglishAndOnboarding.swift:321` | 测试 | P2 |
+| TD-TEST-004 | 阅读器翻页动画用例依赖设置面板关闭后的 chrome 可见性 | `Tests/LegadoUITests/LegadoUITestsReaderRegression.swift:169` | 测试 | P2 |
 | TD-CI-001 | GitHub-hosted 工作流验证与账户配额边界 | `.github/workflows/`；托管 CI run 41280797250 通过；失败 run 41283233494 为账户计费限制 | 流程 | P1 |
 | TD-SEC-001 | 依赖扫描托管验证 | `scripts/security_scan.sh`、`.github/workflows/dependency-security.yml`；托管扫描 run 41269697385 / 41269934569 通过 | 安全 / 依赖 | P2 |
 | TD-DOC-001 | Core 边界与测试现状文档需要统一并更新日期 | README、架构地图、Reader / 测试模块文档与检查器 | 文档 | P1 |
@@ -113,6 +114,15 @@
 - **关联批次：** T1 之后的门禁稳定性。
 - **验收方式：** 在 Documents 预置 30 个额外文件后运行 `testFileManage` 通过；完整本地门禁复跑通过。
 - **状态：** 已完成（2026-11-06）；累积 31 个文件的场景通过。
+
+### TD-TEST-004 — 阅读器翻页动画用例依赖 chrome 可见性
+
+- **证据：** 2026-11-06 完整本地门禁第二次运行中 `testReaderCoverPageMode` 与 `testReaderNoAnimationPageMode` 均失败（`覆盖模式下右区点击未翻页` / `无动画模式下右区点击未翻页`），同日第一次运行两用例通过。设置面板关闭后 chrome 可见性不稳定：`ReaderView.handleTap` 在 `showChrome` 为真时先收起 chrome 并返回，测试盲点中区后右区点击会被吞掉。
+- **修复建议：** 用例仅在 `Aa` 按钮存在（chrome 展开）时点中区收起，并等待其消失后再取正文基线；不改变阅读器点击语义。
+- **业务行为影响：** 无；只调整测试定位方式。
+- **关联批次：** T1 之后的门禁稳定性。
+- **验收方式：** 两个用例连续两轮通过（本轮实测）；完整本地门禁复跑通过。
+- **状态：** 已完成（2026-11-06）。
 
 ### TD-CI-001 — GitHub-hosted 工作流待验证
 
