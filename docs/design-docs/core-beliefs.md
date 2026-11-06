@@ -20,4 +20,19 @@ These principles resolve recurring implementation choices. `AGENTS.md` is the sh
 
 The agent-first approach follows OpenAI's *Harness engineering: leveraging Codex in an agent-first world* (2026-02-11), adapted to this existing iOS codebase and its measured constraints.
 
+## Rejected designs
+
+These options were evaluated and remain closed; re-opening one needs new evidence, not a renewed preference.
+
+| Rejected option | Why it stays rejected | Evidence |
+|---|---|---|
+| Recover the original Git history | No `.git` or recoverable copy existed above the workspace; the current repository starts from the imported baseline commit | `docs/exec-plans/completed/harness-migration-2026-10-31.md` §4 G0; TD-GOV-001 |
+| Keep the Harness construction blueprint permanently at the repository root | It is a one-time blueprint; the completed migration archived it with a banner, and durable rules live in `AGENTS.md`, `ARCHITECTURE.md`, and this document | `docs/exec-plans/completed/harness-2026-10-31.md:3`; migration plan §12 |
+| Add Tauri multi-platform packaging or a Release workflow | The project is a native SwiftPM/XcodeGen iOS app, not Tauri; release remains a manual TestFlight path | `docs/CI.md` §1 and §6 |
+| Run UI/snapshot tests with `CODE_SIGNING_ALLOWED=NO` | It disables the App Group entitlement, so the shared-container assertion fires and tests crash on launch | `docs/testing.md:38`; `docs/client_doc/16-testing.md:85` |
+| Re-record snapshot baselines for the hosted renderer | Hosted runner font rendering differs from the committed fixed-render baselines; the reviewed 0.99 precision absorbs rendering noise, and re-recording would hide real regressions | `Tests/LegadoSnapshotTests/LegadoSnapshotTests.swift:64`; `docs/CI.md` §5 |
+| Let the docs-gardening workflow edit documents | It must report drift only; auto-fixes would bypass review and could mask staleness | `docs/CI.md` §6 |
+| Raise the duplication budget without review | `--write-baseline` refuses unreviewed growth; reviewed exceptions carry a reason and expiry | `scripts/check_metrics.py`; `docs/quality-gates.md` |
+| Use the Engram graph as architecture or acceptance evidence | It contains no Swift nodes or node descriptions and fails portability checks | `docs/exec-plans/completed/harness-migration-2026-10-31.md` §12 |
+
 Evidence anchors: `Sources/LegadoCore/Reader/PageLayoutEngine.swift:1-21`, `App/Views/Reader/ReaderPaginationFontAdapter.swift:1-32`, `scripts/check_architecture.py:23-29`, `Sources/LegadoCore/Data/Database.swift:9-18`, `Sources/LegadoCore/Data/Migrations.swift:13-35`, `Sources/LegadoCore/Data/ShareImportInbox.swift:8`, `Sources/LegadoCore/Http/HttpClient.swift:38-60`, `Sources/LegadoCore/Backup/WebDavClient.swift:90-110`, `Tests/LegadoCoreTests/BackupRestoreFailureTests.swift:1`.
