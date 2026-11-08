@@ -14,16 +14,17 @@ This page records the checks that run before changes enter the repository and in
 | Swift formatting | Pre-commit; local CI; GitHub CI | A changed Swift file does not follow `.swift-format` | Run `xcrun swift-format format --in-place --configuration .swift-format <file>` |
 | Python gate tests | Pre-commit; local CI; GitHub CI | A quality or architecture rule regressed | Run `python3 -B -m unittest discover -s scripts/tests -v` and repair the checker or its test |
 | OSV dependency scan | Full local CI; GitHub dependency-security workflow | A locked dependency has a known advisory, or the scanner could not complete | Run `scripts/security_scan.sh`; review the advisory and upgrade the affected dependency or record a reviewed exception |
-| SwiftPM build and Core tests | Pre-push; full local CI; GitHub CI | Core no longer builds or a regression test fails | Run `swift build --scratch-path .build-harness` and `swift test --scratch-path .build-harness`; fix the compiler or test failure |
+| SwiftPM build and Core tests | Pre-push; full local CI; GitHub CI | Core no longer builds, a regression test fails, or the committed `Package.resolved` is not the lockfile CI builds with | Run `swift build --disable-automatic-resolution --scratch-path .build-harness` and `swift test --disable-automatic-resolution --enable-code-coverage --scratch-path .build-harness`; fix the compiler or test failure, and commit the lockfile if `scripts/ci.sh` reports a drift |
 | Overall and critical-domain Core line coverage | Full local CI; GitHub CI | The current SwiftPM coverage report falls below a reviewed floor or omits a required domain | Run `swift test --enable-code-coverage --scratch-path .build-harness` and `python3 -B scripts/check_coverage.py`; add focused tests or review `scripts/coverage-thresholds.json` against a fresh report |
 | XcodeGen and generic iOS Simulator build | Pre-push; full local CI; GitHub CI | The Xcode project cannot be generated or App/Widget/Share do not build | Run `xcodegen generate` and the `xcodebuild` command in `scripts/ci.sh`; repair the source project or target configuration |
-| Deterministic iOS Simulator UI tests and snapshots | Full local CI; GitHub CI | An App flow or visual baseline regressed | Run `scripts/ci.sh`; it runs 76 offline UI tests with simulator signing enabled and excludes the six public-network book-source cases. `scripts/ci.sh` also skips the six snapshot tests, so run `-only-testing:LegadoSnapshotTests` on the fixed-render Xcode/iOS pair; hosted runner font rendering does not match the committed baselines |
+| Deterministic iOS Simulator UI tests and snapshots | Full local CI; GitHub CI | An App flow or visual baseline regressed | Run `scripts/ci.sh`; it runs 76 offline UI tests with simulator signing enabled and excludes the six public-network book-source cases. Snapshots are skipped by default because hosted runner font rendering does not match the committed baselines; run `scripts/ci.sh --snapshots` on the fixed-render Xcode/iOS pair to execute the six snapshot tests |
 | Implementation mutation audit | Phase 5 audit | A focused regression test no longer detects a broken contract | Run `scripts/mutation_smoke.sh`; it mutates three Core contracts in temporary copies and requires all three test runs to fail |
 
 ## Run locally
 
 ```bash
 scripts/ci.sh
+scripts/ci.sh --snapshots   # fixed-render snapshot suite (default gate skips snapshots)
 ```
 
 The command runs the dependency scan using `osv-scanner` when installed, or the pinned `ghcr.io/google/osv-scanner:v2.7.0` image through Docker. It requires Python 3, Swift/Xcode, XcodeGen, an available iPhone simulator, and either OSV Scanner or Docker. If `xcode-select` points to CommandLineTools, the script selects `/Applications/Xcode.app` when available; otherwise set `DEVELOPER_DIR` to an installed Xcode Developer directory.

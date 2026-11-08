@@ -19,7 +19,9 @@
 | `scripts/hooks/pre-push` | 本地推送前 | 本机完整工具链、OSV Scanner 或 Docker | 否 | 执行 `scripts/ci.sh` 完整门禁 |
 | `scripts/check_docs.py` | pre-commit、CI | Python 标准库 | 否 | Markdown 链接、索引可达性、必需章节、模块文档新鲜度与源码行号锚点 |
 | `scripts/docs_drift_report.py` | 每周文档任务、手动 | Python 标准库 | 否 | 复用 `check_docs.lint` 的结果渲染 Markdown 漂移报告；`--dry-run` 只写 stdout，`--output` 落盘；无漂移时不产出报告并以 0 退出 |
-| `scripts/check_architecture.py`、`check_quality.py`、`check_coverage.py`、`lint_changed_swift.py` | pre-commit、CI | Python、选定 Xcode 工具链 | 否 | Xcode target 边界、Core UI 框架边界、T1–T8 品味规则、整体 / 关键域覆盖率与改动格式 |
+| `scripts/check_architecture.py`、`check_quality.py`、`lint_changed_swift.py` | pre-commit、完整本地 CI、GitHub CI | Python、选定 Xcode 工具链 | 否 | Xcode target 边界、Core UI 框架边界、T1–T8 品味规则与改动格式 |
+| `scripts/check_coverage.py` | 完整本地 CI、GitHub CI | Python、SwiftPM 覆盖率报告 | 否 | 整体 / 关键域覆盖率门限 |
+| `scripts/check_metrics.py` | pre-push、完整本地 CI、GitHub CI | Python | 否 | 函数长度、近似圈复杂度、跨文件重复与指标豁免 |
 
 当前本地 Git 仓库位于 `harnessing` 分支，根提交 `4e9a85d` 导入现有工作区；2026-11-01 已配置私有 remote `likangjie110/legado-ios`，原始历史不可恢复。CI 与 Dependency security 已有托管运行证据；`docs-gardening` 仍受默认分支限制。以上 workflow / hook 结论同时依据当前文件扫描与版本库状态。
 
@@ -41,15 +43,16 @@ Tauri 项目专属的“是否生成 GitHub CI / 目标平台 / Release 直接�
 ## 5. 当前可复现的本地验证
 
 - 完整本地门禁：`scripts/ci.sh`。
-- Core：`swift build --scratch-path .build-harness`、`swift test --enable-code-coverage --scratch-path .build-harness`、`python3 -B scripts/check_coverage.py`。
+- Core：`swift build --disable-automatic-resolution --scratch-path .build-harness`、`swift test --disable-automatic-resolution --enable-code-coverage --scratch-path .build-harness`、`python3 -B scripts/check_coverage.py`；`scripts/ci.sh` 在构建前后用 `git diff --quiet -- Package.resolved` 守卫锁文件。
 - iOS 工程：`xcodegen generate` 后运行 `xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' -derivedDataPath .build-harness/DerivedData build`。
 - 文档：`python3 scripts/check_docs.py`、`python3 -m unittest discover -s scripts/tests`。
-- 架构与品味规则：`python3 scripts/check_architecture.py`、`python3 scripts/check_quality.py`、`python3 scripts/lint_changed_swift.py`。
+- 架构与品味规则：`python3 scripts/check_architecture.py`、`python3 scripts/check_quality.py`、`python3 scripts/check_metrics.py`、`python3 scripts/lint_changed_swift.py`。
 - 依赖漏洞：`scripts/security_scan.sh`；使用本机 `osv-scanner` 或 Docker 中固定版本 OSV Scanner。
 - 本地钩子：`scripts/install-hooks.sh`。
-- UI / 快照测试使用 Xcode 与 iOS Simulator，并保留默认签名和 App Group entitlement；不要设置 `CODE_SIGNING_ALLOWED=NO`。
+- UI / 快照测试使用 Xcode 与 iOS Simulator，并保留默认签名和 App Group entitlement；不要设置 `CODE_SIGNING_ALLOWED=NO`。默认 `scripts/ci.sh` 只跑 76 个确定性 UI 用例并跳过快照；固定渲染 Xcode/iOS 环境用 `scripts/ci.sh --snapshots` 单独运行 6 个快照。
 - 若 `xcode-select` 指向 CommandLineTools，完整门禁会优先选用 `/Applications/Xcode.app`，或提示设置 `DEVELOPER_DIR`。
-- 阶段 3–5 最新完整本地门禁（2026-11-01）为 **818 tests / 141 suites**、9,393 / 11,536 行（81.42%）；整体及 Data / Engine / Http / Media / Parsers / Reader / Tts / WebBook / WebServer 域下限通过。OSV 扫描 4 个锁定包、未发现 advisory；iOS Simulator 通用 build 成功；本地确定性 UI 76/76 通过，快照 6/6 在固定渲染环境单独执行通过（2026-11-06 复验 6/6；`scripts/ci.sh` 跳过 `LegadoSnapshotTests`）。托管 CI 运行 76 个确定性 UI 用例并同样跳过 `LegadoSnapshotTests`（runner 字体渲染与本地基线不一致），另有 6 个外网书源用例按门禁约定跳过，真机测试未运行。
+- 2026-11-08 复验（未跑完整门禁）：`swift build --disable-automatic-resolution --scratch-path .build-harness` 成功（49.30 秒）；`swift test --disable-automatic-resolution --enable-code-coverage --scratch-path .build-harness` 在 Xcode 工具链下 **818 tests / 141 suites 全通过**，覆盖率 **81.49%**（9,419 / 11,558），构建与测试前后 `Package.resolved` 均未改写；`scripts/ci.sh --snapshots` 路径未在本轮执行。
+- 阶段 3–5 最新完整本地门禁（2026-11-01）为 **818 tests / 141 suites**、9,393 / 11,536 行（81.42%）；整体及 Data / Engine / Http / Media / Parsers / Reader / Tts / WebBook / WebServer 域下限通过。OSV 扫描 4 个锁定包、未发现 advisory；iOS Simulator 通用 build 成功；本地确定性 UI 76/76 通过，快照 6/6 在固定渲染环境单独执行通过（2026-11-06 复验 6/6；默认 `scripts/ci.sh` 跳过 `LegadoSnapshotTests`，固定渲染环境用 `scripts/ci.sh --snapshots` 运行）。托管 CI 运行 76 个确定性 UI 用例并同样跳过 `LegadoSnapshotTests`（runner 字体渲染与本地基线不一致），另有 6 个外网书源用例按门禁约定跳过，真机测试未运行。
 
 ## 6. 当前 CI 决策
 

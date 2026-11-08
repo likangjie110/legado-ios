@@ -1,6 +1,6 @@
 # 16 测试体系
 
-> 状态：测试入口、门禁与 Core / App / 确定性 UI / 快照结果于 2026-11-06 复核；Release、外网与真机结果分别标注边界。
+> 状态：测试入口、门禁与 Core / App / 确定性 UI / 快照结果于 2026-11-08 复核（新增 `scripts/ci.sh --snapshots` 入口）；Release、外网与真机结果分别标注边界。
 > 来源：`Tests/`、`Package.swift`、`project.yml`、`scripts/`、`docs/testing.md` 与当前命令输出。
 > 维护：改测试结构、计数、门禁或失败状态后同批更新；文档入口见 `INDEX.md`。
 
@@ -30,7 +30,7 @@ Core 是日常主要验证入口。UI / 快照用例需保留模拟器默认签�
 - 2026-11-01：SwiftPM Core 覆盖率 → **9,393 / 11,536 executable lines，81.42%**；`scripts/check_coverage.py` 执行 80.0% 总下限及 Data / Engine / Http / Media / Parsers / Reader / Tts / WebBook / WebServer 域下限。
 - 2026-11-01：Xcode 27.1 下 `xcodegen generate` 与 `xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build` 通过，构建 App、Widget 与 Share。
 - 2026-10-31：T1 拆分后重新执行 `xcodebuild build-for-testing`，默认模拟器签名下 UI 与快照 target 构建成功。
-- 2026-11-01：iPhone 18 Pro（iOS 27.0）确定性 UI **76/76 通过**；快照 **6/6 在固定渲染环境单独执行**通过（`scripts/ci.sh` 跳过 `LegadoSnapshotTests`，托管 runner 的 Xcode/iOS 字体渲染与本地基线不一致）。运行排除六个依赖公共镜像或网络状态的书源用例。
+- 2026-11-01：iPhone 18 Pro（iOS 27.0）确定性 UI **76/76 通过**；快照 **6/6 在固定渲染环境单独执行**通过（默认 `scripts/ci.sh` 跳过 `LegadoSnapshotTests`；固定渲染环境用 `scripts/ci.sh --snapshots` 单独执行。托管 runner 的 Xcode/iOS 字体渲染与本地基线不一致）。运行排除六个依赖公共镜像或网络状态的书源用例。
 - 2026-11-06：固定渲染环境（Xcode 27.1 / iPhone 18 Pro iOS 27.0）按同一命令复验 `LegadoSnapshotTests`，**Executed 6 tests, with 0 failures**；本次未重跑 76 个确定性 UI 用例。
 - 2026-10-31：iPhone 18 Pro（iOS 27.0）全部 **6 个快照通过**；其中配置中心 4 种语言 / 外观组合，Reader 页面 2 个基线。
 - 本轮未运行 Release Core tests、六个外网书源用例或真机测试；不能将其他日期的结果当成本轮结果。
@@ -60,7 +60,7 @@ Core 是日常主要验证入口。UI / 快照用例需保留模拟器默认签�
 
 ## 6. 未覆盖或非稳定门禁项
 
-- 六个书源外网 UI 场景依赖镜像和公共网络；`scripts/ci.sh` 排除这些用例并运行 76 个确定性 UI 测试及 6 个快照，在线样本单独报告。相关方法见 `Tests/LegadoUITests/LegadoUITestsSourceAndNetwork.swift:94-239` 与 `Tests/LegadoUITests/LegadoUITestsPhase1.swift:150-179`。
+- 六个书源外网 UI 场景依赖镜像和公共网络；`scripts/ci.sh` 排除这些用例并运行 76 个确定性 UI 测试、默认跳过快照；固定渲染环境用 `scripts/ci.sh --snapshots` 运行 6 个快照，在线样本单独报告。相关方法见 `Tests/LegadoUITests/LegadoUITestsSourceAndNetwork.swift:94-239` 与 `Tests/LegadoUITests/LegadoUITestsPhase1.swift:150-179`。
 - 真机 AVSpeech / AVFoundation、后台任务实际唤醒、系统 Share 面板与权限路径仍需设备 / 系统环境验证。
 - `WebDavAutoBackup` 完整执行器、`WebServerController` 映射、损坏 zip 和多版本 Android 备份仍缺直接端到端覆盖。
 - 2026-11-01 本地覆盖率报告显示 Core 源码行为行覆盖率为 81.42%（9,393 / 11,536）；当前门禁阈值为总计 80.0%，关键域下限见 `scripts/coverage-thresholds.json`。

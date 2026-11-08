@@ -42,7 +42,7 @@ UI 用例以 `-uitest-reset` 启动清理测试状态；本地阅读器用例使
 ## 网络与设备边界
 
 - Core HTTP 测试通过注入的 `URLSession` / `URLProtocol` 隔离网络；普通 Core 门禁不依赖公共书源镜像。
-- `scripts/ci.sh` 运行 70 个确定性 UI 测试和全部 6 个快照，并保留模拟器签名与 App Group entitlement。以下六个用例因依赖公共书源镜像或网络可用性而跳过：`testBookDetailEnhancements`、`testBookDetailPage`、`testNetworkBookFirstPageShowsText`、`testNetworkImportEndToEnd`、`testSearchResultsEndToEnd`、`testSearchShelfToggleAndDetailState`。
+- `scripts/ci.sh` 默认运行 76 个确定性 UI 测试并跳过 6 个快照，保留模拟器签名与 App Group entitlement；快照需在固定渲染 Xcode/iOS 环境用 `scripts/ci.sh --snapshots` 单独运行（托管 runner 的字体渲染与本地基线不一致）。以下六个用例因依赖公共书源镜像或网络可用性而跳过：`testBookDetailEnhancements`、`testBookDetailPage`、`testNetworkBookFirstPageShowsText`、`testNetworkImportEndToEnd`、`testSearchResultsEndToEnd`、`testSearchShelfToggleAndDetailState`。
 - 阶段 5 的实现 mutation 审计使用 `scripts/mutation_smoke.sh`；它在临时副本中运行三处故意破坏，要求对应测试失败，不修改当前工作树。
 - AVSpeech / AVFoundation 播放、后台任务实际唤醒、系统 Share 面板及权限路径需设备或系统环境验证。
 - UI / 快照通过不能替代 Core 测试；App build 不能证明界面行为。

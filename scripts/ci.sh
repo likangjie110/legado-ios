@@ -3,10 +3,12 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SKIP_SECURITY_SCAN=0
+SNAPSHOTS=0
 for argument in "$@"; do
     case "$argument" in
         --skip-security-scan) SKIP_SECURITY_SCAN=1 ;;
-        *) echo "Unknown argument: $argument" >&2; exit 2 ;;
+        --snapshots) SNAPSHOTS=1 ;;
+        *) echo "Unknown argument: $argument (supported: --skip-security-scan, --snapshots)" >&2; exit 2 ;;
     esac
 done
 cd "$ROOT"
@@ -58,9 +60,20 @@ python3 -B scripts/check_quality.py
 python3 -B scripts/check_metrics.py
 python3 -B scripts/lint_changed_swift.py
 
-echo "==> SwiftPM build and tests"
-swift build --scratch-path .build-harness
-swift test --enable-code-coverage --scratch-path .build-harness
+echo "==> Package.resolved guard"
+if ! git diff --quiet -- Package.resolved; then
+    echo "Package.resolved 与提交版本不一致：请运行 swift package resolve 并提交锁文件，或还原该文件。" >&2
+    exit 1
+fi
+
+echo "==> SwiftPM build and tests (locked dependencies)"
+swift build --disable-automatic-resolution --scratch-path .build-harness
+swift test --disable-automatic-resolution --enable-code-coverage --scratch-path .build-harness
+
+if ! git diff --quiet -- Package.resolved; then
+    echo "swift test 改写了 Package.resolved；请用 --disable-automatic-resolution 重跑并提交锁文件。" >&2
+    exit 1
+fi
 coverage_report="$(find .build-harness -type f -path '*/codecov/*.json' -name 'LegadoCore.json' -print -quit 2>/dev/null || true)"
 if [[ -z "$coverage_report" ]]; then
     coverage_report="$(find .build-harness -type f -path '*/codecov/*.json' -print -quit 2>/dev/null || true)"
@@ -78,7 +91,10 @@ xcodebuild -scheme Legado \
     -derivedDataPath .build-harness/DerivedData \
     build
 
-echo "==> Deterministic iOS Simulator UI and snapshot tests"
+# Snapshot baselines are only reproducible on a fixed-render Xcode/iOS pair: the
+# hosted runner's font rendering does not match the committed baselines. The default
+# gate runs the deterministic UI suite and skips snapshots; use --snapshots on the
+# fixed-render environment to run the six snapshot tests.
 simulator_id="$(xcrun simctl list devices available -j | python3 -c '
 import json
 import re
@@ -101,19 +117,28 @@ if [[ -z "$simulator_id" ]]; then
     echo "No available iPhone simulator was found." >&2
     exit 2
 fi
-xcodebuild -scheme Legado \
-    -destination "platform=iOS Simulator,id=$simulator_id" \
-    -derivedDataPath .build-harness/DerivedData \
-    -parallel-testing-enabled NO \
-    -only-testing:LegadoUITests \
-    -only-testing:LegadoSnapshotTests \
-    -skip-testing:LegadoUITests/LegadoUITests/testBookDetailEnhancements \
-    -skip-testing:LegadoUITests/LegadoUITests/testBookDetailPage \
-    -skip-testing:LegadoUITests/LegadoUITests/testNetworkBookFirstPageShowsText \
-    -skip-testing:LegadoUITests/LegadoUITests/testNetworkImportEndToEnd \
-    -skip-testing:LegadoUITests/LegadoUITests/testSearchResultsEndToEnd \
-    -skip-testing:LegadoUITests/LegadoUITests/testSearchShelfToggleAndDetailState \
-    -skip-testing:LegadoSnapshotTests \
-    test
+if [[ "$SNAPSHOTS" == 1 ]]; then
+    echo "==> Snapshot tests (fixed-render Xcode/iOS pair)"
+    xcodebuild -scheme Legado \
+        -destination "platform=iOS Simulator,id=$simulator_id" \
+        -derivedDataPath .build-harness/DerivedData \
+        -parallel-testing-enabled NO \
+        -only-testing:LegadoSnapshotTests \
+        test
+else
+    echo "==> Deterministic iOS Simulator UI tests (snapshots skipped)"
+    xcodebuild -scheme Legado \
+        -destination "platform=iOS Simulator,id=$simulator_id" \
+        -derivedDataPath .build-harness/DerivedData \
+        -parallel-testing-enabled NO \
+        -only-testing:LegadoUITests \
+        -skip-testing:LegadoUITests/LegadoUITests/testBookDetailEnhancements \
+        -skip-testing:LegadoUITests/LegadoUITests/testBookDetailPage \
+        -skip-testing:LegadoUITests/LegadoUITests/testNetworkBookFirstPageShowsText \
+        -skip-testing:LegadoUITests/LegadoUITests/testNetworkImportEndToEnd \
+        -skip-testing:LegadoUITests/LegadoUITests/testSearchResultsEndToEnd \
+        -skip-testing:LegadoUITests/LegadoUITests/testSearchShelfToggleAndDetailState \
+        test
+fi
 
 echo "All local quality gates passed."
