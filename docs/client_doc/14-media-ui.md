@@ -1,6 +1,6 @@
 # 14 媒体 UI（音频 / 漫画 / 视频 / 弹幕）
 
-> 状态：已核实（2026-11-01，基于当前工作区源码）
+> 状态：已核实（2026-12-22，基于当前工作区源码）
 > 音频状态机：2026-10-24 核实 Core 的播放身份与 item 通知边界，见第 2 节
 > 来源：`App/Views/Media/*.swift`；`Sources/LegadoCore/Media/AudioPlayerController.swift`、`Sources/LegadoCore/Reader/ComicFilter.swift`、`Sources/LegadoCore/WebBook/Rules.swift`
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。

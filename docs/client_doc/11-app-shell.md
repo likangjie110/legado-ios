@@ -1,6 +1,6 @@
 # 11 App 壳层、依赖注入与全局服务
 
-> 状态：已核实（2026-10-31，基于当前工作区源码与启动失败/重试 UI 回归）
+> 状态：已核实（2026-12-22，基于当前工作区源码与启动失败/重试 UI 回归）
 > 来源：`App/*.swift`、`App/DI/Container.swift`、`App/DI/ReplaceRuleExecutorStore.swift`、`App/DI/TtsViewModel.swift`、`App/DI/CookieProviderBox.swift`、`App/Services/BookshelfRefresh.swift`、`App/Theme/AppTheme.swift`；README.md；docs/roadmap.md
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 

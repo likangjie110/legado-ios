@@ -1,6 +1,6 @@
 # 17 书源兼容性矩阵（规则能力 / 字段消费 / 回归样本）
 
-> 状态：已核实（2026-10-22，基于当前工作区源码与 `swift test`）
+> 状态：已核实（2026-12-22，基于当前工作区源码与 `swift test`）
 > 来源：`Sources/LegadoCore/Engine/`、`Sources/LegadoCore/WebBook/`、`App/`、`Tests/LegadoCoreTests/BookSourceCompatibilityTests.swift` 等
 > 维护：消费/新增书源字段或规则模式后同批更新矩阵与回归样本；映射表见根目录 `AGENTS.md`。
 

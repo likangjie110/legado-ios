@@ -1,6 +1,6 @@
 # 15 Widget 与 Share 扩展
 
-> 状态：已核实（2026-10-31，基于当前工作区源码与 R3 定向回归）
+> 状态：已核实（2026-12-22，基于当前工作区源码与 R3 定向回归）
 > 来源：`Widget/LegadoWidget.swift`、`Share/`、`Sources/LegadoCore/Data/ShareImportInbox.swift`、`ShareInboxConsumer.swift`、`Sources/LegadoCore/WebBook/ImportService.swift`、`RuleSubscriptionService.swift`、`App/LegadoApp.swift`、`App/DI/Container.swift`
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 

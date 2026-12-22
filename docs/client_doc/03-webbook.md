@@ -1,6 +1,6 @@
 # 03 书源调度（WebBook / AnalyzeUrl / 导入与检测）
 
-> 状态：已核实（2026-10-31，基于当前工作区源码与 R2 全量 Core 测试）
+> 状态：已核实（2026-12-22，基于当前工作区源码与 R2 全量 Core 测试）
 > 来源：`Sources/LegadoCore/WebBook/`（20 文件、约 2687 行）；`Tests/LegadoCoreTests/WebBook*Tests.swift`、`BookSourceImportTests.swift` 等
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 

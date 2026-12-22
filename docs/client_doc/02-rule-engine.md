@@ -1,6 +1,6 @@
 # 02 规则引擎（AnalyzeRule / 解析器 / JS 引擎）
 
-> 状态：已核实（2026-10-31，基于当前工作区源码与 R2 全量 Core 测试）
+> 状态：已核实（2026-12-22，基于当前工作区源码与 R2 全量 Core 测试）
 > 来源：`Sources/LegadoCore/Engine/`；`Tests/LegadoCoreTests/Engine*Tests.swift`、`LegadoScript*Tests.swift`、`KuwoRuleTests.swift` 等
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 

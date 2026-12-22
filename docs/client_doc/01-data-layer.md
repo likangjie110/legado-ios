@@ -1,6 +1,6 @@
 # 01 数据层（GRDB / Records / Repositories）
 
-> 状态：已核实（2026-10-31，基于当前工作区源码与 R3 定向回归）
+> 状态：已核实（2026-12-22，基于当前工作区源码与 R3 定向回归）
 > 来源：`Sources/LegadoCore/Data/`、`Sources/LegadoCore/Resources/schema-v1.sql`；`Tests/LegadoCoreTests/MigrationTests.swift` 等
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 

@@ -1,6 +1,6 @@
 # 10 局域网 Web 服务（WebServer）
 
-> 状态：已核实（请求行与 target 边界于 2026-10-24 复核，基于当前工作区源码）
+> 状态：已核实（请求行与 target 边界于 2026-12-22 复核，基于当前工作区源码）
 > 来源：`Sources/LegadoCore/WebServer/`；`Sources/LegadoCore/Resources/web/`；`App/WebServerController.swift`；`Tests/LegadoCoreTests/WebServerRequestParsingTests.swift`
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 

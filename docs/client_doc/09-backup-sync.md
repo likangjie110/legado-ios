@@ -1,6 +1,6 @@
 # 09 备份、同步与导出（Backup）
 
-> 状态：已核实（2026-10-31，基于当前工作区源码与恢复/WebDAV 回归）
+> 状态：已核实（2026-12-22，基于当前工作区源码与恢复/WebDAV 回归）
 > 来源：`Sources/LegadoCore/Backup/`（12 文件、约 1019 行）；`Tests/LegadoCoreTests/P4P5Tests.swift`、`P5RemainderTests.swift` 等
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 
