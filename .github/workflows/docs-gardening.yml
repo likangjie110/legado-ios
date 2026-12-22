@@ -114,7 +114,7 @@ jobs:
             echo
             echo "- 报告分支：\`$DRIFT_BRANCH\`"
             echo "- 报告生成：\`python3 -B scripts/docs_drift_report.py --output <path>\`"
-            echo "- 复核要求：逐条判断是文档缺陷还是检查器规则需要更新；合并前重新运行 \`python3 -B scripts/check_docs.py\`，并把修正提交到正常分支而不是本报告分支。"
+            echo "- 复核要求：逐条判断是文档缺陷还是检查器规则需要更新；合并前重新运行 \`python3 -B scripts/docs_drift_report.py --dry-run\` 确认无漂移（常规门禁的 \`scripts/check_docs.py\` 对过期复核日期仅输出 WARNING），并把修正提交到正常分支而不是本报告分支。"
             echo
             echo "---"
             echo

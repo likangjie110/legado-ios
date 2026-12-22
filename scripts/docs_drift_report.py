@@ -155,7 +155,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     root = arguments.root.resolve()
     checker_file = SCRIPTS_DIR / "check_docs.py"
-    issues = check_docs.lint(root, today=arguments.today)
+    issues = check_docs.lint(root, today=arguments.today, include_freshness=True)
     if not issues:
         print("Documentation check passed; no drift report generated.")
         return EXIT_OK

@@ -118,7 +118,34 @@ def heading_names(content: str) -> set[str]:
     return headings
 
 
-def lint(root: Path, today: date | None = None) -> list[str]:
+def freshness_issues(root: Path, today: date | None = None) -> list[str]:
+    """Report module documents whose dated source review exceeds the freshness limit."""
+    today = today or date.today()
+    issues: list[str] = []
+    module_docs = sorted((root / "docs/client_doc").glob("[0-9][0-9]-*.md"))
+    for path in module_docs:
+        relative = path.relative_to(root).as_posix()
+        status = next((line for line in path.read_text(encoding="utf-8").splitlines()[:8] if line.startswith("> 状态：")), "")
+        date_match = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", status)
+        if not date_match:
+            issues.append(f"{relative}: add a dated '> 状态：' line in the opening block so current-state claims can be refreshed.")
+            continue
+        try:
+            verified = date.fromisoformat(date_match.group(1))
+        except ValueError:
+            issues.append(f"{relative}: status date is invalid; use YYYY-MM-DD.")
+            continue
+        age = (today - verified).days
+        if age < 0:
+            issues.append(f"{relative}: status date {verified} is in the future; correct it to the source review date.")
+        elif age > MAX_MODULE_DOC_AGE_DAYS:
+            issues.append(
+                f"{relative}: last source review was {age} days ago; recheck its claims and update the status date (limit {MAX_MODULE_DOC_AGE_DAYS} days)."
+            )
+    return issues
+
+
+def lint(root: Path, today: date | None = None, *, include_freshness: bool = True) -> list[str]:
     today = today or date.today()
     issues: list[str] = []
     files = markdown_files(root)
@@ -233,40 +260,30 @@ def lint(root: Path, today: date | None = None) -> list[str]:
                     f"docs/index.md: {relative} is not reachable from the documentation index; link it directly or through a category index."
                 )
 
-    module_docs = sorted((root / "docs/client_doc").glob("[0-9][0-9]-*.md"))
-    for path in module_docs:
-        relative = path.relative_to(root).as_posix()
-        status = next((line for line in path.read_text(encoding="utf-8").splitlines()[:8] if line.startswith("> 状态：")), "")
-        date_match = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", status)
-        if not date_match:
-            issues.append(f"{relative}: add a dated '> 状态：' line in the opening block so current-state claims can be refreshed.")
-            continue
-        try:
-            verified = date.fromisoformat(date_match.group(1))
-        except ValueError:
-            issues.append(f"{relative}: status date is invalid; use YYYY-MM-DD.")
-            continue
-        age = (today - verified).days
-        if age < 0:
-            issues.append(f"{relative}: status date {verified} is in the future; correct it to the source review date.")
-        elif age > MAX_MODULE_DOC_AGE_DAYS:
-            issues.append(
-                f"{relative}: last source review was {age} days ago; recheck its claims and update the status date (limit {MAX_MODULE_DOC_AGE_DAYS} days)."
-            )
+    if include_freshness:
+        issues.extend(freshness_issues(root, today))
 
     return issues
 
 
-def main() -> int:
-    root = Path(__file__).resolve().parents[1]
-    issues = lint(root)
+def main(root: Path | None = None, today: date | None = None) -> int:
+    root = root or Path(__file__).resolve().parents[1]
+    # 复核日期依赖挂钟时间：本地/提交门禁只硬失败结构性文档错误，
+    # 过期提醒交给每周 docs-gardening 工作流生成漂移报告。
+    issues = lint(root, today=today, include_freshness=False)
+    warnings = freshness_issues(root, today)
+    for warning in warnings:
+        print(f"WARNING: {warning}")
     if issues:
         for issue in issues:
             print(f"ERROR: {issue}")
         print(f"Documentation check failed: {len(issues)} issue(s).")
         return 1
 
-    print(f"Documentation check passed ({len(markdown_files(root))} Markdown files).")
+    summary = f"Documentation check passed ({len(markdown_files(root))} Markdown files)"
+    if warnings:
+        summary += f"; {len(warnings)} module review freshness warning(s) left to docs-gardening"
+    print(summary + ".")
     return 0
 
 

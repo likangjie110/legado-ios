@@ -1,3 +1,5 @@
+import contextlib
+import io
 import sys
 import tempfile
 import unittest
@@ -5,7 +7,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from check_docs import lint  # noqa: E402
+from check_docs import freshness_issues, lint, main  # noqa: E402
 
 
 class CheckDocsTests(unittest.TestCase):
@@ -174,6 +176,63 @@ class CheckDocsTests(unittest.TestCase):
             issues = lint(root, today=date(2026, 10, 31))
 
             self.assertTrue(any("last source review" in issue and "01-sample.md" in issue for issue in issues))
+
+    def test_freshness_is_reported_warnings_while_structural_lint_stays_blocking(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_repo(root)
+            (root / "docs/client_doc/01-sample.md").write_text(
+                "# Sample\n> 状态：已核实（2026-08-01，基于源码）\n[Module index](INDEX.md)\n",
+                encoding="utf-8",
+            )
+            index = root / "docs/client_doc/INDEX.md"
+            index.write_text(index.read_text(encoding="utf-8") + "[Sample](01-sample.md)\n", encoding="utf-8")
+            root_index = root / "docs/index.md"
+            root_index.write_text(root_index.read_text(encoding="utf-8") + "[Modules](client_doc/INDEX.md)\n", encoding="utf-8")
+
+            self.assertEqual(lint(root, today=date(2026, 10, 31), include_freshness=False), [])
+            warnings = freshness_issues(root, today=date(2026, 10, 31))
+            self.assertTrue(any("last source review" in issue and "01-sample.md" in issue for issue in warnings))
+
+    def test_cli_exits_zero_when_only_freshness_warnings_remain(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_repo(root)
+            (root / "docs/client_doc/01-sample.md").write_text(
+                "# Sample\n> 状态：已核实（2026-08-01，基于源码）\n[Module index](INDEX.md)\n",
+                encoding="utf-8",
+            )
+            index = root / "docs/client_doc/INDEX.md"
+            index.write_text(index.read_text(encoding="utf-8") + "[Sample](01-sample.md)\n", encoding="utf-8")
+            root_index = root / "docs/index.md"
+            root_index.write_text(root_index.read_text(encoding="utf-8") + "[Modules](client_doc/INDEX.md)\n", encoding="utf-8")
+
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = main(root=root, today=date(2026, 10, 31))
+
+            self.assertEqual(code, 0)
+            self.assertIn("WARNING: docs/client_doc/01-sample.md", output.getvalue())
+            self.assertIn("left to docs-gardening", output.getvalue())
+
+    def test_cli_stays_failing_for_structural_docs_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_repo(root)
+            (root / "ARCHITECTURE.md").write_text(
+                "# Architecture\n## Product and build shape\n## Dependency direction\n"
+                "## Core domains\n## Reader pagination seam\n## Verification map\n"
+                "[Missing](missing.md)\n",
+                encoding="utf-8",
+            )
+
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = main(root=root, today=date(2026, 10, 31))
+
+            self.assertEqual(code, 1)
+            self.assertIn("ERROR: ARCHITECTURE.md:", output.getvalue())
+            self.assertIn("broken Markdown link 'missing.md'", output.getvalue())
 
     def test_reports_markdown_file_missing_from_index_tree(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
