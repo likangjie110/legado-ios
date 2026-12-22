@@ -63,4 +63,4 @@ python3 -m unittest discover -s scripts/tests
 
 若 Xcode 命令因 `xcode-select` 指向 CommandLineTools 而失败，应为该命令指定已安装的 Xcode Developer Directory。保持设置在命令或当前 shell 内，不修改用户启动文件。`Legado.xcodeproj` 是生成物；工程配置只改 `project.yml`。
 
-pre-commit / pre-push hooks 由 `scripts/install-hooks.sh` 安装到当前仓库的本地 Git 配置。GitHub Actions 配置已版本化，私有 remote 与托管运行证据已在 2026-11-01 建立；仅文档变更的后续托管运行受账户计费限制未启动，`docs-gardening` 仍待默认分支纳入该 workflow。框架判定、发布现状与门禁进度见 [`CI.md`](CI.md)。
+pre-commit / pre-push hooks 由 `scripts/install-hooks.sh` 安装到当前仓库的本地 Git 配置。GitHub Actions 配置已版本化，GitHub remote 与托管运行证据已在 2026-11-01 建立；仅文档变更的后续托管运行受账户计费限制未启动，`docs-gardening` 仍待默认分支纳入该 workflow。框架判定、发布现状与门禁进度见 [`CI.md`](CI.md)。

@@ -46,7 +46,7 @@ The installer sets this repository's `core.hooksPath` to `scripts/hooks`. Commit
 - `.github/workflows/dependency-security.yml` runs an OSV diff scan for pull requests and a full-tree scan on pushes, weekly, and manual dispatch. It uses the OSV Scanner v2.7.0 reusable workflows pinned to a full commit SHA.
 - `.github/workflows/docs-gardening.yml` runs the document freshness / link / anchor checks and their regression tests weekly and on manual dispatch. Module review freshness is advisory in per-commit gates (`check_docs.py` prints warnings) and fails only this weekly drift report. On drift it writes a report (`python3 -B scripts/docs_drift_report.py`) to the fixed branch `docs/drift-report`, opens or updates a draft pull request, and fails the run; it never edits documents or source. No drift means no report, no branch change, and no pull request.
 - The workflows run quality checks and builds only. They do not package or publish a Tauri or iOS release.
-- The repository has a private remote (`likangjie110/legado-ios`). GitHub-hosted CI run 41280797250 and the dependency scans passed on 2026-11-01; later documentation-only pushes did not start because of an account billing limit (job annotation on run 41283233494). `docs-gardening` is not on the default branch yet, so its hosted path is unverified.
+- The repository is hosted on GitHub at `likangjie110/legado-ios`. GitHub-hosted CI run 41280797250 and the dependency scans passed on 2026-11-01; later documentation-only pushes did not start because of an account billing limit (job annotation on run 41283233494). `docs-gardening` is not on the default branch yet, so its hosted path is unverified.
 
 ## Baselines and limits
 

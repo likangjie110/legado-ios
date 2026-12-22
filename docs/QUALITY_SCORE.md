@@ -1,6 +1,6 @@
 # Quality score
 
-> Baseline: 2026-11-01. Scores describe evidence in the current workspace and the hosted CI run 41280797250 (private `likangjie110/legado-ios`, 37m1s) plus the dependency-security workflows. 5 still requires no unresolved P0/P1 debt, which the real-device and TestFlight items keep open.
+> Baseline: 2026-11-01. Scores describe evidence in the current workspace and the hosted CI run 41280797250 (GitHub `likangjie110/legado-ios`, 37m1s) plus the dependency-security workflows. 5 still requires no unresolved P0/P1 debt, which the real-device and TestFlight items keep open.
 
 ## Rubric
 
