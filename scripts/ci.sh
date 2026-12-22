@@ -2,6 +2,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+XCODE_LOCK="XcodePackages/Package.resolved"
+XCODE_WORKSPACE_LOCK="Legado.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 SKIP_SECURITY_SCAN=0
 SNAPSHOTS=0
 for argument in "$@"; do
@@ -12,6 +14,27 @@ for argument in "$@"; do
     esac
 done
 cd "$ROOT"
+
+check_locked_files() {
+    if ! git diff --quiet HEAD -- Package.resolved "$XCODE_LOCK"; then
+        echo "$1" >&2
+        exit 1
+    fi
+}
+
+check_workspace_lock() {
+    if ! cmp -s "$XCODE_WORKSPACE_LOCK" "$XCODE_LOCK"; then
+        echo "$1" >&2
+        exit 1
+    fi
+}
+
+xcodebuild_locked() {
+    xcodebuild \
+        -disableAutomaticPackageResolution \
+        -onlyUsePackageVersionsFromResolvedFile \
+        "$@"
+}
 
 if [[ -z "${DEVELOPER_DIR:-}" ]]; then
     selected_developer_dir="$(xcode-select -p 2>/dev/null || true)"
@@ -60,20 +83,14 @@ python3 -B scripts/check_quality.py
 python3 -B scripts/check_metrics.py
 python3 -B scripts/lint_changed_swift.py
 
-echo "==> Package.resolved guard"
-if ! git diff --quiet -- Package.resolved; then
-    echo "Package.resolved 与提交版本不一致：请运行 swift package resolve 并提交锁文件，或还原该文件。" >&2
-    exit 1
-fi
+echo "==> Lockfile guard"
+check_locked_files "Package.resolved 或 XcodePackages/Package.resolved 与提交版本不一致：请运行 swift package resolve 并提交锁文件，或还原该文件。"
 
 echo "==> SwiftPM build and tests (locked dependencies)"
 swift build --disable-automatic-resolution --scratch-path .build-harness
 swift test --disable-automatic-resolution --enable-code-coverage --scratch-path .build-harness
 
-if ! git diff --quiet -- Package.resolved; then
-    echo "swift test 改写了 Package.resolved；请用 --disable-automatic-resolution 重跑并提交锁文件。" >&2
-    exit 1
-fi
+check_locked_files "swift test 改写了锁文件；请用 --disable-automatic-resolution 重跑并提交锁文件。"
 coverage_report="$(find .build-harness -type f -path '*/codecov/*.json' -name 'LegadoCore.json' -print -quit 2>/dev/null || true)"
 if [[ -z "$coverage_report" ]]; then
     coverage_report="$(find .build-harness -type f -path '*/codecov/*.json' -print -quit 2>/dev/null || true)"
@@ -84,12 +101,15 @@ if [[ -z "$coverage_report" ]]; then
 fi
 python3 -B scripts/check_coverage.py --report "$coverage_report"
 
-echo "==> XcodeGen and iOS Simulator build"
+echo "==> XcodeGen and iOS Simulator build (locked packages)"
 xcodegen generate
-xcodebuild -scheme Legado \
+check_workspace_lock "xcodegen 未按 XcodePackages/Package.resolved 生成 workspace 锁文件；请检查 project.yml 的 postGenCommand。"
+xcodebuild_locked -scheme Legado \
     -destination 'generic/platform=iOS Simulator' \
     -derivedDataPath .build-harness/DerivedData \
     build
+check_locked_files "Xcode 构建改写了锁文件；请保持 xcodebuild 的锁定参数并更新 XcodePackages/Package.resolved。"
+check_workspace_lock "Xcode 构建改写了生成的 workspace 锁文件；请检查锁定参数与 XcodePackages/Package.resolved。"
 
 # Snapshot baselines are only reproducible on a fixed-render Xcode/iOS pair: the
 # hosted runner's font rendering does not match the committed baselines. The default
@@ -119,7 +139,7 @@ if [[ -z "$simulator_id" ]]; then
 fi
 if [[ "$SNAPSHOTS" == 1 ]]; then
     echo "==> Snapshot tests (fixed-render Xcode/iOS pair)"
-    xcodebuild -scheme Legado \
+    xcodebuild_locked -scheme Legado \
         -destination "platform=iOS Simulator,id=$simulator_id" \
         -derivedDataPath .build-harness/DerivedData \
         -parallel-testing-enabled NO \
@@ -127,7 +147,7 @@ if [[ "$SNAPSHOTS" == 1 ]]; then
         test
 else
     echo "==> Deterministic iOS Simulator UI tests (snapshots skipped)"
-    xcodebuild -scheme Legado \
+    xcodebuild_locked -scheme Legado \
         -destination "platform=iOS Simulator,id=$simulator_id" \
         -derivedDataPath .build-harness/DerivedData \
         -parallel-testing-enabled NO \
@@ -140,5 +160,7 @@ else
         -skip-testing:LegadoUITests/LegadoUITests/testSearchShelfToggleAndDetailState \
         test
 fi
+check_locked_files "Xcode 测试改写了锁文件；请保持 xcodebuild 的锁定参数并更新 XcodePackages/Package.resolved。"
+check_workspace_lock "Xcode 测试改写了生成的 workspace 锁文件；请检查锁定参数与 XcodePackages/Package.resolved。"
 
 echo "All local quality gates passed."

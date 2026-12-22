@@ -24,8 +24,11 @@ swift test --scratch-path .build-xcode list
 ```bash
 brew install xcodegen
 xcodegen generate
-xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' build
+xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' \
+  -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile build
 ```
+
+`project.yml` 的 `postGenCommand` 会把提交的 `XcodePackages/Package.resolved` 复制到生成工程的 `project.xcworkspace/xcshareddata/swiftpm/Package.resolved`，使 Xcode 的包解析与根目录 SwiftPM 锁文件隔离，避免改写 `Package.resolved`。
 
 可用模拟器以 `xcrun simctl list devices available` 为准。使用具体设备运行 UI 测试：
 
@@ -54,7 +57,7 @@ python3 scripts/check_docs.py
 python3 -m unittest discover -s scripts/tests
 ```
 
-检查器校验 Markdown 链接、索引可达性、必需章节、源码行号和模块文档复核日期。完整门禁由 `scripts/ci.sh` 串联；逐项触发时机与修复方法见 [`quality-gates.md`](quality-gates.md)。
+检查器校验 Markdown 链接、索引可达性、必需章节、源码行号和模块文档复核日期。结构性错误阻塞提交 / CI；复核日期过期仅输出 `WARNING`，由每周 `docs-gardening` 写入漂移报告。完整门禁由 `scripts/ci.sh` 串联；逐项触发时机与修复方法见 [`quality-gates.md`](quality-gates.md)。
 
 ## 环境诊断与自动化状态
 

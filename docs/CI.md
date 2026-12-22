@@ -17,8 +17,8 @@
 | `scripts/hooks/pre-commit` | 本地提交前 | 本机 Python 与 Xcode 工具链 | 否 | 文档、架构、质量、门禁单测和改动 Swift 格式 |
 | `scripts/hooks/commit-msg` | 本地提交信息生成时 | 本机 Python | 否 | 检查 Conventional Commits 标题、正文、验证说明与测试状态标记 |
 | `scripts/hooks/pre-push` | 本地推送前 | 本机完整工具链、OSV Scanner 或 Docker | 否 | 执行 `scripts/ci.sh` 完整门禁 |
-| `scripts/check_docs.py` | pre-commit、CI | Python 标准库 | 否 | Markdown 链接、索引可达性、必需章节、模块文档新鲜度与源码行号锚点 |
-| `scripts/docs_drift_report.py` | 每周文档任务、手动 | Python 标准库 | 否 | 复用 `check_docs.lint` 的结果渲染 Markdown 漂移报告；`--dry-run` 只写 stdout，`--output` 落盘；无漂移时不产出报告并以 0 退出 |
+| `scripts/check_docs.py` | pre-commit、CI | Python 标准库 | 否 | Markdown 链接、索引可达性、必需章节与源码行号锚点；模块文档复核日期以 `WARNING` 输出，不阻塞提交 / CI |
+| `scripts/docs_drift_report.py` | 每周文档任务、手动 | Python 标准库 | 否 | 复用 `check_docs.lint`（含模块文档新鲜度）的结果渲染 Markdown 漂移报告；`--dry-run` 只写 stdout，`--output` 落盘；无漂移时不产出报告并以 0 退出 |
 | `scripts/check_architecture.py`、`check_quality.py`、`lint_changed_swift.py` | pre-commit、完整本地 CI、GitHub CI | Python、选定 Xcode 工具链 | 否 | Xcode target 边界、Core UI 框架边界、T1–T8 品味规则与改动格式 |
 | `scripts/check_coverage.py` | 完整本地 CI、GitHub CI | Python、SwiftPM 覆盖率报告 | 否 | 整体 / 关键域覆盖率门限 |
 | `scripts/check_metrics.py` | pre-push、完整本地 CI、GitHub CI | Python | 否 | 函数长度、近似圈复杂度、跨文件重复与指标豁免 |
@@ -43,9 +43,10 @@ Tauri 项目专属的“是否生成 GitHub CI / 目标平台 / Release 直接�
 ## 5. 当前可复现的本地验证
 
 - 完整本地门禁：`scripts/ci.sh`。
-- Core：`swift build --disable-automatic-resolution --scratch-path .build-harness`、`swift test --disable-automatic-resolution --enable-code-coverage --scratch-path .build-harness`、`python3 -B scripts/check_coverage.py`；`scripts/ci.sh` 在构建前后用 `git diff --quiet -- Package.resolved` 守卫锁文件。
-- iOS 工程：`xcodegen generate` 后运行 `xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' -derivedDataPath .build-harness/DerivedData build`。
-- 文档：`python3 scripts/check_docs.py`、`python3 -m unittest discover -s scripts/tests`。
+- Core：`swift build --disable-automatic-resolution --scratch-path .build-harness`、`swift test --disable-automatic-resolution --enable-code-coverage --scratch-path .build-harness`、`python3 -B scripts/check_coverage.py`；`scripts/ci.sh` 在构建前后用 `git diff --quiet HEAD -- Package.resolved XcodePackages/Package.resolved` 守卫锁文件。
+- iOS 工程：`xcodegen generate` 后运行 `xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' -derivedDataPath .build-harness/DerivedData -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile build`。`project.yml` 的 `postGenCommand` 会把提交的 `XcodePackages/Package.resolved` 复制到生成工程的 `Legado.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`，Xcode 因此不再改写根目录 `Package.resolved`；`scripts/ci.sh` 在构建与测试后校验根锁文件、`XcodePackages/Package.resolved` 与生成的 workspace 锁文件一致且未被改写。
+- Xcode 锁文件更新：修改 SwiftPM 依赖后运行 `swift package resolve`；需要刷新 Xcode 依赖时，删除生成的 workspace `Package.resolved` 后运行 `xcodebuild -scheme Legado -destination 'generic/platform=iOS Simulator' -derivedDataPath .build-harness/DerivedData -resolvePackageDependencies`，把根 `Package.resolved` 复制到 `XcodePackages/Package.resolved`，再运行 `swift package resolve` 还原 SwiftPM 锁文件并提交两个锁文件。
+- 文档：`python3 scripts/check_docs.py`（结构性错误以非零退出，模块文档复核日期过期只输出 `WARNING`）、`python3 -m unittest discover -s scripts/tests`。
 - 架构与品味规则：`python3 scripts/check_architecture.py`、`python3 scripts/check_quality.py`、`python3 scripts/check_metrics.py`、`python3 scripts/lint_changed_swift.py`。
 - 依赖漏洞：`scripts/security_scan.sh`；使用本机 `osv-scanner` 或 Docker 中固定版本 OSV Scanner。
 - 本地钩子：`scripts/install-hooks.sh`。
@@ -56,7 +57,7 @@ Tauri 项目专属的“是否生成 GitHub CI / 目标平台 / Release 直接�
 
 ## 6. 当前 CI 决策
 
-按用户于 2026-10-31 的决定添加 GitHub Actions，范围为质量门禁、依赖漏洞扫描和定期文档新鲜度检查。项目为原生 iOS / SwiftPM + XcodeGen，因此不生成 Tauri 多平台打包、Release 或自动发布 workflow。
+按用户于 2026-10-31 的决定添加 GitHub Actions，范围为质量门禁、依赖漏洞扫描和定期文档新鲜度检查。项目为原生 iOS / SwiftPM + XcodeGen，因此不生成 Tauri 多平台打包、Release 或自动发布 workflow。模块文档复核日期过期在 pre-commit、`scripts/ci.sh` 与 GitHub CI 中仅输出 `WARNING`，不阻断提交或构建；由每周 `docs-gardening` 将其写入漂移报告并创建 draft PR。
 
 触发条件、权限、Action SHA、门禁含义与修复指引见 [`quality-gates.md`](quality-gates.md)。仓库已于 2026-11-01 配置私有 remote，CI 与 Dependency security 有托管成功运行；`docs-gardening` 的托管执行仍待其 workflow 进入默认分支。
 

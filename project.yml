@@ -6,6 +6,8 @@ options:
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
+  # 生成工程后用提交的 workspace 锁文件隔离 Xcode 的包解析，避免改写根目录的 Package.resolved。
+  postGenCommand: "mkdir -p Legado.xcodeproj/project.xcworkspace/xcshareddata/swiftpm && cp XcodePackages/Package.resolved Legado.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 
 packages:
   LegadoCore:
