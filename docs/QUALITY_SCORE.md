@@ -16,7 +16,7 @@ Scores above 3 require a report or command output that can be independently repr
 
 ## Current baseline
 
-> Gap review (2026-11-06): hosted CI run 41280797250 executes the full `scripts/ci.sh` gate on code `3321335` (Core tests and coverage, iOS build, deterministic UI and snapshot suite), so the hosted-execution gaps listed below are closed; remaining gaps are the evidence still missing. The later documentation-only commits could not start hosted jobs because of the GitHub account billing limit (run 41283233494 annotation).
+> Gap review (2026-11-06): hosted CI run 41280797250 executes the full `scripts/ci.sh` gate on code `8846c89` (history-rewritten from `3321335`; Core tests and coverage, iOS build, deterministic UI and snapshot suite), so the hosted-execution gaps listed below are closed; remaining gaps are the evidence still missing. The later documentation-only commits could not start hosted jobs because of the GitHub account billing limit (run 41283233494 annotation).
 
 | Area | Score | Evidence | Gap to next score |
 |---|---:|---|---|
@@ -38,7 +38,7 @@ Scores above 3 require a report or command output that can be independently repr
 | Test infrastructure | 4 | `16-testing.md`; Core suite passes at 818 tests / 141 suites; 81.42% Core line coverage with overall and domain floors; metrics and performance-budget gates; hosted CI run 41280797250 passes; three Core runs and three mutation checks succeed locally | Keep the mutation audit repeatable and add mutation evidence for new domains |
 | Documentation | 4 | 18 numbered module documents; `check_docs.py` validates links, anchors, required sections, archive notice, and index reachability with injected-failure tests, and emits freshness warnings that feed the weekly docs-gardening drift report; weekly workflow is configured | Verify the first hosted scheduled or manual workflow run (blocked: workflow not on the default branch) |
 | CI and governance | 4 | Local `scripts/ci.sh`, architecture / docs / quality / coverage / metrics checks, repository hooks, and GitHub workflows verified locally; GitHub-hosted CI run 41280797250 passed after fixing runner-specific locale, coverage-path, and UI-test language/stability issues | Restore GitHub Actions billing and keep hosted runs green; extend mutation coverage |
-| Dependency security | 4 | OSV Scanner v2.7.0 scanned four locked packages with no advisory; PR and scheduled workflows are configured | Preserve advisory triage records; verify the scheduled scan after the default-branch decision |
+| Dependency security | 4 | OSV Scanner v2.7.0 scanned both committed lockfiles (4 SwiftPM pins and the 8-pin Xcode lockfile) with no advisory; PR and scheduled workflows are configured | Preserve advisory triage records; verify the scheduled scan after the default-branch decision |
 
 ## Recalculation
 

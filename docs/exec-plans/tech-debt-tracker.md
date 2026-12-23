@@ -1,11 +1,11 @@
 # Harness 技术债台账
 
-> 状态：Harness 收官更新（2026-10-31）；2026-11-06 复核托管边界与剩余缺口。只登记有当前仓库证据的问题；未测量项明确标作未知，不推断为通过或失败。
+> 状态：Harness 收官更新（2026-10-31）；2026-11-06 复核托管边界与剩余缺口；2026-12-22 复核历史重建后的提交哈希与双锁文件扫描口径。只登记有当前仓库证据的问题；未测量项明确标作未知，不推断为通过或失败。
 > 维护：每项修复后更新状态、验收证据；行为修复与行为变更必须分开提交。
 
 | ID | 标题 | 位置 | 类别 | 严重度 |
 |---|---|---|---|---|
-| TD-GOV-001 | 原始 Git 元数据缺失，历史无法恢复；当前 Harness 已建立新本地追溯基线 | 根提交 `4e9a85d`、分支 `harnessing` | 依赖 / 流程 | P0 |
+| TD-GOV-001 | 原始 Git 元数据缺失，历史无法恢复；当前 Harness 已建立新本地追溯基线 | 根提交 `d681a9c`（2026-12-22 历史重建后）、分支 `harnessing` | 依赖 / 流程 | P0 |
 | TD-GOV-002 | 生成物与本地状态缺少忽略规则 | `.gitignore`；`project.yml:1` 说明工程由 XcodeGen 生成 | 流程 | P1 |
 | TD-ARCH-001 | Core 禁止 UI 框架导入；分页字体通过 CoreText 接口由 App 注入 | `Sources/LegadoCore/Reader/PageLayoutEngine.swift:1-21`；`App/Views/Reader/ReaderPaginationFontAdapter.swift:1-32` | 架构 | P1 |
 | TD-SIZE-001 | 阅读器 UI 文件超过 800 行上限 | R1 前 `ReaderView.swift` 1,333 行、`ReaderContainerView.swift` 1,086 行；R1 后分别为 782、797 行 | 复杂度 | P1 |
@@ -26,7 +26,7 @@
 
 ### TD-GOV-001 — 缺少 Git 元数据
 
-- **证据：** 初始化前仓库根及上级没有 legado-ios `.git`；当前分支为 `harnessing`，根提交为 `4e9a85d`。
+- **证据：** 初始化前仓库根及上级没有 legado-ios `.git`；当前分支为 `harnessing`；2026-12-22 历史重建后根提交为 `d681a9c`（原始导入根 `4e9a85d` 已不可解析）。
 - **修复建议：** 原始历史没有可恢复副本；保留本地导入基线并从本次 Harness 变更开始逐提交追溯。不配置未经确认的 remote。
 - **业务行为影响：** 无。
 - **关联批次：** G0。
@@ -126,17 +126,17 @@
 
 ### TD-CI-001 — GitHub-hosted 工作流待验证
 
-- **证据：** `.github/workflows/ci.yml` 与 `dependency-security.yml`、本地脚本及 hooks 已建立；2026-11-01 将分支推送到 GitHub 仓库 `likangjie110/legado-ios` 后，托管 CI 与 Dependency security 均实际运行。托管 CI 暴露并修复了五类仅在托管环境出现的问题：locale 相关排序断言、SwiftPM 覆盖率报告路径差异、en_US runner 下 UI 测试语言回退、元素树遍历竞态、滚动模式阅读器识别；代码版本 `3321335` 的 CI run 41280797250 通过（37m1s），Dependency security 连续成功。随后仅文档变更的提交 `b81bac3` 触发的 CI 与 Dependency security 在 1–4 秒内失败且 job 0 steps、无日志，判断为 GitHub 账户 Actions 配额/计费限制而非代码问题；待配额恢复后重跑该提交。
+- **证据：** `.github/workflows/ci.yml` 与 `dependency-security.yml`、本地脚本及 hooks 已建立；2026-11-01 将分支推送到 GitHub 仓库 `likangjie110/legado-ios` 后，托管 CI 与 Dependency security 均实际运行。托管 CI 暴露并修复了五类仅在托管环境出现的问题：locale 相关排序断言、SwiftPM 覆盖率报告路径差异、en_US runner 下 UI 测试语言回退、元素树遍历竞态、滚动模式阅读器识别；代码版本 `8846c89`（原 `3321335`）的 CI run 41280797250 通过（37m1s），Dependency security 连续成功。随后仅文档变更的提交 `fd077d0`（原 `b81bac3`）触发的 CI 与 Dependency security 在 1–4 秒内失败且 job 0 steps、无日志，判断为 GitHub 账户 Actions 配额/计费限制而非代码问题；待配额恢复后重跑该提交。
 - **修复建议：** 后续推送继续观察托管运行；新增工作流或平台行为变化时按 run 结果修正。
 - **里程碑：** 已记录质量与依赖安全 workflow 的运行结果，并同步 `docs/QUALITY_SCORE.md`。
 - **业务行为影响：** 无；修复集中在校验脚本、测试基线与 CI 配置。
 - **关联批次：** Q1。
 - **验收方式：** 本地 `scripts/ci.sh` 全量成功；托管 CI 与 Dependency security 均成功；故障注入单测拦截越层依赖、死链、超限文件并输出修复提示。
-- **状态：** 已完成（2026-11-01）；托管 CI 与依赖扫描均有成功运行证据。2026-11-06 复核：`b81bac3` 与 `96e605f` 的失败 run（如 41283233494、41283348837）均在 job 启动前终止，GitHub 注解为账户支付失败或 spending limit，确认属计费限制而非代码问题。同日推送 `e300fa0` 后新触发的 run 42242755709、42242755985 仍以 3 秒失败且注解一致。2026-11-06 推送 `3769aad` 的 CI run 42242899055 则排队 15 分钟后以「The job was not acquired by Runner of type hosted even after multiple attempts」取消（attempt 2 重试同样如此），同推送的 Dependency security run 42242899421 仍在启动前因账户支付 / spending limit 失败；账单与 runner 容量两种表现都阻止托管验证，账单恢复后需重跑 `3769aad` 及后续提交。
+- **状态：** 已完成（2026-11-01）；托管 CI 与依赖扫描均有成功运行证据。2026-11-06 复核：`fd077d0` 与 `033cda8`（原 `b81bac3`、`96e605f`）的失败 run（如 41283233494、41283348837）均在 job 启动前终止，GitHub 注解为账户支付失败或 spending limit，确认属计费限制而非代码问题。同日推送 `596dce9`（原 `e300fa0`）后新触发的 run 42242755709、42242755985 仍以 3 秒失败且注解一致。2026-11-06 推送 `d783d20`（原 `3769aad`）的 CI run 42242899055 则排队 15 分钟后以「The job was not acquired by Runner of type hosted even after multiple attempts」取消（attempt 2 重试同样如此），同推送的 Dependency security run 42242899421 仍在启动前因账户支付 / spending limit 失败；账单与 runner 容量两种表现都阻止托管验证，账单恢复后需重跑重建历史对应的最新提交及其后推送（2026-12-22 远端头为 `7b8cc03`）。
 
 ### TD-SEC-001 — 依赖扫描托管结果待观察
 
-- **证据：** 本地 OSV Scanner 扫描 `Package.resolved` 中的 4 个锁定包，未发现 advisory；托管 PR 差异扫描、push、每周排程和手动 workflow 已配置。2026-11-01 首次推送 `harnessing` 后，Dependency security 工作流在 GitHub 托管 runner 上两次执行成功（run 41269697385、41269934569），全量扫描未发现 advisory。
+- **证据：** 本地 OSV Scanner 扫描 `Package.resolved` 的 4 个 SwiftPM 锁定包与 `XcodePackages/Package.resolved` 的 8 个锁定包（2026-12-22 双锁文件复扫），未发现 advisory；托管 PR 差异扫描、push、每周排程和手动 workflow 已配置。2026-11-01 首次推送 `harnessing` 后，Dependency security 工作流在 GitHub 托管 runner 上两次执行成功（run 41269697385、41269934569），全量扫描未发现 advisory。
 - **修复建议：** 托管扫描已建立基线；新依赖或 advisory 出现时按 PR/排程结果评估升级与兼容性。
 - **业务行为影响：** 仅审计无行为影响；依赖升级须单独验证解析、备份和数据库行为。
 - **关联批次：** Q1；如发现漏洞，按实际风险另立修复项。
