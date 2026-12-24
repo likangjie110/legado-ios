@@ -66,7 +66,7 @@ Core 是日常主要验证入口。UI / 快照用例需保留模拟器默认签�
 - 2026-11-01 本地覆盖率报告显示 Core 源码行为行覆盖率为 81.42%（9,393 / 11,536）；当前门禁阈值为总计 80.0%，关键域下限见 `scripts/coverage-thresholds.json`。
 - 阶段 5 mutation 审计通过：`scripts/mutation_smoke.sh` 在临时副本中故意破坏 RuleAnalyzer 诊断、WebServer 负数 `Content-Length` 校验和 Android 备份无效成员校验，三处均由 Core 测试检测到失败；日志目录由脚本输出。
 - 阶段 3 已加入 Xcode target / 产品导入结构检查、T1–T8 品味检查、Core UI 框架边界、覆盖率、文档检查、改动 Swift 格式、pre-commit / pre-push、OSV 与 GitHub Actions。门禁清单见 [`../quality-gates.md`](../quality-gates.md)。
-- 2026-11-01 托管 CI run 41280797250 通过，Dependency security 托管扫描成功；后续仅文档提交的托管运行因账户计费限制未启动（2026-11-06 复核）。`docs-gardening` 的托管路径仍待其 workflow 进入默认分支。
+- 2026-11-01 托管 CI run 41280797250 通过，Dependency security 托管扫描成功；后续仅文档提交的托管运行因账户计费限制未启动（2026-11-06 复核）。默认分支于 2026-12-23 切换为 `harnessing`；2026-12-24 手动触发 `docs-gardening` run 51606763337，报告生成与 `docs/drift-report` 分支推送成功，draft PR 步骤因仓库未开启 Actions 创建/审批 PR 权限而失败。
 - Core pagination 已移除 UIKit / AppKit 字体构造；本轮重新运行 `PageLayoutEngineUnifiedTests`、Core 全量测试及 Reader UI / snapshots，分别通过。后续 Reader 重构仍需按改动范围补定向回归。
 
 ## 7. 常用命令
