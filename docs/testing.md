@@ -65,4 +65,4 @@ python3 -m unittest discover -s scripts/tests
 
 模拟器 UI 套件偶发 runner 崩溃时，xcodebuild 可能在所有用例通过后仍以 `TEST FAILED` 退出（exit 65）：崩溃后的诊断收集子进程经 `xcode-select` 解析 simctl，指向 CommandLineTools 时找不到该工具（2026-12-22 实测，均为 0 failures 后退出 65）。临时处置：`xcrun simctl shutdown all` 后重新 boot 目标模拟器并复跑套件（同日复跑 76/76 通过）。根治方法：`sudo xcode-select -s /Applications/Xcode.app`，使 xcode-select 永久指向已安装的 Xcode。
 
-pre-commit / pre-push hooks 由 `scripts/install-hooks.sh` 安装到当前仓库的本地 Git 配置。GitHub Actions 配置已版本化，GitHub remote 与托管运行证据已在 2026-11-01 建立；仅文档变更的后续托管运行受账户计费限制未启动；默认分支已于 2026-12-23 切换为 `harnessing`，`docs-gardening` 于 2026-12-24 手动触发 run 51606763337（报告生成与 `docs/drift-report` 推送成功，draft PR 步骤待开启仓库 Actions PR 权限）。框架判定、发布现状与门禁进度见 [`CI.md`](CI.md)。
+pre-commit / pre-push hooks 由 `scripts/install-hooks.sh` 安装到当前仓库的本地 Git 配置。GitHub Actions 配置已版本化，GitHub remote 与托管运行证据已在 2026-11-01 建立；仅文档变更的后续托管运行受账户计费限制未启动；默认分支已于 2026-12-23 切换为 `harnessing`，`docs-gardening` 于 2026-12-24 手动触发 run 51614382384（开启仓库 Actions PR 权限后）：报告生成、`docs/drift-report` 推送与创建 draft PR #1 均成功，因 `16-testing.md` 复核日期过期漂移未清，workflow 按设计失败。框架判定、发布现状与门禁进度见 [`CI.md`](CI.md)。
