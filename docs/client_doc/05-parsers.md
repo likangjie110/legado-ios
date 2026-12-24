@@ -1,6 +1,6 @@
 # 05 本地解析器（TXT / EPUB / 导入 / 正文净化）
 
-> 状态：已核实（TXT 偏移与原文件回读于 2026-12-22 复核；长章节拆分于 2026-11-01 补入）
+> 状态：已核实（TXT 偏移与原文件回读于 2026-01-01 复核；长章节拆分于 2026-11-01 补入）
 > 来源：`Sources/LegadoCore/Parsers/`；`Tests/LegadoCoreTests/ParserTests.swift`、`LocalBookBOMTests.swift`、`TxtUTF16OffsetTests.swift`、`ContentProcessorTests.swift` 等
 > 维护：修改本模块前先读本文，改后同批更新；映射表见根目录 `AGENTS.md`。
 
